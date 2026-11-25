@@ -133,6 +133,8 @@ dependencies {
     implementation("commons-codec:commons-codec:1.16.0")
     implementation("com.google.protobuf:protobuf-java:3.25.5")
     implementation("org.smali:dexlib2:2.5.2")
+    // AAR 通道的 classes.jar 改写（ClassRemapper 在 asm-commons）；AGP 提供了 asm core，但不一定含 commons。
+    implementation("org.ow2.asm:asm-commons:9.8")
     compileOnly("org.jetbrains:annotations:24.1.0")
     testImplementation(libs.android.gradle.plugin)
     testImplementation(libs.firebase.crashlytics.gradle.plugin)
