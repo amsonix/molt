@@ -321,8 +321,12 @@ abstract class MoltObfuscateResourcesTask : DefaultTask() {
     @TaskAction
     fun obfuscate() {
         val inputDirs = inputResDirs.files.filter { it.isDirectory }
-        require(inputDirs.isNotEmpty()) {
-            "molt: no res source directories for variant ${variantName.get()} (inputResDirs=${inputResDirs.files})"
+        if (inputDirs.isEmpty()) {
+            // 纯代码 library（无 res）也允许启用插件：产出空报告并跳过 overlay。
+            logger.info("$name: no res source directories for variant ${variantName.get()}; skip overlay")
+            xmlRenameReport.get().asFile.apply { parentFile?.mkdirs(); writeText("") }
+            imageAntiDetectReport.get().asFile.apply { parentFile?.mkdirs(); writeText("") }
+            return
         }
         val keepRules = KeepXmlParser.mergeKeepXmlFiles(keepXmlFiles.files)
         val metadataScope = "${applicationId.get()}/${variantName.get()}"
