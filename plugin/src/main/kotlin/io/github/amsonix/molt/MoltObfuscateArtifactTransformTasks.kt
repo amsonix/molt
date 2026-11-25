@@ -21,7 +21,6 @@ import org.gradle.work.DisableCachingByDefault
 import com.android.build.api.artifact.ArtifactTransformationRequest
 import com.android.build.api.variant.BuiltArtifact
 import io.github.amsonix.molt.internal.bundle.ApkResourceObfuscateEngine
-import io.github.amsonix.molt.internal.bundle.AssetsEncryptConfig
 import io.github.amsonix.molt.internal.bundle.ZipAssetEncryptor
 import io.github.amsonix.molt.internal.bundle.AssetsProtectionConfig
 import io.github.amsonix.molt.internal.bundle.AssetsProtectionEngine
@@ -31,15 +30,9 @@ import io.github.amsonix.molt.internal.bundle.BundleResourceObfuscateEngine
 import io.github.amsonix.molt.internal.bundle.KeepWhitelistConverter
 import io.github.amsonix.molt.internal.bundle.SigningConfigSnapshot
 import io.github.amsonix.molt.internal.bundle.MoltObfuscateBaselineProfileSync
-import io.github.amsonix.molt.internal.bundle.DexPerturbationConfig
-import io.github.amsonix.molt.internal.bundle.DexStringEncryptionConfig
-import io.github.amsonix.molt.internal.bundle.DexStringEncryptor
-import io.github.amsonix.molt.internal.bundle.StringEncryptConfigFactory
 import io.github.amsonix.molt.internal.bundle.MoltObfuscateTransformVerify
 import io.github.amsonix.molt.internal.bundle.ZipPostR8RenameProcessor
 import io.github.amsonix.molt.internal.keep.KeepXmlParser
-import io.github.amsonix.molt.internal.mapping.R8MappingAliasExpander
-import io.github.amsonix.molt.internal.rename.RenameMapping
 import java.io.File
 
 @DisableCachingByDefault(because = "Final AAB output depends on signing credentials and external build tools")
@@ -260,7 +253,7 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
                 } else {
                     null
                 },
-                assetsEncrypt = buildAssetsEncryptConfig(bundleImageSeed.get()),
+                assetsEncrypt = PostR8ConfigFactory.assetsEncryptConfig(postR8Inputs(), bundleImageSeed.get()),
                 dexPerturb = postR8Config.dexPerturb,
                 onWarning = { warning -> logger.warn("$name: $warning") },
             ),
@@ -322,81 +315,33 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
         return signing
     }
 
-    private fun loadPostR8Config(): ZipPostR8RenameProcessor.Config {
-        val r8MappingFile = requireR8MappingFile()
-        val componentMapping = if (componentRenameEnabled.get()) {
-            R8MappingAliasExpander.expand(loadMappingJson(componentMappingJson), r8MappingFile)
-        } else {
-            null
-        }
-        val viewMapping = if (viewRenameEnabled.get()) {
-            R8MappingAliasExpander.expand(loadMappingJson(viewMappingJson), r8MappingFile)
-        } else {
-            null
-        }
-        return ZipPostR8RenameProcessor.Config(
-            componentMapping = componentMapping,
-            viewMapping = viewMapping,
-            axmlStrictMode = axmlStrictMode.get(),
-            projectPackagePrefixes = projectPackagePrefixes.get(),
-            excludeResXmlEntryPatterns = excludeResXmlEntryPatterns.get(),
-            stringEncrypt = buildStringEncryptConfig(bundleImageSeed.get()),
-            dexPerturb = buildDexPerturbConfig(bundleImageSeed.get()),
-            assetsEncrypt = buildAssetsEncryptConfig(bundleImageSeed.get()),
+    private fun postR8Inputs(): PostR8ConfigInputs = PostR8ConfigInputs(
+        r8MappingFile = r8MappingFile,
+        componentMappingJson = componentMappingJson,
+        viewMappingJson = viewMappingJson,
+        componentRenameEnabled = componentRenameEnabled,
+        viewRenameEnabled = viewRenameEnabled,
+        axmlStrictMode = axmlStrictMode,
+        projectPackagePrefixes = projectPackagePrefixes,
+        excludeResXmlEntryPatterns = excludeResXmlEntryPatterns,
+        stringEncryptEnabled = stringEncryptEnabled,
+        stringEncryptExcludePatterns = stringEncryptExcludePatterns,
+        stringEncryptKeepStrings = stringEncryptKeepStrings,
+        fogDescriptor = fogDescriptor,
+        dexPerturbEnabled = dexPerturbEnabled,
+        dexPerturbIntensity = dexPerturbIntensity,
+        assetsEncryptEnabled = assetsEncryptEnabled,
+        assetsEncryptFilePatterns = assetsEncryptFilePatterns,
+        fogAssetsDescriptor = fogAssetsDescriptor,
+    )
+
+    private fun loadPostR8Config(): ZipPostR8RenameProcessor.Config =
+        PostR8ConfigFactory.build(
+            inputs = postR8Inputs(),
+            seed = bundleImageSeed.get(),
+            taskName = name,
+            onWarning = { warning -> logger.warn(warning) },
         )
-    }
-
-    private fun buildDexPerturbConfig(seedValue: Int): DexPerturbationConfig? {
-        if (!dexPerturbEnabled.get()) return null
-        return DexPerturbationConfig(seed = seedValue, intensity = dexPerturbIntensity.get())
-    }
-
-    private fun buildAssetsEncryptConfig(seedValue: Int): AssetsEncryptConfig? {
-        if (!assetsEncryptEnabled.get() || assetsEncryptFilePatterns.get().isEmpty()) return null
-        return AssetsEncryptConfig(
-            seed = seedValue,
-            filePatterns = assetsEncryptFilePatterns.get(),
-            fogAssetsDescriptor = fogAssetsDescriptor.get(),
-        )
-    }
-
-    private fun buildStringEncryptConfig(seedValue: Int): DexStringEncryptionConfig? {
-        if (!stringEncryptEnabled.get()) return null
-        val r8Mapping = r8MappingFile.orNull?.asFile?.takeIf { it.isFile }
-        if (r8Mapping == null) {
-            logger.warn(
-                "$name: stringEncrypt enabled but R8 mapping missing " +
-                    "(minifyEnabled=false?); skip string encryption",
-            )
-            return null
-        }
-        val prefixes = projectPackagePrefixes.get()
-        return DexStringEncryptionConfig(
-            fogDescriptor = fogDescriptor.get(),
-            key = DexStringEncryptor.deriveKey(seedValue),
-            encryptableR8Types = StringEncryptConfigFactory.buildEncryptableR8Types(
-                r8MappingFile = r8Mapping,
-                projectPackagePrefixes = prefixes,
-                excludeClassPatterns = stringEncryptExcludePatterns.get(),
-            ),
-            projectPackagePrefixes = prefixes,
-            excludeClassPatterns = stringEncryptExcludePatterns.get(),
-            keepStrings = stringEncryptKeepStrings.get().map(::Regex),
-        )
-    }
-
-    private fun requireR8MappingFile(): File? {
-        val required = componentRenameEnabled.get() || viewRenameEnabled.get()
-        if (!required) return null
-        return r8MappingFile.orNull?.asFile?.takeIf { it.isFile }
-            ?: error("${name}: post-R8 rename requires the R8 mapping artifact")
-    }
-
-    private fun loadMappingJson(property: RegularFileProperty): RenameMapping? {
-        val jsonFile = property.orNull?.asFile?.takeIf { it.isFile } ?: return null
-        val mapping = RenameMapping.fromJson(jsonFile.readText())
-        return mapping.takeIf { it.entries().isNotEmpty() }
-    }
 }
 
 @DisableCachingByDefault(because = "Final APK output depends on signing credentials and external build tools")
@@ -677,7 +622,7 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
                 ),
             )
         }
-        buildAssetsEncryptConfig(seed.get())?.let { assetsEncryptConfig ->
+        PostR8ConfigFactory.assetsEncryptConfig(postR8Inputs(), seed.get())?.let { assetsEncryptConfig ->
             val assetResult = ZipAssetEncryptor.patchZipInPlace(unsignedOut, assetsEncryptConfig, "assets/")
             assetResult.warnings.forEach { logger.warn("$name: $it") }
         }
@@ -730,81 +675,33 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
         return signing
     }
 
-    private fun loadPostR8Config(): ZipPostR8RenameProcessor.Config {
-        val r8MappingFile = requireR8MappingFile()
-        val componentMapping = if (componentRenameEnabled.get()) {
-            R8MappingAliasExpander.expand(loadMappingJson(componentMappingJson), r8MappingFile)
-        } else {
-            null
-        }
-        val viewMapping = if (viewRenameEnabled.get()) {
-            R8MappingAliasExpander.expand(loadMappingJson(viewMappingJson), r8MappingFile)
-        } else {
-            null
-        }
-        return ZipPostR8RenameProcessor.Config(
-            componentMapping = componentMapping,
-            viewMapping = viewMapping,
-            axmlStrictMode = axmlStrictMode.get(),
-            projectPackagePrefixes = projectPackagePrefixes.get(),
-            excludeResXmlEntryPatterns = excludeResXmlEntryPatterns.get(),
-            stringEncrypt = buildStringEncryptConfig(seed.get()),
-            dexPerturb = buildDexPerturbConfig(seed.get()),
-            assetsEncrypt = buildAssetsEncryptConfig(seed.get()),
+    private fun postR8Inputs(): PostR8ConfigInputs = PostR8ConfigInputs(
+        r8MappingFile = r8MappingFile,
+        componentMappingJson = componentMappingJson,
+        viewMappingJson = viewMappingJson,
+        componentRenameEnabled = componentRenameEnabled,
+        viewRenameEnabled = viewRenameEnabled,
+        axmlStrictMode = axmlStrictMode,
+        projectPackagePrefixes = projectPackagePrefixes,
+        excludeResXmlEntryPatterns = excludeResXmlEntryPatterns,
+        stringEncryptEnabled = stringEncryptEnabled,
+        stringEncryptExcludePatterns = stringEncryptExcludePatterns,
+        stringEncryptKeepStrings = stringEncryptKeepStrings,
+        fogDescriptor = fogDescriptor,
+        dexPerturbEnabled = dexPerturbEnabled,
+        dexPerturbIntensity = dexPerturbIntensity,
+        assetsEncryptEnabled = assetsEncryptEnabled,
+        assetsEncryptFilePatterns = assetsEncryptFilePatterns,
+        fogAssetsDescriptor = fogAssetsDescriptor,
+    )
+
+    private fun loadPostR8Config(): ZipPostR8RenameProcessor.Config =
+        PostR8ConfigFactory.build(
+            inputs = postR8Inputs(),
+            seed = seed.get(),
+            taskName = name,
+            onWarning = { warning -> logger.warn(warning) },
         )
-    }
-
-    private fun buildDexPerturbConfig(seedValue: Int): DexPerturbationConfig? {
-        if (!dexPerturbEnabled.get()) return null
-        return DexPerturbationConfig(seed = seedValue, intensity = dexPerturbIntensity.get())
-    }
-
-    private fun buildAssetsEncryptConfig(seedValue: Int): AssetsEncryptConfig? {
-        if (!assetsEncryptEnabled.get() || assetsEncryptFilePatterns.get().isEmpty()) return null
-        return AssetsEncryptConfig(
-            seed = seedValue,
-            filePatterns = assetsEncryptFilePatterns.get(),
-            fogAssetsDescriptor = fogAssetsDescriptor.get(),
-        )
-    }
-
-    private fun buildStringEncryptConfig(seedValue: Int): DexStringEncryptionConfig? {
-        if (!stringEncryptEnabled.get()) return null
-        val r8Mapping = r8MappingFile.orNull?.asFile?.takeIf { it.isFile }
-        if (r8Mapping == null) {
-            logger.warn(
-                "$name: stringEncrypt enabled but R8 mapping missing " +
-                    "(minifyEnabled=false?); skip string encryption",
-            )
-            return null
-        }
-        val prefixes = projectPackagePrefixes.get()
-        return DexStringEncryptionConfig(
-            fogDescriptor = fogDescriptor.get(),
-            key = DexStringEncryptor.deriveKey(seedValue),
-            encryptableR8Types = StringEncryptConfigFactory.buildEncryptableR8Types(
-                r8MappingFile = r8Mapping,
-                projectPackagePrefixes = prefixes,
-                excludeClassPatterns = stringEncryptExcludePatterns.get(),
-            ),
-            projectPackagePrefixes = prefixes,
-            excludeClassPatterns = stringEncryptExcludePatterns.get(),
-            keepStrings = stringEncryptKeepStrings.get().map(::Regex),
-        )
-    }
-
-    private fun requireR8MappingFile(): File? {
-        val required = componentRenameEnabled.get() || viewRenameEnabled.get()
-        if (!required) return null
-        return r8MappingFile.orNull?.asFile?.takeIf { it.isFile }
-            ?: error("${name}: post-R8 rename requires the R8 mapping artifact")
-    }
-
-    private fun loadMappingJson(property: RegularFileProperty): RenameMapping? {
-        val jsonFile = property.orNull?.asFile?.takeIf { it.isFile } ?: return null
-        val mapping = RenameMapping.fromJson(jsonFile.readText())
-        return mapping.takeIf { it.entries().isNotEmpty() }
-    }
 }
 
 private fun ConfigurableFileCollection.singleFileOrNull(): File? =

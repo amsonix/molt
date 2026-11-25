@@ -1,30 +1,36 @@
 package io.github.amsonix.molt
 
 import com.android.build.api.dsl.ApplicationExtension
+import com.android.build.api.dsl.CommonExtension
+import com.android.build.api.dsl.LibraryExtension
 import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import com.android.build.api.variant.LibraryAndroidComponentsExtension
 import io.github.amsonix.molt.internal.util.MoltObfuscateDefaults
-import io.github.amsonix.molt.internal.util.SourceSetDirectoriesCompat
 import io.github.amsonix.molt.internal.util.ObfuscationMappingFileResolver
 import io.github.amsonix.molt.internal.util.variantCapitalizedName
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.provider.Provider
 import org.gradle.kotlin.dsl.named
 import org.gradle.kotlin.dsl.register
-import java.io.File
 
 class MoltObfuscatePlugin : Plugin<Project> {
 
     override fun apply(target: Project) {
+        // 插件被应用到哪个模块，哪个模块就是 opt-in；无需额外的 library 开关 DSL。
+        val extension = target.extensions.findByName("molt") as? MoltObfuscateExtension
+            ?: target.extensions.create("molt", MoltObfuscateExtension::class.java)
+
         target.plugins.withId("com.android.library") {
-            target.logger.warn(
-                "molt: skip ${target.path}; apply this plugin only on the app module " +
-                    "(dependent libraries are auto-wired from the app dependency graph).",
-            )
+            if (extension.enabled.get()) {
+                configureLibrary(target, extension)
+            } else {
+                target.logger.info("molt: ${target.path} skipped (enabled=false)")
+            }
         }
 
         target.plugins.withId("com.android.application") {
-            val extension = target.extensions.create("molt", MoltObfuscateExtension::class.java)
             target.afterEvaluate {
                 io.github.amsonix.molt.internal.util.AgpToolchainCompatibility
                     .logWarnings(
@@ -36,11 +42,111 @@ class MoltObfuscatePlugin : Plugin<Project> {
         }
     }
 
+    /**
+     * library 通道：复用与 app 完全相同的 descriptor / junk / 资源 overlay / keep / mapping 任务，
+     * 并额外注册 AAR 产物变换（Channel B）。identity 为 namespace。
+     * 不注册 APK/AAB transform、签名、验包与 Crashlytics 接线。
+     *
+     * 改类名默认关闭（SDK 公共 API 保护优先），需在 library 显式开启 componentRename/viewRename。
+     */
+    private fun configureLibrary(project: Project, extension: MoltObfuscateExtension) {
+        val androidComponents = project.extensions.getByType(LibraryAndroidComponentsExtension::class.java)
+        val android = project.extensions.getByType(LibraryExtension::class.java)
+        // app 的 outputRoot 在 rootProject/build/shell-obfuscate；若 app 与 library 都有同名
+        // variant（如无 flavor 的 release），两边会写同一个 mapping 文件。library 改用自己的 build 目录。
+        extension.outputRoot.convention(project.layout.buildDirectory.dir("shell-obfuscate"))
+        // SDK 的公共 API 不能被改类名：默认关闭，用户显式开启后才改 classes.jar。
+        extension.componentRename.enabled.convention(false)
+        extension.viewRename.enabled.convention(false)
+        // 字符串加密目前只实现了 DEX 路径；library 默认关闭，避免生成没人用的 Fog 类。
+        extension.stringEncrypt.enabled.convention(false)
+        wireIdentityDefaults(project, android, extension, project.provider {
+            android.namespace?.takeIf { it.isNotBlank() } ?: project.path
+        })
+
+        // 必须在 onVariants 回调里即时收集，不能放进 task 的延迟配置块：
+        // app 的 evaluationDependsOn 会强制提前评估 library，届时再注册 onVariants 已太晚。
+        val plans = mutableListOf<MoltVariantPlanEntry>()
+        androidComponents.onVariants { variant ->
+            plans += MoltVariantPlanEntry(
+                variantName = variant.name,
+                identity = android.namespace ?: "",
+                buildType = variant.buildType.orEmpty(),
+                minifyEnabled = android.buildTypes.findByName(variant.buildType.orEmpty())
+                    ?.isMinifyEnabled ?: false,
+            )
+        }
+        project.tasks.register("moltPrintVariantPlan", MoltPrintVariantPlanTask::class.java) {
+            this.variantPlans.addAll(plans)
+        }
+
+        androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+            if (!shouldRegister(extension, variant.buildType)) return@onVariants
+            // 用 DSL 的 String namespace，不读 variant.namespace Provider：
+            // app 侧 scheduleLibraryAutoWire 会 evaluationDependsOn 强制提前评估 library，
+            // 此时读 AGP 的 variant.namespace 会触发 "configuration has not completed"。
+            val identity = android.namespace?.takeIf { it.isNotBlank() } ?: project.path
+            val seed = extension.resolveSeed(variant.name, identity)
+            val prepareTask = MoltObfuscateVariantWiring.registerPrepareMappingTask(
+                project,
+                extension,
+                variant.name,
+                seed,
+            )
+            val inputResDirsProvider = MoltObfuscateDescriptorWiring.wireVariantDescriptor(
+                project,
+                android,
+                variant,
+                prepareTask,
+            )
+            MoltObfuscateVariantWiring.registerVariant(
+                project = project,
+                extension = extension,
+                variant = variant,
+                variantName = variant.name,
+                variantIdentity = identity,
+                seed = seed,
+                inputResDirsProvider = inputResDirsProvider,
+                registerApplicationOutputs = { },
+            )
+            val (resourceKeepFiles, _) = MoltObfuscateVariantWiring.wireVariantKeepFiles(
+                project,
+                extension,
+                variant.name,
+                variantCapitalizedName(variant.name),
+            )
+            val r8Mapping = ObfuscationMappingFileResolver.resolve(project, variant)
+            val mergeTask = MoltObfuscateVariantWiring.wirePrepareMapping(
+                project,
+                extension,
+                variant,
+                prepareTask,
+                r8Mapping,
+            )
+            MoltObfuscateLibraryWiring.wireAarTransform(
+                project = project,
+                extension = extension,
+                variant = variant,
+                prepareTask = prepareTask,
+                mergeTask = mergeTask,
+                r8Mapping = r8Mapping,
+                seed = seed,
+                identity = identity,
+                resourceKeepFiles = resourceKeepFiles,
+            )
+            project.logger.lifecycle(
+                "molt: library ${project.path} variant ${variant.name} enabled (compile-time + AAR capabilities)",
+            )
+        }
+    }
+
     private fun configureApplication(project: Project, extension: MoltObfuscateExtension) {
         val androidComponents = project.extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
         // AGP 9 移除了旧 com.android.build.gradle.AppExtension 注册；统一走稳定新 DSL。
         val android = project.extensions.getByType(ApplicationExtension::class.java)
-        wireApplicationIdDefaults(project, android, extension)
+        wireIdentityDefaults(project, android, extension, project.provider {
+            android.defaultConfig.applicationId?.takeIf { it.isNotBlank() } ?: "com.example.app"
+        })
         wireJunkProguardKeep(project, android, extension)
         wireShrinkKeepValidation(project, extension, androidComponents)
         wireReleaseMinifyValidation(project, extension, android, androidComponents)
@@ -50,7 +156,7 @@ class MoltObfuscatePlugin : Plugin<Project> {
                 variantPlans.add(
                     MoltVariantPlanEntry(
                         variantName = variant.name,
-                        applicationId = variant.applicationId.orNull ?: "",
+                        identity = variant.applicationId.orNull ?: "",
                         buildType = variant.buildType.orEmpty(),
                         minifyEnabled = android.buildTypes.findByName(variant.buildType.orEmpty())
                             ?.isMinifyEnabled ?: false,
@@ -72,45 +178,19 @@ class MoltObfuscatePlugin : Plugin<Project> {
                 variant.name,
                 seed,
             )
-            val selectedSourceSets = MoltObfuscateDescriptorWiring.collectVariantSourceSets(android, variant)
-            val sourceSetNames = MoltObfuscateDescriptorWiring.collectVariantSourceSetNames(variant)
-            val sourceRoots = selectedSourceSets.flatMap { sourceSet ->
-                SourceSetDirectoriesCompat.of(project, sourceSet, "getJava") +
-                    File(project.projectDir, "src/${sourceSet.name}/kotlin")
-            }.distinctBy { it.absoluteFile.normalize() }
-            val manifests = selectedSourceSets.mapNotNull { sourceSet ->
-                File(project.projectDir, "src/${sourceSet.name}/AndroidManifest.xml").takeIf { it.isFile }
-            }
-            val layoutDirs = MoltObfuscateDescriptorWiring.collectLayoutDirs(
-                MoltObfuscateDescriptorWiring.collectVariantResDirs(project, android, sourceSetNames),
-            )
-            val descriptorTask = MoltObfuscateDescriptorWiring.registerVariantDescriptorTask(
-                project = project,
-                android = android,
-                variantName = variant.name,
-                sourceRoots = sourceRoots,
-                manifests = manifests,
-                layoutDirs = layoutDirs,
-            )
-            MoltObfuscateDescriptorWiring.addDescriptorToPrepare(
+            val inputResDirsProvider = MoltObfuscateDescriptorWiring.wireVariantDescriptor(
                 project,
                 android,
-                descriptorTask,
+                variant,
                 prepareTask,
-                sourceRoots,
-                manifests,
-                layoutDirs,
             )
             MoltObfuscateDescriptorWiring.scheduleLibraryAutoWire(project, variant.name, prepareTask)
-            val inputResDirsProvider = project.provider {
-                MoltObfuscateDescriptorWiring.collectVariantResDirs(project, android, sourceSetNames)
-            }
             MoltObfuscateVariantWiring.registerVariant(
                 project = project,
                 extension = extension,
                 variant = variant,
                 variantName = variant.name,
-                variantApplicationId = variant.applicationId.get(),
+                variantIdentity = variant.applicationId.get(),
                 seed = seed,
                 inputResDirsProvider = inputResDirsProvider,
                 registerApplicationOutputs = {
@@ -135,21 +215,6 @@ class MoltObfuscatePlugin : Plugin<Project> {
                         },
                     )
                 },
-                wireGeneratedSources = { junkTask, resourceTask ->
-                    variant.sources.java?.addGeneratedSourceDirectory(junkTask) { task ->
-                        project.objects.directoryProperty().value(task.outputDirectory.dir("java"))
-                    }
-                    val junkConfig = extension.resolveJunkConfig(variant.name, variant.applicationId.get())
-                    if (junkConfig.activityCountPerPackage > 0) {
-                        variant.sources.res?.addGeneratedSourceDirectory(junkTask) { task ->
-                            project.objects.directoryProperty().value(task.outputDirectory.dir("res"))
-                        }
-                    }
-                    variant.sources.res?.addGeneratedSourceDirectory(
-                        resourceTask,
-                        MoltObfuscateResourcesTask::outputDirectory,
-                    )
-                },
             )
         }
     }
@@ -160,19 +225,18 @@ class MoltObfuscatePlugin : Plugin<Project> {
         return extension.enabledBuildTypes.get().contains(buildType)
     }
 
-    private fun wireApplicationIdDefaults(
+    /** app 用 applicationId、library 用 namespace 作为 identity 默认值；其余逻辑共用。 */
+    private fun wireIdentityDefaults(
         project: Project,
-        android: ApplicationExtension,
+        android: CommonExtension<*, *, *, *, *, *>,
         extension: MoltObfuscateExtension,
+        identityProvider: Provider<String>,
     ) {
-        val applicationIdProvider = project.provider {
-            android.defaultConfig.applicationId?.takeIf { it.isNotBlank() } ?: "com.example.app"
-        }
         extension.junkCode.packagePrefix.convention(
-            applicationIdProvider.map(MoltObfuscateDefaults::junkPackagePrefix),
+            identityProvider.map(MoltObfuscateDefaults::junkPackagePrefix),
         )
         extension.projectPackagePrefixes.convention(
-            applicationIdProvider.map(MoltObfuscateDefaults::projectPackagePrefixes),
+            identityProvider.map(MoltObfuscateDefaults::projectPackagePrefixes),
         )
     }
 

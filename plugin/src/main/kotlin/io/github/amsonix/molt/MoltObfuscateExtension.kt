@@ -64,6 +64,14 @@ abstract class MoltObfuscateExtension @Inject constructor(
     val failOnMissingBundleKeep: Property<Boolean> =
         project.objects.property(Boolean::class.java).convention(true)
 
+    /** AAR 变换后校验 keep 资源名未被改名（读 R.txt / res 条目，不依赖 resources.arsc）。 */
+    val verifyAarKeep: Property<Boolean> =
+        project.objects.property(Boolean::class.java).convention(false)
+
+    /** verifyAarKeep 发现缺失时 fail build。 */
+    val failOnMissingAarKeep: Property<Boolean> =
+        project.objects.property(Boolean::class.java).convention(true)
+
     /**
      * 使用内置 Firebase/google-services 验包 baseline（宿主集成 Firebase 时开启）。
      * 通用工程保持 false，由 keep.xml 自行声明关键资源。
@@ -406,6 +414,11 @@ abstract class ResourceObfuscateExtension @Inject constructor(
 ) {
     val enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(true)
     val renameXmlFiles: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
+    /**
+     * AAR 资源名混淆：改 res 条目名 + XML 引用 + R.txt + R 类字段。
+     * 与 renameXmlFiles（编译期文件名）不同，作用在 library 的最终 AAR 上；默认关闭。
+     */
+    val renameResourceNames: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
     /** 默认关闭；开启后在 layout 末尾注入注释占位（不影响 aapt）。 */
     val injectXmlJunk: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
     val imageAntiDetect: Property<Boolean> = project.objects.property(Boolean::class.java).convention(true)

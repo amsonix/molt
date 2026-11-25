@@ -4,7 +4,9 @@ import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.artifact.ArtifactTransformationRequest
 import com.android.build.api.dsl.SdkComponents
 import com.android.build.api.variant.ApplicationVariant
+import com.android.build.api.variant.Variant
 import io.github.amsonix.molt.internal.bundle.MoltObfuscateApkListingSeed
+import io.github.amsonix.molt.internal.junk.ResolvedJunkConfig
 import io.github.amsonix.molt.internal.util.CrashlyticsMappingUploadWiring
 import io.github.amsonix.molt.internal.bundle.VariantSigningConfig
 import io.github.amsonix.molt.internal.util.Aapt2ExecutableResolver
@@ -58,7 +60,7 @@ internal object MoltObfuscateVariantWiring {
     fun wirePrepareMapping(
         project: Project,
         extension: MoltObfuscateExtension,
-        variant: ApplicationVariant,
+        variant: Variant,
         prepareTask: TaskProvider<MoltObfuscatePrepareMappingTask>,
         r8Mapping: Provider<RegularFile>,
     ): TaskProvider<MoltObfuscateMergeMappingTask> {
@@ -105,20 +107,17 @@ internal object MoltObfuscateVariantWiring {
     fun registerVariant(
         project: Project,
         extension: MoltObfuscateExtension,
-        variant: ApplicationVariant,
+        variant: Variant,
         variantName: String,
-        variantApplicationId: String,
+        /** identity：app = applicationId；library = namespace（未来接线）。 */
+        variantIdentity: String,
         seed: Int,
         inputResDirsProvider: Provider<out Iterable<File>>,
         registerApplicationOutputs: (VariantTasks) -> Unit,
-        wireGeneratedSources: (
-            TaskProvider<MoltObfuscateJunkCodeTask>,
-            TaskProvider<MoltObfuscateResourcesTask>,
-        ) -> Unit,
     ) {
         if (!extension.enabled.get()) return
         val capitalized = variantCapitalizedName(variantName)
-        val junkConfig = extension.resolveJunkConfig(variantName, variantApplicationId)
+        val junkConfig = extension.resolveJunkConfig(variantName, variantIdentity)
         val variantSettings = extension.resolveVariantSettings(variantName)
 
         val junkTask = project.tasks.register<MoltObfuscateJunkCodeTask>("moltObfuscateJunkCode$capitalized") {
@@ -140,7 +139,7 @@ internal object MoltObfuscateVariantWiring {
                 "moltObfuscateGenerateFog$capitalized",
             ) {
                 this.seed.set(seed)
-                applicationId.set(variantApplicationId)
+                applicationId.set(variantIdentity)
                 outputDirectory.set(
                     project.layout.buildDirectory.dir("generated/shell-obfuscate/$variantName/fog"),
                 )
@@ -155,7 +154,7 @@ internal object MoltObfuscateVariantWiring {
                 "moltObfuscateGenerateFogAssets$capitalized",
             ) {
                 this.seed.set(seed)
-                applicationId.set(variantApplicationId)
+                applicationId.set(variantIdentity)
                 filePatterns.set(extension.assetsEncrypt.filePatterns)
                 mediaExtensions.set(
                     io.github.amsonix.molt.internal.bundle.ZipAssetEncryptor.AAPT_NO_COMPRESS_EXTENSIONS.toList(),
@@ -172,7 +171,7 @@ internal object MoltObfuscateVariantWiring {
             ) {
                 providerSnippet.set(
                     io.github.amsonix.molt.internal.bundle.FogAssetsSource
-                        .manifestSnippet(variantApplicationId, seed),
+                        .manifestSnippet(variantIdentity, seed),
                 )
             }
             variant.artifacts.use(mergeManifestTask)
@@ -213,7 +212,7 @@ internal object MoltObfuscateVariantWiring {
             enabled = variantSettings.resourceObfuscateEnabled
             resourceShrinkTask?.let { dependsOn(it) }
             this.seed.set(seed)
-            applicationId.set(variantApplicationId)
+            applicationId.set(variantIdentity)
             this.variantName.set(variantName)
             renameXmlFiles.set(resourceSettings.renameXmlFiles)
             injectXmlJunk.set(resourceSettings.injectXmlJunk)
@@ -245,11 +244,38 @@ internal object MoltObfuscateVariantWiring {
             )
         }
 
-        if (junkConfig.enabled || variantSettings.resourceObfuscateEnabled) {
-            wireGeneratedSources(junkTask, resourceTask)
-        }
+        addGeneratedSources(
+            project,
+            variant,
+            VariantTasks(junkTask, resourceTask),
+            junkConfig,
+            variantSettings.resourceObfuscateEnabled,
+        )
 
         registerApplicationOutputs(VariantTasks(junkTask = junkTask, resourceTask = resourceTask))
+    }
+
+    /** app / library 共用：把 junk 与资源 overlay 产物注册为 variant 的 generated source dir。 */
+    fun addGeneratedSources(
+        project: Project,
+        variant: Variant,
+        tasks: VariantTasks,
+        junkConfig: ResolvedJunkConfig,
+        resourceObfuscateEnabled: Boolean,
+    ) {
+        if (!junkConfig.enabled && !resourceObfuscateEnabled) return
+        variant.sources.java?.addGeneratedSourceDirectory(tasks.junkTask) { task ->
+            project.objects.directoryProperty().value(task.outputDirectory.dir("java"))
+        }
+        if (junkConfig.activityCountPerPackage > 0) {
+            variant.sources.res?.addGeneratedSourceDirectory(tasks.junkTask) { task ->
+                project.objects.directoryProperty().value(task.outputDirectory.dir("res"))
+            }
+        }
+        variant.sources.res?.addGeneratedSourceDirectory(
+            tasks.resourceTask,
+            MoltObfuscateResourcesTask::outputDirectory,
+        )
     }
 
     fun wireBundleAndApkTransforms(

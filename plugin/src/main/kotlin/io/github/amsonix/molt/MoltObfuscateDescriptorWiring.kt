@@ -1,11 +1,12 @@
 package io.github.amsonix.molt
 
 import com.android.build.api.dsl.CommonExtension
-import com.android.build.api.variant.ApplicationVariant
+import com.android.build.api.variant.Variant
 import io.github.amsonix.molt.internal.util.AppLibraryDependencyGraph
 import io.github.amsonix.molt.internal.util.SourceSetDirectoriesCompat
 import io.github.amsonix.molt.internal.util.variantCapitalizedName
 import org.gradle.api.Project
+import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.kotlin.dsl.register
 import java.io.File
@@ -64,7 +65,46 @@ internal object MoltObfuscateDescriptorWiring {
         }
     }
 
-    fun collectVariantSourceSetNames(variant: ApplicationVariant): List<String> =
+    /**
+     * app / library 共用：注册 variant 级 descriptor 并接到 prepare mapping。
+     * @return 延迟解析的 res 源目录，供资源 overlay 任务使用（AGP 在 onVariants 时 res srcDirs 可能未就绪）
+     */
+    fun wireVariantDescriptor(
+        project: Project,
+        android: CommonExtension<*, *, *, *, *, *>,
+        variant: Variant,
+        prepareTask: TaskProvider<MoltObfuscatePrepareMappingTask>,
+    ): Provider<List<File>> {
+        val sourceSetNames = collectVariantSourceSetNames(variant)
+        val sourceRoots = collectVariantSourceSets(android, variant).flatMap { sourceSet ->
+            SourceSetDirectoriesCompat.of(project, sourceSet, "getJava") +
+                File(project.projectDir, "src/${sourceSet.name}/kotlin")
+        }.distinctBy { it.absoluteFile.normalize() }
+        val manifests = sourceSetNames.mapNotNull { name ->
+            File(project.projectDir, "src/$name/AndroidManifest.xml").takeIf { it.isFile }
+        }
+        val layoutDirs = collectLayoutDirs(collectVariantResDirs(project, android, sourceSetNames))
+        val descriptorTask = registerVariantDescriptorTask(
+            project = project,
+            android = android,
+            variantName = variant.name,
+            sourceRoots = sourceRoots,
+            manifests = manifests,
+            layoutDirs = layoutDirs,
+        )
+        addDescriptorToPrepare(
+            project = project,
+            android = android,
+            descriptorTask = descriptorTask,
+            prepareTask = prepareTask,
+            sourceRoots = sourceRoots,
+            manifests = manifests,
+            layoutDirs = layoutDirs,
+        )
+        return project.provider { collectVariantResDirs(project, android, sourceSetNames) }
+    }
+
+    fun collectVariantSourceSetNames(variant: Variant): List<String> =
         collectVariantSourceSetNames(
             variantName = variant.name,
             productFlavors = variant.productFlavors,
@@ -89,7 +129,7 @@ internal object MoltObfuscateDescriptorWiring {
 
     fun collectVariantSourceSets(
         android: CommonExtension<*, *, *, *, *, *>,
-        variant: ApplicationVariant,
+        variant: Variant,
     ) = collectVariantSourceSetNames(variant).mapNotNull(android.sourceSets::findByName)
 
     /**
@@ -99,7 +139,7 @@ internal object MoltObfuscateDescriptorWiring {
     fun collectVariantResDirs(
         project: Project,
         android: CommonExtension<*, *, *, *, *, *>,
-        variant: ApplicationVariant,
+        variant: Variant,
     ): List<File> = collectVariantResDirs(
         project = project,
         android = android,

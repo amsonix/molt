@@ -23,7 +23,7 @@ abstract class MoltPrintVariantPlanTask : DefaultTask() {
     fun printPlan() {
         val entries = variantPlans.getOrElse(emptyList())
         if (entries.isEmpty()) {
-            logger.lifecycle("molt: Android application plugin not applied or no variants")
+            logger.lifecycle("molt: Android application/library plugin not applied or no variants")
             return
         }
         val extension = project.moltExtension()
@@ -45,7 +45,7 @@ abstract class MoltPrintVariantPlanTask : DefaultTask() {
                 project,
                 extension,
                 entry.variantName,
-                entry.applicationId,
+                entry.identity,
                 entry.minifyEnabled,
             )
         }
@@ -55,17 +55,17 @@ abstract class MoltPrintVariantPlanTask : DefaultTask() {
         project: Project,
         extension: MoltObfuscateExtension,
         variantName: String,
-        applicationId: String,
+        identity: String,
         minifyEnabled: Boolean,
     ) {
         val capitalized = variantCapitalizedName(variantName)
         val settings = extension.resolveVariantSettings(variantName)
-        val junk = extension.resolveJunkConfig(variantName, applicationId)
+        val junk = extension.resolveJunkConfig(variantName, identity)
         val resource = extension.resolveResourceObfuscateSettings(variantName)
         logger.lifecycle("")
         logger.lifecycle("  variant: $variantName")
-        logger.lifecycle("    applicationId: $applicationId")
-        logger.lifecycle("    seed: ${extension.resolveSeed(variantName, applicationId)}")
+        logger.lifecycle("    identity: $identity")
+        logger.lifecycle("    seed: ${extension.resolveSeed(variantName, identity)}")
         logger.lifecycle("    minifyEnabled: $minifyEnabled")
         logger.lifecycle("    junkCode: enabled=${junk.enabled} classes=${junk.classCount} packages=${junk.packageCount}")
         logger.lifecycle("    resourceObfuscate: enabled=${settings.resourceObfuscateEnabled} incrementalOverlay=${resource.incrementalOverlay}")
@@ -102,7 +102,8 @@ abstract class MoltPrintVariantPlanTask : DefaultTask() {
 /** 配置期捕获的 variant 快照（新 variant API 无法在执行期访问）。 */
 data class MoltVariantPlanEntry(
     val variantName: String,
-    val applicationId: String,
+    /** app = applicationId；library = namespace。 */
+    val identity: String,
     val buildType: String,
     val minifyEnabled: Boolean,
 )

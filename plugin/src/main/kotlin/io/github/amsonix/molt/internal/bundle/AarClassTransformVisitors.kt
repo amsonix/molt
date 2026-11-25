@@ -1,0 +1,148 @@
+package io.github.amsonix.molt.internal.bundle
+
+import io.github.amsonix.molt.internal.util.SeedRandom
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes.ACC_ABSTRACT
+import org.objectweb.asm.Opcodes.ACC_NATIVE
+import org.objectweb.asm.Opcodes.ASM9
+import org.objectweb.asm.Opcodes.INVOKESTATIC
+import org.objectweb.asm.Opcodes.INVOKEVIRTUAL
+import org.objectweb.asm.Opcodes.NOP
+import org.objectweb.asm.Opcodes.POP
+
+/**
+ * class 文件层的字符串加密：LDC(String) -> LDC(cipher) + INVOKESTATIC Fog.d。
+ * 复用 DEX 通道的密钥派生、判定规则与密文格式，运行时同样由生成的 Fog 类解密。
+ */
+internal class AarStringEncryptVisitor(
+    delegate: ClassVisitor,
+    config: DexStringEncryptionConfig,
+    fogDescriptor: String,
+    enabledForClass: Boolean,
+) : ClassVisitor(ASM9, delegate) {
+
+    private val key = config.key
+    private val keepStrings = config.keepStrings
+    private val fogOwner = fogDescriptor.removePrefix("L").removeSuffix(";")
+    private val enabled = enabledForClass
+    private val filterConfig = DexStringEncryptionConfig(
+        fogDescriptor = fogDescriptor,
+        key = config.key,
+        encryptableR8Types = config.encryptableR8Types,
+        projectPackagePrefixes = config.projectPackagePrefixes,
+        excludeClassPatterns = config.excludeClassPatterns,
+        keepStrings = config.keepStrings,
+    )
+
+    override fun visitMethod(
+        access: Int,
+        name: String?,
+        descriptor: String?,
+        signature: String?,
+        exceptions: Array<out String?>?,
+    ): MethodVisitor? {
+        val mv = super.visitMethod(access, name, descriptor, signature, exceptions) ?: return null
+        if (!enabled || access and (ACC_ABSTRACT or ACC_NATIVE) != 0) return mv
+        return object : MethodVisitor(ASM9, mv) {
+            override fun visitLdcInsn(value: Any?) {
+                if (value is String && DexStringEncryptor.shouldEncrypt(value, filterConfig)) {
+                    super.visitLdcInsn(DexStringEncryptor.encrypt(value, key))
+                    super.visitMethodInsn(
+                        INVOKESTATIC,
+                        fogOwner,
+                        "d",
+                        "(Ljava/lang/String;)Ljava/lang/String;",
+                        false,
+                    )
+                } else {
+                    super.visitLdcInsn(value)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * class 文件层的控制流扰动：在方法入口插入 seed 派生的 nop。
+ * nop 无副作用、不改栈，放在入口对栈帧/分支偏移均安全；数量与 DEX 通道同一档位。
+ */
+internal class AarPerturbVisitor(
+    delegate: ClassVisitor,
+    private val config: DexPerturbationConfig,
+    private val className: String,
+) : ClassVisitor(ASM9, delegate) {
+
+    override fun visitMethod(
+        access: Int,
+        name: String?,
+        descriptor: String?,
+        signature: String?,
+        exceptions: Array<out String?>?,
+    ): MethodVisitor? {
+        val mv = super.visitMethod(access, name, descriptor, signature, exceptions) ?: return null
+        if (access and (ACC_ABSTRACT or ACC_NATIVE) != 0) return mv
+        return object : MethodVisitor(ASM9, mv) {
+            override fun visitCode() {
+                super.visitCode()
+                val random = SeedRandom.create(config.seed, "aar-perturb-$className-$name-$descriptor")
+                repeat(config.nopRange.randomFor(random)) { super.visitInsn(NOP) }
+            }
+        }
+    }
+}
+
+/** class 文件层的 assets 调用点改写：`AssetManager.open(...)` -> `FogAssets.open(...)`。 */
+internal data class AarAssetsCallSiteConfig(val fogAssetsDescriptor: String)
+
+internal class AarAssetsCallSiteVisitor(
+    delegate: ClassVisitor,
+    private val config: AarAssetsCallSiteConfig,
+    private val currentClass: String,
+) : ClassVisitor(ASM9, delegate) {
+
+    private val fogOwner = config.fogAssetsDescriptor.removePrefix("L").removeSuffix(";")
+
+    override fun visitMethod(
+        access: Int,
+        name: String?,
+        descriptor: String?,
+        signature: String?,
+        exceptions: Array<out String?>?,
+    ): MethodVisitor? {
+        val mv = super.visitMethod(access, name, descriptor, signature, exceptions) ?: return null
+        // FogAssets 自身的 getAssets().open() 是解密实现，不能自递归。
+        if (currentClass == fogOwner) return mv
+        return object : MethodVisitor(ASM9, mv) {
+            override fun visitMethodInsn(
+                opcode: Int,
+                owner: String?,
+                name: String?,
+                descriptor: String?,
+                isInterface: Boolean,
+            ) {
+                val rewriteable = opcode == INVOKEVIRTUAL &&
+                    owner == "android/content/res/AssetManager" &&
+                    name == "open" &&
+                    descriptor in OPEN_DESCRIPTORS
+                if (!rewriteable) {
+                    super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)
+                    return
+                }
+                // invokevirtual 栈：[AssetManager, path, (mode)]；invokestatic 只需 [path, (mode)]
+                super.visitInsn(POP)
+                super.visitMethodInsn(INVOKESTATIC, fogOwner, "open", descriptor, false)
+            }
+        }
+    }
+
+    private companion object {
+        val OPEN_DESCRIPTORS = setOf(
+            "(Ljava/lang/String;)Ljava/io/InputStream;",
+            "(Ljava/lang/String;I)Ljava/io/InputStream;",
+        )
+    }
+}
+
+private fun IntRange.randomFor(random: java.util.Random): Int =
+    if (isEmpty()) first else first + random.nextInt(last - first + 1)
