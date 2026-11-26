@@ -154,10 +154,6 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
 
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val r8Classpath: ConfigurableFileCollection
-
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val androidBootClasspath: ConfigurableFileCollection
 
     @get:Input
@@ -184,9 +180,6 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
 
     @get:Input
     abstract val excludeResXmlEntryPatterns: ListProperty<String>
-
-    @get:Inject
-    abstract val execOperations: org.gradle.process.ExecOperations
 
     @get:Input
     abstract val pomGroupId: Property<String>
@@ -364,6 +357,45 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
      * AGP 在 AAR 场景做不到：库变体的 R8 看不到消费方，app 的 R8 又看不到独立的 AAR。
      * keep 规则由 [SdkR8Rules] 生成（对外 API + manifest 组件 + res XML 里的自定义 View + Fog 运行时）。
      */
+    /**
+     * 直接调用 **AGP 内嵌的 R8**。
+     *
+     * `com.android.tools.build:builder` 里带着完整的 R8（不是独立 Maven 依赖），
+     * 所以插件 `compileOnly(AGP)` 之后就能直接用，无需额外下载、无需 fork 进程。
+     * 代价是 R8 版本跟随 AGP（8.0.2 → 8.0.46，9.3.x → 9.3.16），
+     * 同一份 keep 规则在不同 AGP 上产出可能略有差异。
+     */
+    private fun runEmbeddedR8(
+        inputJar: File,
+        outputJar: File,
+        mapping: File,
+        rules: File,
+        workDir: File,
+    ) {
+        try {
+            val command = com.android.tools.r8.R8Command.builder()
+                .addProgramFiles(inputJar.toPath())
+                .addLibraryFiles(androidBootClasspath.files.map { it.toPath() })
+                .addProguardConfigurationFiles(rules.toPath())
+                .setMode(com.android.tools.r8.CompilationMode.RELEASE)
+                .setOutput(outputJar.toPath(), com.android.tools.r8.OutputMode.ClassFile)
+                .setProguardMapOutputPath(mapping.toPath())
+                .build()
+            com.android.tools.r8.R8.run(command)
+        } catch (e: com.android.tools.r8.CompilationFailedException) {
+            throw SdkPackageBuildException(
+                "SDK 整包 R8 失败：${e.message}\n" +
+                    "常见原因：keep 规则漏了被 manifest / res XML / 反射按名引用的类，或缺少 library jar。\n" +
+                    "输入 jar 与规则保留在 ${workDir.absolutePath}（r8-input.jar / r8-rules.pro）。",
+            )
+        } catch (e: NoClassDefFoundError) {
+            throw SdkPackageBuildException(
+                "找不到 AGP 内嵌的 R8（${e.message}）。整包模式依赖 com.android.tools.build:builder " +
+                    "自带的 R8；请确认 AGP 在插件的运行时 classpath 上。",
+            )
+        }
+    }
+
     private fun runR8(aar: File, workDir: File, outputDir: File) {
         if (!r8Enabled.get()) return
         workDir.mkdirs()
@@ -381,21 +413,7 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
             Charsets.UTF_8,
         )
         val mapping = File(outputDir, "r8-mapping.txt")
-        val arguments = mutableListOf(
-            "--release",
-            "--classfile",
-            "--output", outputJar.absolutePath,
-            "--pg-map-output", mapping.absolutePath,
-            "--pg-conf", rules.absolutePath,
-            inputJar.absolutePath,
-        )
-        androidBootClasspath.files.forEach { lib -> arguments += listOf("--lib", lib.absolutePath) }
-        execOperations.javaexec {
-            classpath = r8Classpath
-            mainClass.set("com.android.tools.r8.R8")
-            args(*arguments.toTypedArray())
-            isIgnoreExitValue = false
-        }
+        runEmbeddedR8(inputJar, outputJar, mapping, rules, workDir)
         replaceEntry(aar, "classes.jar", outputJar.readBytes())
         inputJar.delete()
         outputJar.delete()
