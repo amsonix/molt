@@ -113,7 +113,7 @@ internal object MoltObfuscateVariantWiring {
         variantIdentity: String,
         seed: Int,
         inputResDirsProvider: Provider<out Iterable<File>>,
-        registerApplicationOutputs: (VariantTasks) -> Unit,
+        registerApplicationOutputs: (VariantTasks) -> Unit = {},
         /** app 产物期已做资源名混淆时关掉编译期改名，避免生成"原名 + 副本"两份资源。 */
         allowCompileTimeRename: Boolean = true,
     ) {
