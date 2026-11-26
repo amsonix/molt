@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent" />
+    android:layout_height="match_parent"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:background="@color/color_fd3a69">
+
+    <com.example.shell.lib.LibraryView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        app:fullscreenBackgroundColor="@color/color_fd3a69"
+        app:fullscreenTextColor="@color/color_2E79B8"
+        android:background="@drawable/library_drawable" />
+
+</FrameLayout>

@@ -167,6 +167,18 @@ abstract class MoltObfuscateExtension @Inject constructor(
     val assetsEncrypt: AssetsEncryptExtension =
         project.objects.newInstance(AssetsEncryptExtension::class.java)
 
+    /**
+     * SDK 整包模式（fat AAR）：把本模块与 [SdkPackageExtension.embed] 声明的依赖合并成
+     * 一个 AAR 再统一保护。开启后本模块不再注册 `SingleArtifact.AAR` 变换。
+     */
+    val sdkPackage: SdkPackageExtension =
+        project.objects.newInstance(SdkPackageExtension::class.java)
+
+    /** 让 Groovy 与 Kotlin DSL 都支持 `sdkPackage { ... }` 的块写法。 */
+    fun sdkPackage(action: org.gradle.api.Action<SdkPackageExtension>) {
+        action.execute(sdkPackage)
+    }
+
     /** post-R8 DEX 改写后按 HRF + 合成 mapping 重编 baseline.prof / baseline.profm。 */
     val syncBaselineProfile: Property<Boolean> =
         project.objects.property(Boolean::class.java).convention(true)
@@ -602,4 +614,67 @@ internal fun MoltObfuscateExtension.resolveVariantSettings(
         variantDexPerturbEnabled = override?.dexPerturb?.enabled?.optional(),
         variantAssetsEncryptEnabled = override?.assetsEncrypt?.enabled?.optional(),
     )
+}
+
+/**
+ * SDK 整包模式（fat AAR）配置。
+ *
+ * 开启后，本模块不再是"一个单模块 AAR"，而是"本模块 + embed 声明的依赖"合并成的一个 AAR。
+ * 合并之后所有资源名、类名都在同一个包内，改名不再有跨模块一致性问题。
+ */
+abstract class SdkPackageExtension @Inject constructor(
+    private val project: org.gradle.api.Project,
+) {
+    /**
+     * 是否产出 SDK 整包。开启后本模块不再注册 `SingleArtifact.AAR` 变换，
+     * 避免同一份内容被"单模块变换"和"整包变换"各处理一遍。
+     */
+    val enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
+
+    /**
+     * 要合并进来的**工程依赖路径**，例如 `[":resources"]`。
+     *
+     * 优先级：入口 > embed[0] > embed[1] > …（靠前者优先）。
+     * 外部 Maven AAR 不支持 embed（保持 POM 依赖）。
+     */
+    val embed: ListProperty<String> =
+        project.objects.listProperty(String::class.java).convention(emptyList())
+
+    /** 产物 AAR 的 artifactId，默认取 `project.name`。 */
+    val artifactId: Property<String> = project.objects.property(String::class.java)
+
+    /** 产物 AAR 的版本号，默认取 `project.version.toString()`。 */
+    val version: Property<String> = project.objects.property(String::class.java)
+
+    /**
+     * 公开 API 的包前缀：这些前缀下的 public/protected 成员在改名阶段保持原名。
+     * 为空时在 library 通道默认不开启类名混淆（`componentRename` / `viewRename` 本就默认关闭）。
+     */
+    val publicApiPackages: ListProperty<String> =
+        project.objects.listProperty(String::class.java).convention(emptyList())
+
+    /**
+     * 消费方可能按名访问、必须保留原名的资源，写法同 keep.xml：
+     * `@string/api_key`、`@drawable/sdk_logo`。
+     */
+    val keepResources: ListProperty<String> =
+        project.objects.listProperty(String::class.java).convention(emptyList())
+
+    /**
+     * 合并冲突策略：
+     * - `fail`（默认）：同名资源/路径内容不同即构建失败
+     * - `hostWins`：低优先级条目被丢弃，冲突记入 merge-report
+     */
+    val resourceConflictPolicy: Property<String> =
+        project.objects.property(String::class.java).convention("fail")
+
+    /**
+     * 在合并后的完整类图上跑一次 R8（整包是唯一能看见全图的形态）。
+     * 默认关闭：它会真正做 shrink/改名，需要配合 [publicApiPackages] 使用。
+     */
+    val r8Enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
+
+    /** R8 版本（Google Maven 坐标 `com.android.tools:r8`）。 */
+    val r8Version: Property<String> =
+        project.objects.property(String::class.java).convention("9.5.33")
 }

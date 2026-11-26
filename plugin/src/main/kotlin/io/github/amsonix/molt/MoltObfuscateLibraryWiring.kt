@@ -22,6 +22,7 @@ internal object MoltObfuscateLibraryWiring {
         seed: Int,
         identity: String,
         resourceKeepFiles: org.gradle.api.file.ConfigurableFileCollection,
+        xmlRenameMapping: Provider<RegularFile>? = null,
     ) {
         if (!extension.enabled.get()) return
         val capitalized = variantCapitalizedName(variant.name)
@@ -60,11 +61,15 @@ internal object MoltObfuscateLibraryWiring {
             )
             dexPerturbEnabled.set(extension.dexPerturb.enabled)
             dexPerturbIntensity.set(extension.dexPerturb.intensity)
+            if (xmlRenameMapping != null) xmlRenameMappingFile.set(xmlRenameMapping)
             verifyAarKeep.set(extension.verifyAarKeep)
             failOnMissingAarKeep.set(extension.failOnMissingAarKeep)
             failOnEmptyArtifactVerifyBaseline.set(extension.failOnEmptyArtifactVerifyBaseline)
             useFirebaseArtifactVerifyBaseline.set(extension.useFirebaseArtifactVerifyBaseline)
-            resourceNameObfuscateEnabled.set(extension.resourceObfuscate.renameResourceNames)
+            // 库侧 AAR 资源名混淆不提供：AAR 的 res/**/*.xml 保存的是符号名，其有效性要到
+            // 消费方 aapt2 link 时才检验；逐模块改名无法保证跨模块引用一致（library 引用了
+            // 依赖模块的资源时必然悬空）。资源名混淆只在最终 app 的 resources.arsc 阶段做。
+            resourceNameObfuscateEnabled.set(false)
             this.resourceKeepFiles.from(resourceKeepFiles)
             assetsEncryptEnabled.set(settings.assetsEncryptEnabled)
             assetsEncryptFilePatterns.set(extension.assetsEncrypt.filePatterns)
