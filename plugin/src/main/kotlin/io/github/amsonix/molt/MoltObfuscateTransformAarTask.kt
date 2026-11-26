@@ -141,6 +141,12 @@ abstract class MoltObfuscateTransformAarTask : DefaultTask() {
     @get:Input
     abstract val useFirebaseArtifactVerifyBaseline: Property<Boolean>
 
+    /** 编译期 renameXmlFiles 的资源改名映射（type/name -> 新名），用于剔除 AAR 里的原名副本。 */
+    @get:Optional
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val xmlRenameMappingFile: RegularFileProperty
+
     @get:Input
     abstract val resourceNameObfuscateEnabled: Property<Boolean>
 
@@ -211,6 +217,8 @@ abstract class MoltObfuscateTransformAarTask : DefaultTask() {
             perturbConfig,
             assetsCallSite,
         )
+        val dropped = AarResourceRenamer.dropRenamedOriginals(patched, readXmlRenameMapping())
+        if (dropped > 0) logger.lifecycle("$name: dropped $dropped renamed-original res entries from AAR")
         if (resourceResult != null) AarResourceRenamer.patchZipInPlace(patched, resourceResult)
         rewriteXml(patched, componentMapping, viewMapping)
         protectAssets(patched)
@@ -382,6 +390,18 @@ abstract class MoltObfuscateTransformAarTask : DefaultTask() {
             excludeClassPatterns = stringEncryptExcludePatterns.get(),
             keepStrings = stringEncryptKeepStrings.get().map(::Regex),
         )
+    }
+
+    /** 读取 xml-rename.txt（格式：`layout/foo -> bar`），跳过注释行。 */
+    private fun readXmlRenameMapping(): Map<String, String> {
+        val file = xmlRenameMappingFile.orNull?.asFile?.takeIf { it.isFile } ?: return emptyMap()
+        return file.readLines().mapNotNull { line ->
+            val trimmed = line.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) return@mapNotNull null
+            val parts = trimmed.split("->", limit = 2)
+            if (parts.size != 2) return@mapNotNull null
+            parts[0].trim() to parts[1].trim()
+        }.toMap()
     }
 
     private fun readMapping(file: File?): RenameMapping? {

@@ -1,0 +1,7 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <style name="LibraryTheme">
+        <item name="android:background">@color/color_fd3a69</item>
+        <item name="android:windowBackground">@color/color_2E79B8</item>
+    </style>
+</resources>

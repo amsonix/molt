@@ -231,11 +231,12 @@ class AgpCompatibilityTest {
     }
 
     /**
-     * library 资源名混淆：keep.xml 声明的公共资源保留，其余 res 条目 / XML 引用 / R.txt 改名，
-     * 映射随 AAR 发布。
+     * library 通道不提供 AAR 资源名混淆：即使显式开启 renameResourceNames，AAR 内的资源名
+     * 也必须保持原名。AAR 的 res XML 保存的是符号名，其有效性要到消费方 aapt2 link 时才检验，
+     * 逐模块改名会破坏跨模块资源引用（本模块 layout 引用依赖模块的资源时必然悬空）。
      */
     @Test
-    fun smoke_libraryAarResourceNameObfuscation() {
+    fun smoke_libraryIgnoresResourceNameObfuscation() {
         val config = AgpTestFixture.configFromEnvironment()
         val sdk = AgpTestFixture.androidSdk()
         assumeTrue("Android SDK is required (AGP ${config.agpVersion})", sdk.isDirectory)
@@ -282,6 +283,10 @@ class AgpCompatibilityTest {
                 config,
             )
             assertEquals(TaskOutcome.SUCCESS, result.task(":library:assembleRelease")?.outcome)
+            assertTrue(
+                "library 通道必须明确告知资源名混淆已忽略",
+                result.output.contains("does not provide AAR resource-name obfuscation"),
+            )
 
             val aar = File(context.projectDir, "library/build/outputs/aar/library-release.aar")
             assertTrue("library AAR missing: $aar", aar.isFile)
@@ -292,21 +297,23 @@ class AgpCompatibilityTest {
                     .joinToString("\n") { entry ->
                         zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
                     }
-                assertTrue("kept resource should stay", values.contains("name=\"public_name\""))
-                assertFalse("private resource should be renamed", values.contains("name=\"secret_name\""))
+                assertTrue("kept resource must stay", values.contains("name=\"public_name\""))
+                assertTrue("library AAR must not rename resources", values.contains("name=\"secret_name\""))
+                val rTxt = zip.getInputStream(zip.getEntry("R.txt")).use { it.readBytes().toString(Charsets.UTF_8) }
+                assertTrue("R.txt must keep the original resource name", rTxt.contains("string secret_name "))
                 assertNull(
                     "resource mapping must not be shipped inside AAR",
                     zip.entries().asSequence().firstOrNull { it.name.startsWith("META-INF/molt/") },
                 )
-                val resourceMapping = File(
-                    context.projectDir,
-                    "library/build/shell-obfuscate/release/aar-mapping/resource-mapping.txt",
-                )
-                assertTrue("resource mapping missing in build output", resourceMapping.isFile)
-                val mappingText = resourceMapping.readText()
-                assertTrue(mappingText.contains("string/secret_name ->"))
-                assertFalse(mappingText.contains("string/public_name ->"))
             }
+            val resourceMapping = File(
+                context.projectDir,
+                "library/build/shell-obfuscate/release/aar-mapping/resource-mapping.txt",
+            )
+            assertTrue(
+                "library 通道不应产出资源名映射：${resourceMapping.absolutePath}",
+                !resourceMapping.isFile || !resourceMapping.readText().contains("string/secret_name ->"),
+            )
         } finally {
             AgpTestFixture.cleanup(context)
         }
@@ -527,6 +534,394 @@ class AgpCompatibilityTest {
                     calls.any { (owner, name) -> owner.contains("/shell/fogassets/") && name == "open" },
                 )
             }
+        } finally {
+            AgpTestFixture.cleanup(context)
+        }
+    }
+
+    /**
+     * 样式属性读取链路在 library 通道必须保持原名自洽：Java 代码读 R.styleable、
+     * layout 设置自定义属性、values.xml 声明、R.txt 名字四处一致（都不改名）。
+     */
+    @Test
+    fun smoke_libraryStyleableChainStaysConsistent() {
+        val config = AgpTestFixture.configFromEnvironment()
+        val sdk = AgpTestFixture.androidSdk()
+        assumeTrue("Android SDK is required (AGP ${config.agpVersion})", sdk.isDirectory)
+
+        val context = AgpTestFixture.newRunContext(config)
+        try {
+            AgpTestFixture.writeFixture(context, sdk)
+            AgpTestFixture.write(
+                context.projectDir,
+                "library/build.gradle",
+                """
+                plugins {
+                    id 'com.android.library'
+                    id 'io.github.amsonix.molt'
+                }
+                android {
+                    namespace 'fixture.lib'
+                    compileSdk ${AgpTestFixture.maxCompileSdkForAgp(config.agpVersion)}
+                    defaultConfig { minSdk 23 }
+                    buildTypes { release { minifyEnabled false } }
+                }
+                molt {
+                    seed.set(7)
+                    resourceObfuscate.renameResourceNames.set(true)
+                }
+                """.trimIndent(),
+            )
+            AgpTestFixture.write(
+                context.projectDir,
+                "library/src/main/res/values/attrs.xml",
+                """
+                <resources>
+                    <declare-styleable name="LibraryView">
+                        <attr name="fullscreenBackgroundColor" format="color" />
+                        <attr name="fullscreenTextColor" format="color" />
+                    </declare-styleable>
+                </resources>
+                """.trimIndent(),
+            )
+            AgpTestFixture.write(
+                context.projectDir,
+                "library/src/main/java/fixture/lib/LibraryView.java",
+                """
+                package fixture.lib;
+                import android.content.Context;
+                import android.content.res.TypedArray;
+                import android.util.AttributeSet;
+                import android.view.View;
+                public class LibraryView extends View {
+                    public int bg;
+                    public LibraryView(Context c, AttributeSet a) {
+                        super(c, a);
+                        TypedArray t = c.obtainStyledAttributes(a, R.styleable.LibraryView);
+                        bg = t.getColor(R.styleable.LibraryView_fullscreenBackgroundColor, 0);
+                        t.recycle();
+                    }
+                }
+                """.trimIndent(),
+            )
+            AgpTestFixture.write(
+                context.projectDir,
+                "library/src/main/res/layout/styleable.xml",
+                """
+                <fixture.lib.LibraryView xmlns:android="http://schemas.android.com/apk/res/android"
+                    xmlns:app="http://schemas.android.com/apk/res-auto"
+                    android:layout_width="match_parent" android:layout_height="match_parent"
+                    app:fullscreenBackgroundColor="#FF0000" />
+                """.trimIndent(),
+            )
+
+            val result = AgpTestFixture.build(
+                AgpTestFixture.createRunner(context).withArguments(
+                    *AgpTestFixture.defaultProbeBuildArgs(":library:assembleRelease"),
+                ),
+                config,
+            )
+            assertEquals(TaskOutcome.SUCCESS, result.task(":library:assembleRelease")?.outcome)
+
+            // library 通道不改资源名：整条读取链（values.xml 声明 / layout 用法 / R.txt / 字节码）
+            // 必须全部停留在原名，任何"只改了一半"都说明这里出现了部分改名。
+            val aar = File(context.projectDir, "library/build/outputs/aar/library-release.aar")
+            java.util.zip.ZipFile(aar).use { zip ->
+                val values = zip.entries().asSequence()
+                    .filter { it.name.startsWith("res/values") && it.name.endsWith(".xml") }
+                    .joinToString("\n") { entry ->
+                        zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
+                    }
+                assertTrue("declare-styleable must keep its original name", values.contains("name=\"LibraryView\""))
+                assertTrue("attr declaration must keep its original name", values.contains("name=\"fullscreenBackgroundColor\""))
+                val layout = zip.getInputStream(zip.getEntry("res/layout/styleable.xml"))
+                    .use { it.readBytes().toString(Charsets.UTF_8) }
+                assertTrue("layout attr usage must keep its original name", layout.contains("app:fullscreenBackgroundColor="))
+                val rTxt = zip.getInputStream(zip.getEntry("R.txt")).use { it.readBytes().toString(Charsets.UTF_8) }
+                assertTrue("R.txt must keep the styleable entry", rTxt.contains("styleable LibraryView "))
+                assertTrue(
+                    "R.txt must keep the composite styleable entry",
+                    rTxt.contains("styleable LibraryView_fullscreenBackgroundColor "),
+                )
+            }
+            // 代码读取：LibraryView 字节码里对 R$styleable 的字段引用必须仍是原名
+            val classesJar = File(context.projectDir, "library-styleable-classes.jar")
+            java.util.zip.ZipFile(aar).use { zip ->
+                zip.getInputStream(zip.getEntry("classes.jar")).use { input ->
+                    classesJar.outputStream().use { input.copyTo(it) }
+                }
+            }
+            val fieldRefs = mutableListOf<Pair<String, String>>()
+            java.util.jar.JarFile(classesJar).use { jar ->
+                val bytes = jar.getInputStream(jar.getJarEntry("fixture/lib/LibraryView.class")).use { it.readBytes() }
+                org.objectweb.asm.ClassReader(bytes).accept(
+                    object : org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                        override fun visitMethod(
+                            access: Int,
+                            name: String?,
+                            descriptor: String?,
+                            signature: String?,
+                            exceptions: Array<out String?>?,
+                        ): org.objectweb.asm.MethodVisitor =
+                            object : org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                                override fun visitFieldInsn(
+                                    opcode: Int,
+                                    owner: String?,
+                                    fieldName: String?,
+                                    descriptor: String?,
+                                ) {
+                                    if (owner?.contains("R\$styleable") == true) {
+                                        fieldRefs += owner to fieldName.orEmpty()
+                                    }
+                                }
+                            }
+                    },
+                    0,
+                )
+            }
+            assertTrue(
+                "LibraryView must reference the original R.styleable fields: $fieldRefs",
+                fieldRefs.any { it.second == "LibraryView_fullscreenBackgroundColor" },
+            )
+            assertTrue(
+                "LibraryView must reference the original styleable array field",
+                fieldRefs.any { it.second == "LibraryView" },
+            )
+        } finally {
+            AgpTestFixture.cleanup(context)
+        }
+    }
+
+    /**
+     * SDK 整包模式：把 library 与它依赖的 resources 合并成一个自包含 AAR，
+     * 合并后资源名混淆重新变得安全（引用都在同一个包里），且不再残留依赖模块的资源原名。
+     */
+    @Test
+    fun smoke_librarySdkPackageMergesEmbeddedModule() {
+        val config = AgpTestFixture.configFromEnvironment()
+        val sdk = AgpTestFixture.androidSdk()
+        assumeTrue("Android SDK is required (AGP ${config.agpVersion})", sdk.isDirectory)
+
+        val context = AgpTestFixture.newRunContext(config)
+        try {
+            AgpTestFixture.writeFixture(context, sdk)
+            val root = context.projectDir
+            val compileSdk = AgpTestFixture.maxCompileSdkForAgp(config.agpVersion)
+
+            File(root, "settings.gradle").writeText(
+                File(root, "settings.gradle").readText()
+                    .replace("include ':app', ':library'", "include ':app', ':library', ':resources'"),
+            )
+
+            AgpTestFixture.write(
+                root,
+                "resources/build.gradle",
+                """
+                plugins {
+                    id 'com.android.library'
+                    id 'io.github.amsonix.molt'
+                }
+                android {
+                    namespace 'fixture.res'
+                    compileSdk $compileSdk
+                    defaultConfig { minSdk 24 }
+                    buildTypes { release { minifyEnabled false } }
+                }
+                molt {
+                    seed.set(7)
+                }
+                """.trimIndent(),
+            )
+            AgpTestFixture.write(
+                root,
+                "resources/src/main/AndroidManifest.xml",
+                """<manifest xmlns:android="http://schemas.android.com/apk/res/android" />""",
+            )
+            AgpTestFixture.write(
+                root,
+                "resources/src/main/res/values/colors.xml",
+                """<resources><color name="dep_color">#2E79B8</color></resources>""",
+            )
+
+            File(root, "library/build.gradle").writeText(
+                """
+                plugins {
+                    id 'com.android.library'
+                    id 'io.github.amsonix.molt'
+                }
+                android {
+                    namespace 'fixture.lib'
+                    compileSdk $compileSdk
+                    defaultConfig { minSdk 23 }
+                    buildTypes { release { minifyEnabled false } }
+                }
+                dependencies {
+                    implementation project(':resources')
+                }
+                molt {
+                    seed.set(7)
+                    sdkPackage {
+                        enabled.set(true)
+                        embed = [':resources']
+                        version.set('1.0.0')
+                    }
+                }
+                """.trimIndent(),
+            )
+            AgpTestFixture.write(
+                root,
+                "library/src/main/AndroidManifest.xml",
+                """<manifest xmlns:android="http://schemas.android.com/apk/res/android" />""",
+            )
+            AgpTestFixture.write(
+                root,
+                "library/src/main/res/layout/sdk_screen.xml",
+                """
+                <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@color/dep_color" />
+                """.trimIndent(),
+            )
+            AgpTestFixture.write(
+                root,
+                "library/src/main/res/values/strings.xml",
+                """<resources><string name="lib_title">Lib</string></resources>""",
+            )
+
+            val result = AgpTestFixture.build(
+                AgpTestFixture.createRunner(context).withArguments(
+                    *AgpTestFixture.defaultProbeBuildArgs(":library:moltSdkPackageRelease"),
+                ),
+                config,
+            )
+            assertEquals(TaskOutcome.SUCCESS, result.task(":library:moltSdkPackageRelease")?.outcome)
+
+            val outDir = File(root, "library/build/molt-sdk/release")
+            val aar = File(outDir, "library-1.0.0.aar")
+            assertTrue("sdk package AAR missing: $aar", aar.isFile)
+            assertTrue("混淆后的自检必须通过", File(outDir, "self-check-after-rename.txt").readText().contains("ok"))
+
+            java.util.zip.ZipFile(aar).use { zip ->
+                val rTxt = zip.getInputStream(zip.getEntry("R.txt")).use {
+                    it.readBytes().toString(Charsets.UTF_8)
+                }
+                assertFalse("依赖模块的资源名必须被混淆", rTxt.contains("color dep_color"))
+                assertFalse("本模块的资源名必须被混淆", rTxt.contains("string lib_title"))
+                assertTrue("混淆后的资源仍在", rTxt.lines().any { it.startsWith("int color ") })
+                val layoutEntry = zip.entries().asSequence()
+                    .first { it.name.startsWith("res/layout/") && it.name.endsWith(".xml") }
+                val layout = zip.getInputStream(layoutEntry).use { it.readBytes().toString(Charsets.UTF_8) }
+                assertFalse("layout 里不得残留依赖资源原名", layout.contains("@color/dep_color"))
+                assertTrue("layout 引用必须指向混淆后的 color", layout.contains("@color/"))
+                assertNull(
+                    "mapping 不允许进入 AAR",
+                    zip.entries().asSequence().firstOrNull { it.name.startsWith("META-INF/molt/") },
+                )
+            }
+            assertTrue("资源映射只落在 build 输出", File(outDir, "resource-mapping.txt").isFile)
+        } finally {
+            AgpTestFixture.cleanup(context)
+        }
+    }
+
+    /** renameXmlFiles 必须是替换式：AAR 里只留改名后的 layout，不保留原文件副本。 */
+    @Test
+    fun smoke_libraryRenameXmlFilesRemovesOriginalEntry() {
+        val config = AgpTestFixture.configFromEnvironment()
+        val sdk = AgpTestFixture.androidSdk()
+        assumeTrue("Android SDK is required (AGP ${config.agpVersion})", sdk.isDirectory)
+
+        val context = AgpTestFixture.newRunContext(config)
+        try {
+            AgpTestFixture.writeFixture(context, sdk)
+            AgpTestFixture.write(
+                context.projectDir,
+                "library/build.gradle",
+                """
+                plugins {
+                    id 'com.android.library'
+                    id 'io.github.amsonix.molt'
+                }
+                android {
+                    namespace 'fixture.lib'
+                    compileSdk ${AgpTestFixture.maxCompileSdkForAgp(config.agpVersion)}
+                    defaultConfig { minSdk 23 }
+                    buildTypes { release { minifyEnabled false } }
+                }
+                molt {
+                    seed.set(7)
+                    resourceObfuscate.renameXmlFiles.set(true)
+                }
+                """.trimIndent(),
+            )
+            AgpTestFixture.write(
+                context.projectDir,
+                "library/src/main/res/layout/library_overlay.xml",
+                """<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" />""",
+            )
+
+            val result = AgpTestFixture.build(
+                AgpTestFixture.createRunner(context).withArguments(
+                    *AgpTestFixture.defaultProbeBuildArgs(":library:assembleRelease"),
+                ),
+                config,
+            )
+            assertEquals(TaskOutcome.SUCCESS, result.task(":library:assembleRelease")?.outcome)
+
+            val renameReport = File(context.projectDir, "library/build/shell-obfuscate/release/xml-rename.txt")
+            assertTrue("xml rename report missing", renameReport.isFile)
+            val target = renameReport.readLines().first { it.startsWith("layout/") }
+                .substringAfter("->").trim()
+            val aar = File(context.projectDir, "library/build/outputs/aar/library-release.aar")
+            java.util.zip.ZipFile(aar).use { zip ->
+                assertNull(
+                    "AAR must not contain the original layout",
+                    zip.getEntry("res/layout/library_overlay.xml"),
+                )
+                assertNotNull(
+                    "AAR must contain the renamed layout",
+                    zip.getEntry("res/layout/$target.xml"),
+                )
+                val rTxt = zip.getInputStream(zip.getEntry("R.txt")).use { it.readBytes().toString(Charsets.UTF_8) }
+                assertFalse("R.txt must not contain the original layout name", rTxt.contains("layout library_overlay "))
+            }
+        } finally {
+            AgpTestFixture.cleanup(context)
+        }
+    }
+
+    /** app 产物期已做资源名混淆时，不应再生成编译期改名副本（避免资源重复）。 */
+    @Test
+    fun smoke_appSkipsCompileTimeRenameWhenArscObfuscationEnabled() {
+        val config = AgpTestFixture.configFromEnvironment()
+        val sdk = AgpTestFixture.androidSdk()
+        assumeTrue("Android SDK is required (AGP ${config.agpVersion})", sdk.isDirectory)
+
+        val context = AgpTestFixture.newRunContext(config)
+        try {
+            AgpTestFixture.writeFixture(context, sdk)
+            val appGradle = File(context.projectDir, "app/build.gradle")
+            appGradle.writeText(
+                appGradle.readText()
+                    .replace("bundleResourceObfuscate.enabled.set(false)", "bundleResourceObfuscate.enabled.set(true)")
+                    .replace("bundleResourceObfuscate.obfuscateApk.set(false)", "bundleResourceObfuscate.obfuscateApk.set(true)")
+                    .replace("resourceObfuscate.renameXmlFiles.set(false)", "resourceObfuscate.renameXmlFiles.set(true)") +
+                "\n\nmolt { allowUnsignedOutput.set(true) }\n",
+            )
+
+            val result = AgpTestFixture.build(
+                AgpTestFixture.createRunner(context).withArguments(
+                    *AgpTestFixture.defaultProbeBuildArgs(":app:assembleGoogleRelease"),
+                ),
+                config,
+            )
+            assertEquals(TaskOutcome.SUCCESS, result.task(":app:assembleGoogleRelease")?.outcome)
+            val renameReport = File(context.projectDir, "build/shell-obfuscate/googleRelease/xml-rename.txt")
+            assertFalse(
+                "compile-time rename should be skipped when artifact arsc obfuscation is enabled",
+                renameReport.isFile,
+            )
         } finally {
             AgpTestFixture.cleanup(context)
         }

@@ -89,6 +89,108 @@ class AarResourceRenamerTest {
         }
     }
 
+    @Test
+    fun rewritesStyleableCompositeNamesInRTxt() {
+        val dir = Files.createTempDirectory("molt-aar-styleable").toFile()
+        val aar = File(dir, "in.aar")
+        ZipOutputStream(aar.outputStream().buffered()).use { zip ->
+            zip.add(
+                "res/values/attrs.xml",
+                """<resources><declare-styleable name="LibraryView"><attr name="fullscreenBackgroundColor" format="color" /><attr name="fullscreenTextColor" format="color" /></declare-styleable></resources>""",
+            )
+            zip.add(
+                "R.txt",
+                """
+                int[] styleable LibraryView { 0x0, 0x0 }
+                int styleable LibraryView_fullscreenBackgroundColor 0
+                int styleable LibraryView_fullscreenTextColor 1
+                int attr fullscreenBackgroundColor 0x0
+                """.trimIndent(),
+            )
+        }
+
+        val result = AarResourceRenamer.buildMapping(aar, 7, emptyList())
+        val styleableNew = result.entries.first { it.key == "styleable/LibraryView" }.obfuscatedName
+        val attrBgNew = result.entries.first { it.key == "attr/fullscreenBackgroundColor" }.obfuscatedName
+        assertTrue(result.styleableFields.containsKey("styleable/LibraryView_fullscreenBackgroundColor"))
+
+        AarResourceRenamer.patchZipInPlace(aar, result)
+        ZipFile(aar).use { zip ->
+            val rTxt = zip.getInputStream(zip.getEntry("R.txt")).use { it.readBytes().toString(Charsets.UTF_8) }
+            assertFalse(rTxt.contains("LibraryView_fullscreenBackgroundColor"))
+            assertTrue(rTxt.contains("int[] styleable $styleableNew"))
+            assertTrue(rTxt.contains("${styleableNew}_$attrBgNew"))
+        }
+    }
+
+    /**
+     * `<style>` 块内的 `<item name="android:background">` 是**样式属性赋值**，不是资源声明，
+     * 不能进入改名映射（否则会产出 link 时报 `style attribute not found` 的坏 AAR）；
+     * 而 `<item name="x" type="id"/>` 带显式 type，才是真正的资源声明。
+     */
+    @Test
+    fun doesNotRenameStyleItemsButHandlesTypedItems() {
+        val dir = Files.createTempDirectory("molt-aar-style-item").toFile()
+        val aar = File(dir, "in.aar")
+        ZipOutputStream(aar.outputStream().buffered()).use { zip ->
+            zip.add(
+                "res/values/values.xml",
+                """
+                <resources>
+                    <color name="brand_color">#FF0000</color>
+                    <attr name="tint" format="color" />
+                    <item name="custom_id" type="id" />
+                    <style name="LibTheme">
+                        <item name="android:background">@color/brand_color</item>
+                        <item name="tint">@color/brand_color</item>
+                    </style>
+                </resources>
+                """.trimIndent(),
+            )
+            zip.add(
+                "R.txt",
+                """
+                int color brand_color 0x0
+                int attr tint 0x0
+                int id custom_id 0x0
+                int style LibTheme 0x0
+                """.trimIndent(),
+            )
+        }
+
+        val result = AarResourceRenamer.buildMapping(aar, 7, emptyList())
+        assertEquals(
+            setOf("color/brand_color", "attr/tint", "id/custom_id", "style/LibTheme"),
+            result.entries.map { it.key }.toSet(),
+        )
+
+        AarResourceRenamer.patchZipInPlace(aar, result)
+        fun newName(key: String) = result.entries.first { it.key == key }.obfuscatedName
+        ZipFile(aar).use { zip ->
+            val values = zip.read("res/values/values.xml")
+            assertTrue(
+                "style 内的 android:background 必须保持原样",
+                values.contains("""<item name="android:background">"""),
+            )
+            assertTrue(
+                "style 内引用本模块 attr 的 <item> 必须随 attr 改名",
+                values.contains("""<item name="${newName("attr/tint")}">"""),
+            )
+            assertTrue(
+                "带 type 的 <item> 必须按其 type 改名",
+                values.contains("""<item name="${newName("id/custom_id")}" type="id" />"""),
+            )
+            assertTrue(
+                "style 本身仍需改名",
+                values.contains("""<style name="${newName("style/LibTheme")}">"""),
+            )
+            val rTxt = zip.read("R.txt")
+            assertTrue("R.txt 的 id 条目必须改名", rTxt.contains("int id ${newName("id/custom_id")} 0x0"))
+            assertTrue("R.txt 的 style 条目必须改名", rTxt.contains("int style ${newName("style/LibTheme")} 0x0"))
+            assertFalse("R.txt 不得出现 item/ 伪类型", rTxt.contains("item/"))
+        }
+    }
+
     private fun generateRClassJar(output: File) {
         val writer = ClassWriter(0)
         writer.visit(V1_8, ACC_PUBLIC or ACC_FINAL, "com/example/lib/R\$string", null, "java/lang/Object", null)

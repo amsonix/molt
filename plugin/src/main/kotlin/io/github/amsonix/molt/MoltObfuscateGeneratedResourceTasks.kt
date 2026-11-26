@@ -214,8 +214,10 @@ abstract class MoltObfuscateMergeFogAssetsManifestTask : DefaultTask() {
                 .newDocumentBuilder()
             val mergedDoc = builder.parse(org.xml.sax.InputSource(java.io.StringReader(mergedManifest)))
             val snippetDoc = builder.parse(org.xml.sax.InputSource(java.io.StringReader(providerSnippet)))
+            val root = mergedDoc.documentElement ?: return@runCatching null
+            // library（或空 manifest）可能没有 <application>，创建一个再挂 provider
             val application = mergedDoc.getElementsByTagName("application").item(0)
-                ?: return@runCatching null
+                ?: mergedDoc.createElement("application").also { root.appendChild(it) }
             val provider = snippetDoc.documentElement
             val imported = mergedDoc.importNode(provider, true)
             application.appendChild(imported)

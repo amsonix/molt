@@ -60,6 +60,22 @@ class MoltObfuscatePlugin : Plugin<Project> {
         extension.viewRename.enabled.convention(false)
         // 字符串加密目前只实现了 DEX 路径；library 默认关闭，避免生成没人用的 Fog 类。
         extension.stringEncrypt.enabled.convention(false)
+        // 资源名混淆在单模块 library 通道不生效：显式开启会产出引用了不存在资源名的 AAR，这里明确告警。
+        // SDK 整包模式下不再告警——那时资源名混淆作用在合并后的单一 AAR 上，是安全的。
+        project.afterEvaluate {
+            if (extension.sdkPackage.enabled.getOrElse(false)) return@afterEvaluate
+            if (extension.resourceObfuscate.renameResourceNames.getOrElse(false)) {
+                project.logger.warn(
+                    "molt: ${project.path} sets resourceObfuscate.renameResourceNames=true, " +
+                        "but the library channel does not provide AAR resource-name obfuscation; " +
+                        "the setting is ignored. AAR res XML stores symbolic names whose validity is " +
+                        "only checked by the consumer's aapt2 link, so renaming per module breaks " +
+                        "cross-module references (a library layout using a dependency module's " +
+                        "color/drawable ends up dangling). Resource-name obfuscation happens only in " +
+                        "the app's resources.arsc stage.",
+                )
+            }
+        }
         wireIdentityDefaults(project, android, extension, project.provider {
             android.namespace?.takeIf { it.isNotBlank() } ?: project.path
         })
@@ -82,6 +98,17 @@ class MoltObfuscatePlugin : Plugin<Project> {
 
         androidComponents.onVariants(androidComponents.selector().all()) { variant ->
             if (!shouldRegister(extension, variant.buildType)) return@onVariants
+            // 整包模式下产物就是最终交付物：编译期 renameXmlFiles 会同时留下"改名副本 + 原文件"，
+            // 而 AAR 变换里剔除原名副本的那一步在整包模式下不会执行，所以这里直接关掉。
+            if (extension.sdkPackage.enabled.getOrElse(false) &&
+                extension.resourceObfuscate.renameXmlFiles.getOrElse(false)
+            ) {
+                project.logger.warn(
+                    "molt: sdkPackage 模式下忽略 resourceObfuscate.renameXmlFiles=true——" +
+                        "整包里会同时留下改名副本与原文件两份资源。整包的资源名改由资源名混淆阶段完成。",
+                )
+                extension.resourceObfuscate.renameXmlFiles.set(false)
+            }
             // 用 DSL 的 String namespace，不读 variant.namespace Provider：
             // app 侧 scheduleLibraryAutoWire 会 evaluationDependsOn 强制提前评估 library，
             // 此时读 AGP 的 variant.namespace 会触发 "configuration has not completed"。
@@ -99,6 +126,7 @@ class MoltObfuscatePlugin : Plugin<Project> {
                 variant,
                 prepareTask,
             )
+            var variantTasks: MoltObfuscateVariantWiring.VariantTasks? = null
             MoltObfuscateVariantWiring.registerVariant(
                 project = project,
                 extension = extension,
@@ -107,7 +135,7 @@ class MoltObfuscatePlugin : Plugin<Project> {
                 variantIdentity = identity,
                 seed = seed,
                 inputResDirsProvider = inputResDirsProvider,
-                registerApplicationOutputs = { },
+                registerApplicationOutputs = { variantTasks = it },
             )
             val (resourceKeepFiles, _) = MoltObfuscateVariantWiring.wireVariantKeepFiles(
                 project,
@@ -123,20 +151,42 @@ class MoltObfuscatePlugin : Plugin<Project> {
                 prepareTask,
                 r8Mapping,
             )
-            MoltObfuscateLibraryWiring.wireAarTransform(
-                project = project,
-                extension = extension,
-                variant = variant,
-                prepareTask = prepareTask,
-                mergeTask = mergeTask,
-                r8Mapping = r8Mapping,
-                seed = seed,
-                identity = identity,
-                resourceKeepFiles = resourceKeepFiles,
-            )
-            project.logger.lifecycle(
-                "molt: library ${project.path} variant ${variant.name} enabled (compile-time + AAR capabilities)",
-            )
+            if (extension.sdkPackage.enabled.getOrElse(false)) {
+                // 整包模式下产物是"入口 + embed"合并后的一个 AAR，不再注册单模块变换，
+                // 否则同一份内容会被两套流程各处理一遍（两套 Fog 类 / 两个 ContentProvider）。
+                val sdkTask = MoltObfuscateSdkPackageWiring.wire(
+                    project = project,
+                    extension = extension,
+                    variant = variant,
+                    namespace = identity,
+                    seed = seed,
+                    resourceKeepFiles = resourceKeepFiles,
+                    androidBootClasspath = androidComponents.sdkComponents.bootClasspath,
+                )
+                MoltObfuscateSdkPackageWiring.registerPublishToMavenLocal(
+                    project, extension, variant, sdkTask,
+                )
+                project.logger.lifecycle(
+                    "molt: library ${project.path} variant ${variant.name} uses SDK package mode " +
+                        "(${sdkTask.name} -> build/molt-sdk/${variant.name})",
+                )
+            } else {
+                MoltObfuscateLibraryWiring.wireAarTransform(
+                    project = project,
+                    extension = extension,
+                    variant = variant,
+                    prepareTask = prepareTask,
+                    mergeTask = mergeTask,
+                    r8Mapping = r8Mapping,
+                    seed = seed,
+                    identity = identity,
+                    resourceKeepFiles = resourceKeepFiles,
+                    xmlRenameMapping = variantTasks?.resourceTask?.flatMap { it.xmlRenameReport },
+                )
+                project.logger.lifecycle(
+                    "molt: library ${project.path} variant ${variant.name} enabled (compile-time + AAR capabilities)",
+                )
+            }
         }
     }
 
@@ -193,6 +243,9 @@ class MoltObfuscatePlugin : Plugin<Project> {
                 variantIdentity = variant.applicationId.get(),
                 seed = seed,
                 inputResDirsProvider = inputResDirsProvider,
+                // 编译期改名副本会与原始资源同时进入产物；app 侧不再生成，
+                // 资源名混淆统一由产物期（APK/AAB arsc）完成。
+                allowCompileTimeRename = false,
                 registerApplicationOutputs = {
                     val r8Mapping = ObfuscationMappingFileResolver.resolve(project, variant)
                     val mergeTask = MoltObfuscateVariantWiring.wirePrepareMapping(

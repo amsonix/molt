@@ -1,0 +1,690 @@
+package io.github.amsonix.molt
+
+import io.github.amsonix.molt.internal.bundle.AarAssetsCallSiteConfig
+import io.github.amsonix.molt.internal.bundle.AarClassRenamer
+import io.github.amsonix.molt.internal.bundle.AssetsEncryptConfig
+import io.github.amsonix.molt.internal.bundle.AssetsProtectionConfig
+import io.github.amsonix.molt.internal.bundle.AssetsProtectionEngine
+import io.github.amsonix.molt.internal.bundle.DexPerturbationConfig
+import io.github.amsonix.molt.internal.bundle.DexStringEncryptor
+import io.github.amsonix.molt.internal.bundle.DexStringEncryptionConfig
+import io.github.amsonix.molt.internal.bundle.StringEncryptConfigFactory
+import io.github.amsonix.molt.internal.bundle.ZipAssetEncryptor
+import io.github.amsonix.molt.internal.bundle.ZipPostR8RenameProcessor
+import io.github.amsonix.molt.internal.bundle.AarResourceRenamer
+import io.github.amsonix.molt.internal.bundle.AarZipEntries
+import io.github.amsonix.molt.internal.keep.AarResourceKeepVerifier
+import io.github.amsonix.molt.internal.keep.KeepXmlParser
+import io.github.amsonix.molt.internal.rename.RenameMapping
+import io.github.amsonix.molt.internal.sdk.AarPackageMerger
+import io.github.amsonix.molt.internal.sdk.AarPackageSelfCheck
+import io.github.amsonix.molt.internal.sdk.AarPackageSource
+import io.github.amsonix.molt.internal.sdk.SdkComponentRename
+import io.github.amsonix.molt.internal.sdk.SdkPackageBuildException
+import io.github.amsonix.molt.internal.sdk.SdkPomWriter
+import io.github.amsonix.molt.internal.sdk.SdkR8Rules
+import io.github.amsonix.molt.internal.sdk.SdkResourceConflictPolicy
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+import java.io.File
+import javax.inject.Inject
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+
+/**
+ * SDK 整包模式（fat AAR）：把入口模块与 embed 的工程依赖合并成一个自包含 AAR。
+ *
+ * 与 [MoltObfuscateTransformAarTask] 的分工：那个处理"一个模块自己的 AAR"，
+ * 本任务处理"整条依赖链合成的一个包"。合并之后所有资源名/类名都在同一个 namespace 下，
+ * 改名不再有跨模块一致性问题——这也是资源名混淆唯一能安全启用的形态。
+ *
+ * 产物只写入 library 的 build 输出目录；mapping 等中间文件不进入 AAR。
+ */
+@CacheableTask
+abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
+
+    /** 资源名混淆产出的 R 字段映射，供 classes.jar 改写复用。 */
+    private var resourceFieldMapping: Map<String, String> = emptyMap()
+
+    /** 合并时收集到的 keep 规则里，确实存在于包内的精确限定名。 */
+    private var keepQualifiers: List<String> = emptyList()
+
+    @get:Input
+    abstract val projectPackagePrefixes: ListProperty<String>
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val entryAar: RegularFileProperty
+
+    /** embed 的 raw AAR，顺序即优先级（越靠前越优先）。 */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val embedAars: ConfigurableFileCollection
+
+    /** 与 [embedAars] 一一对应的工程路径，仅用于报告；顺序变化需要让任务失效。 */
+    @get:Input
+    abstract val embedLabels: ListProperty<String>
+
+    /** 入口模块的 namespace（整包唯一的命名空间）。 */
+    @get:Input
+    abstract val namespace: Property<String>
+
+    /** 入口模块的工程路径，仅用于报告。 */
+    @get:Input
+    abstract val entryLabel: Property<String>
+
+    @get:Input
+    abstract val conflictPolicy: Property<String>
+
+    @get:Input
+    abstract val artifactFileName: Property<String>
+
+    /** 资源名混淆的 seed（与 app/library 通道同一套命名派生）。 */
+    @get:Input
+    abstract val seed: Property<Int>
+
+    /** SDK 整包默认开启资源名混淆——这正是整包模式存在的理由。 */
+    @get:Input
+    abstract val resourceNameObfuscateEnabled: Property<Boolean>
+
+    /** 工程里显式声明/发现的 keep 文件；合并包内 res/raw 下的 XML 也会被解析。 */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val resourceKeepFiles: ConfigurableFileCollection
+
+    @get:Input
+    abstract val stringEncryptEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val stringEncryptExcludePatterns: ListProperty<String>
+
+    @get:Input
+    abstract val stringEncryptKeepStrings: ListProperty<String>
+
+    @get:Input
+    abstract val fogDescriptor: Property<String>
+
+    @get:Input
+    abstract val dexPerturbEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val dexPerturbIntensity: Property<String>
+
+    @get:Input
+    abstract val assetsProtectEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val assetsProtectFilePatterns: ListProperty<String>
+
+    @get:Input
+    abstract val assetsProtectJunkFileCount: Property<Int>
+
+    @get:Input
+    abstract val assetsProtectExcludePatterns: ListProperty<String>
+
+    @get:Input
+    abstract val assetsEncryptEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val assetsEncryptFilePatterns: ListProperty<String>
+
+    @get:Input
+    abstract val fogAssetsDescriptor: Property<String>
+
+    @get:Input
+    abstract val r8Enabled: Property<Boolean>
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val r8Classpath: ConfigurableFileCollection
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val androidBootClasspath: ConfigurableFileCollection
+
+    @get:Input
+    abstract val publicApiPackages: ListProperty<String>
+
+    @get:Input
+    abstract val verifyAarKeep: Property<Boolean>
+
+    @get:Input
+    abstract val failOnMissingAarKeep: Property<Boolean>
+
+    @get:Input
+    abstract val componentRenameEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val viewRenameEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val axmlStrictMode: Property<Boolean>
+
+    @get:Input
+    abstract val excludeResXmlEntryPatterns: ListProperty<String>
+
+    @get:Inject
+    abstract val execOperations: org.gradle.process.ExecOperations
+
+    @get:Input
+    abstract val pomGroupId: Property<String>
+
+    @get:Input
+    abstract val pomArtifactId: Property<String>
+
+    @get:Input
+    abstract val pomVersion: Property<String>
+
+    /** 未内联的外部依赖，写成 `group:artifact:version`；embed 的工程依赖不会出现在这里。 */
+    @get:Input
+    abstract val pomDependencies: ListProperty<String>
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun run() {
+        val outputDir = outputDirectory.get().asFile
+        outputDir.deleteRecursively()
+        outputDir.mkdirs()
+
+        val stage = File(outputDir, "work/stage")
+        val sources = collectSources()
+        val policy = SdkResourceConflictPolicy.from(conflictPolicy.get())
+        val merged = AarPackageMerger.merge(
+            sources = sources,
+            namespace = namespace.get(),
+            policy = policy,
+            workDir = File(outputDir, "work"),
+        )
+        val selfCheck = AarPackageSelfCheck.verify(
+            stageDir = merged.stageDir,
+            namespace = merged.namespace,
+            resourceNames = merged.resourceNames,
+        )
+        writeReports(outputDir, sources, merged.report, selfCheck)
+        val outputAar = File(outputDir, artifactFileName.get())
+        zipStage(merged.stageDir, outputAar)
+        merged.stageDir.deleteRecursively()
+        val workDir = File(outputDir, "work")
+        appendConsumerRules(outputAar)
+        runR8(outputAar, workDir, outputDir)
+
+        // 1) 收集改名计划（都在"名字还是原样"的时候算）
+        val componentPlan = SdkComponentRename.plan(
+            aar = outputAar,
+            seed = seed.get(),
+            protectedPrefixes = publicApiPackages.get(),
+            renameComponents = componentRenameEnabled.get(),
+            renameViews = viewRenameEnabled.get(),
+        )
+        val resourceResult = if (resourceNameObfuscateEnabled.get()) {
+            applyResourceNameObfuscation(outputAar, outputDir)
+        } else {
+            null
+        }
+
+        // 2) 一次 classes.jar 改写：类名 + R 字段 + 字符串加密 + 扰动 + assets 调用点
+        applyCodeAndAssetProtections(outputAar, workDir, componentPlan?.merged())
+
+        // 3) manifest / res XML 里的全类名引用
+        if (componentPlan != null) rewriteFqcnReferences(outputAar, componentPlan)
+
+        // 4) 资源名（路径 / values / R.txt）
+        if (resourceResult != null) AarResourceRenamer.patchZipInPlace(outputAar, resourceResult)
+        writePom(outputDir)
+        verifyKeep(outputAar, outputDir)
+        reVerify(outputAar, workDir, outputDir)
+        logger.lifecycle(
+            "molt: sdk package renamed ${resourceResult?.entries?.size ?: 0} resources, " +
+                "${componentPlan?.merged()?.entries()?.size ?: 0} classes",
+        )
+        logger.lifecycle(
+            "molt: sdk package ${namespace.get()} <- ${sources.joinToString(" + ") { it.label }} " +
+                "(${merged.resourceNames.size} resources)",
+        )
+    }
+
+    private fun collectSources(): List<AarPackageSource> {
+        val entryFile = entryAar.get().asFile
+        val labels = embedLabels.get()
+        val embedFiles = embedAars.files.toList()
+        require(labels.size == embedFiles.size) {
+            "embedLabels(${labels.size}) 与 embedAars(${embedFiles.size}) 数量不一致"
+        }
+        val sources = mutableListOf(
+            AarPackageSource(
+                label = entryLabel.get(),
+                aar = entryFile,
+                namespace = readNamespace(entryFile),
+                priority = 0,
+            ),
+        )
+        embedFiles.forEachIndexed { index, file ->
+            sources += AarPackageSource(
+                label = labels[index],
+                aar = file,
+                namespace = readNamespace(file),
+                priority = index + 1,
+            )
+        }
+        return sources
+    }
+
+    private fun readNamespace(aar: File): String {
+        ZipFile(aar).use { zip ->
+            val entry = zip.getEntry("AndroidManifest.xml")
+                ?: throw io.github.amsonix.molt.internal.sdk.SdkPackageBuildException(
+                    "$aar 内没有 AndroidManifest.xml",
+                )
+            val bytes = zip.getInputStream(entry).use { it.readBytes() }
+            val document = io.github.amsonix.molt.internal.sdk.SdkXml.parse(bytes)
+            return document.documentElement?.getAttribute("package").orEmpty()
+        }
+    }
+
+    /**
+     * manifest 的 `android:name` 与 res XML 里的全类名标签，跟着类名一起改。
+     * 复用 app/AAR 通道同一个 zip XML 改写器。
+     */
+    private fun rewriteFqcnReferences(aar: File, plan: SdkComponentRename.Plan) {
+        ZipPostR8RenameProcessor.processZipInPlace(
+            aar,
+            ZipPostR8RenameProcessor.Config(
+                componentMapping = plan.components,
+                viewMapping = plan.views,
+                axmlStrictMode = axmlStrictMode.get(),
+                projectPackagePrefixes = projectPackagePrefixes.get(),
+                excludeResXmlEntryPatterns = excludeResXmlEntryPatterns.get(),
+                onWarning = { logger.warn("sdk package: $it") },
+                onInfo = { logger.info("sdk package: $it") },
+            ),
+        )
+    }
+
+    /**
+     * 把公开 API 的 keep 规则写进 AAR 的 `proguard.txt`（consumer rules）。
+     *
+     * 我们自己跑 R8 只保护了 SDK 内的去向；**消费方**也会跑 R8，
+     * 没有这段规则的话对方会删掉/改名 SDK 的公开入口。
+     */
+    private fun appendConsumerRules(aar: File) {
+        val prefixes = publicApiPackages.get().map { it.trim().trimEnd('.') }.filter { it.isNotEmpty() }
+        if (prefixes.isEmpty()) return
+        val existing = runCatching {
+            ZipFile(aar).use { zip ->
+                val entry = zip.getEntry("proguard.txt") ?: return@use ""
+                zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
+            }
+        }.getOrDefault("")
+        val rules = buildString {
+            if (existing.isNotBlank()) appendLine(existing.trimEnd())
+            appendLine("# molt sdk package: public API must survive the consumer's R8")
+            prefixes.forEach { prefix ->
+                appendLine("-keep public class $prefix.** { public protected *; }")
+            }
+        }
+        replaceEntry(aar, "proguard.txt", rules.toByteArray(Charsets.UTF_8))
+    }
+
+    /**
+     * 在合并后的完整类图上跑一次 R8——这是整包模式的核心价值。
+     *
+     * AGP 在 AAR 场景做不到：库变体的 R8 看不到消费方，app 的 R8 又看不到独立的 AAR。
+     * keep 规则由 [SdkR8Rules] 生成（对外 API + manifest 组件 + res XML 里的自定义 View + Fog 运行时）。
+     */
+    private fun runR8(aar: File, workDir: File, outputDir: File) {
+        if (!r8Enabled.get()) return
+        workDir.mkdirs()
+        val inputJar = File(workDir, "r8-input.jar")
+        val outputJar = File(workDir, "r8-output.jar")
+        val rules = File(workDir, "r8-rules.pro")
+        extractEntry(aar, "classes.jar", inputJar)
+        rules.writeText(
+            SdkR8Rules.build(aar, namespace.get(), publicApiPackages.get()),
+            Charsets.UTF_8,
+        )
+        val mapping = File(outputDir, "r8-mapping.txt")
+        val arguments = mutableListOf(
+            "--release",
+            "--classfile",
+            "--output", outputJar.absolutePath,
+            "--pg-map-output", mapping.absolutePath,
+            "--pg-conf", rules.absolutePath,
+            inputJar.absolutePath,
+        )
+        androidBootClasspath.files.forEach { lib -> arguments += listOf("--lib", lib.absolutePath) }
+        execOperations.javaexec {
+            classpath = r8Classpath
+            mainClass.set("com.android.tools.r8.R8")
+            args(*arguments.toTypedArray())
+            isIgnoreExitValue = false
+        }
+        replaceEntry(aar, "classes.jar", outputJar.readBytes())
+        inputJar.delete()
+        outputJar.delete()
+        logger.lifecycle("molt: sdk package R8 shrink+rename done (${mapping.length() / 1024}KB mapping)")
+    }
+
+    private fun extractEntry(aar: File, name: String, target: File) {
+        ZipFile(aar).use { zip ->
+            val entry = zip.getEntry(name) ?: throw SdkPackageBuildException("$aar 内没有 $name")
+            zip.getInputStream(entry).use { stream ->
+                target.outputStream().buffered().use { stream.copyTo(it) }
+            }
+        }
+    }
+
+    /** 替换（或新增）AAR 内的一个条目。 */
+    private fun replaceEntry(aar: File, name: String, bytes: ByteArray) {
+        val temp = File(aar.parentFile, aar.name + ".tmp")
+        var replaced = false
+        val written = linkedSetOf<String>()
+        ZipFile(aar).use { zipIn ->
+            ZipOutputStream(temp.outputStream().buffered()).use { zipOut ->
+                zipIn.entries().asSequence().forEach { entry ->
+                    if (entry.isDirectory) return@forEach
+                    if (!written.add(entry.name)) return@forEach
+                    val content = if (entry.name == name) {
+                        replaced = true
+                        bytes
+                    } else {
+                        zipIn.getInputStream(entry).use { it.readBytes() }
+                    }
+                    zipOut.putNextEntry(AarZipEntries.entry(entry.name))
+                    zipOut.write(content)
+                    zipOut.closeEntry()
+                }
+                if (!replaced) {
+                    zipOut.putNextEntry(AarZipEntries.entry(name))
+                    zipOut.write(bytes)
+                    zipOut.closeEntry()
+                }
+            }
+        }
+        temp.copyTo(aar, overwrite = true)
+        temp.delete()
+    }
+
+    /**
+     * 在**合并后的单一 AAR** 上做资源名混淆。
+     *
+     * 这是整包模式的核心价值：改名时所有引用都在同一个包里，不存在跨模块一致性问题。
+     * R 类字段名由 [AarClassRenamer] 改写 classes.jar 完成（AAR 里没有 R.class，
+     * 消费方按 R.txt 重新生成，所以只需保证字节码里的字段名与 R.txt 一致）。
+     */
+    private fun applyResourceNameObfuscation(aar: File, outputDir: File): AarResourceRenamer.Result? {
+        val keepRules = mergedKeepRules(aar)
+        val presentBefore = AarResourceKeepVerifier.readQualifiers(aar)
+        keepQualifiers = keepRules
+            .filter { !it.name.contains('*') && !it.name.contains('?') }
+            .map { "${it.type}/${it.name}" }
+            .filter { it in presentBefore }
+            .distinct()
+        val result = AarResourceRenamer.buildMapping(aar, seed.get(), keepRules)
+        if (result.entries.isEmpty()) return null
+        resourceFieldMapping = result.fieldMapping
+        File(outputDir, "resource-mapping.txt").writeText(result.mappingText(), Charsets.UTF_8)
+        return result
+    }
+
+    /** keep 规则来自两处：工程里声明/发现的 keep 文件，以及合并包内 res/raw 下的 XML。 */
+    private fun mergedKeepRules(aar: File): List<KeepXmlParser.KeepResource> {
+        val rules = linkedSetOf<KeepXmlParser.KeepResource>()
+        rules += KeepXmlParser.mergeKeepXmlFiles(resourceKeepFiles.files)
+        ZipFile(aar).use { zip ->
+            zip.entries().asSequence()
+                .filter { it.name.startsWith("res/raw/") && it.name.endsWith(".xml") }
+                .forEach { entry ->
+                    val text = zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
+                    if (text.contains("tools:keep") || text.contains("tools:discard")) {
+                        rules += KeepXmlParser.parseKeepXml(text)
+                    }
+                }
+        }
+        return rules.toList()
+    }
+
+    /**
+     * 一次 ASM 通过完成 classes.jar 的全部改写：R 字段名、字符串加密、nop 扰动、assets 调用点。
+     * 与单模块 AAR 变换同一套引擎，只是作用在合并后的包上。
+     */
+    private fun rewriteClasses(aar: File, workDir: File, codeMapping: RenameMapping?) {
+        val fieldMapping = resourceFieldMapping
+        val encryptConfig = if (stringEncryptEnabled.get()) {
+            val prefixes = projectPackagePrefixes.get()
+            DexStringEncryptionConfig(
+                fogDescriptor = fogDescriptor.get(),
+                key = DexStringEncryptor.deriveKey(seed.get()),
+                encryptableR8Types = StringEncryptConfigFactory.buildEncryptableR8Types(
+                    r8MappingFile = null,
+                    projectPackagePrefixes = prefixes,
+                    excludeClassPatterns = stringEncryptExcludePatterns.get(),
+                ),
+                projectPackagePrefixes = prefixes,
+                excludeClassPatterns = stringEncryptExcludePatterns.get(),
+                keepStrings = stringEncryptKeepStrings.get().map(::Regex),
+            )
+        } else {
+            null
+        }
+        val perturbConfig = if (dexPerturbEnabled.get()) {
+            DexPerturbationConfig(seed.get(), dexPerturbIntensity.get())
+        } else {
+            null
+        }
+        // 只有合并包里确实存在入口的 FogAssets 类时才改写调用点，否则会引用到不存在的类。
+        val assetsCallSite = if (assetsEncryptEnabled.get() &&
+            assetsEncryptFilePatterns.get().isNotEmpty() &&
+            containsClass(aar, fogAssetsDescriptor.get())
+        ) {
+            AarAssetsCallSiteConfig(fogAssetsDescriptor.get())
+        } else {
+            null
+        }
+        val hasCodeMapping = codeMapping != null && codeMapping.entries().isNotEmpty()
+        if (fieldMapping.isEmpty() && !hasCodeMapping && encryptConfig == null &&
+            perturbConfig == null && assetsCallSite == null
+        ) {
+            return
+        }
+        workDir.mkdirs()
+        val inputJar = File(workDir, "classes.jar")
+        val outputJar = File(workDir, "classes-renamed.jar")
+        ZipFile(aar).use { zip ->
+            val entry = zip.getEntry("classes.jar") ?: return
+            zip.getInputStream(entry).use { stream ->
+                inputJar.outputStream().buffered().use { stream.copyTo(it) }
+            }
+        }
+        AarClassRenamer.rewriteJar(
+            inputJar,
+            outputJar,
+            codeMapping ?: RenameMapping.fromForward(emptyMap()),
+            fieldMapping,
+            encryptConfig,
+            perturbConfig,
+            assetsCallSite,
+        )
+        val temp = File(workDir, "aar-with-renamed-classes.aar")
+        ZipFile(aar).use { zipIn ->
+            ZipOutputStream(temp.outputStream().buffered()).use { zipOut ->
+                zipIn.entries().asSequence().forEach { entry ->
+                    if (entry.isDirectory) return@forEach
+                    val bytes = if (entry.name == "classes.jar") {
+                        outputJar.readBytes()
+                    } else {
+                        zipIn.getInputStream(entry).use { it.readBytes() }
+                    }
+                    zipOut.putNextEntry(AarZipEntries.entry(entry.name))
+                    zipOut.write(bytes)
+                    zipOut.closeEntry()
+                }
+            }
+        }
+        temp.copyTo(aar, overwrite = true)
+        inputJar.delete()
+        outputJar.delete()
+        temp.delete()
+    }
+
+    private fun applyCodeAndAssetProtections(aar: File, workDir: File, codeMapping: RenameMapping?) {
+        rewriteClasses(aar, workDir, codeMapping)
+        if (assetsProtectEnabled.get() && assetsProtectFilePatterns.get().isNotEmpty()) {
+            AssetsProtectionEngine.patchZipInPlace(
+                aar,
+                AssetsProtectionConfig(
+                    seed = seed.get(),
+                    filePatterns = assetsProtectFilePatterns.get(),
+                    junkFileCount = assetsProtectJunkFileCount.get(),
+                    excludePatterns = assetsProtectExcludePatterns.get(),
+                    assetsPrefix = "assets/",
+                    onInfo = { logger.info("sdk package: $it") },
+                ),
+            )
+        }
+        if (assetsEncryptEnabled.get() && assetsEncryptFilePatterns.get().isNotEmpty()) {
+            val result = ZipAssetEncryptor.patchZipInPlace(
+                aar,
+                AssetsEncryptConfig(seed.get(), assetsEncryptFilePatterns.get(), fogAssetsDescriptor.get()),
+                "assets/",
+            )
+            result.warnings.forEach { logger.warn("sdk package: $it") }
+        }
+    }
+
+    private fun containsClass(aar: File, descriptor: String): Boolean {
+        val entryName = descriptor.removePrefix("L").removeSuffix(";") + ".class"
+        ZipFile(aar).use { zip ->
+            val classesEntry = zip.getEntry("classes.jar") ?: return false
+            val bytes = zip.getInputStream(classesEntry).use { it.readBytes() }
+            java.util.jar.JarInputStream(java.io.ByteArrayInputStream(bytes)).use { jar ->
+                while (true) {
+                    val entry = jar.nextJarEntry ?: break
+                    if (entry.name == entryName) return true
+                    val buffer = ByteArray(8 * 1024)
+                    while (jar.read(buffer) >= 0) Unit
+                }
+            }
+        }
+        return false
+    }
+
+    /**
+     * 生成 POM：整包已经把 embed 的依赖内联进来了，所以这里**不再声明**它们；
+     * 仍有外部 Maven 依赖时需要人工补 `<dependencies>`（P3 再自动生成）。
+     */
+    private fun writePom(outputDir: File) {
+        val artifact = pomArtifactId.get()
+        val version = pomVersion.get()
+        val pom = SdkPomWriter.write(
+            groupId = pomGroupId.get(),
+            artifactId = artifact,
+            version = version,
+            dependencies = pomDependencies.get(),
+        )
+        File(outputDir, "$artifact-$version.pom").writeText(pom, Charsets.UTF_8)
+    }
+
+    /**
+     * keep 验包：keep.xml 声明的资源必须仍在（原名）。
+     *
+     * 与合并/改名后的自检互补——自检验的是"引用是否闭合"，
+     * 这里验的是"声明要保留的资源有没有被误改名"。
+     */
+    private fun verifyKeep(aar: File, outputDir: File) {
+        if (!verifyAarKeep.get()) return
+        if (keepQualifiers.isEmpty()) {
+            val message = "molt: sdk package verifyAarKeep enabled but no exact keep resource found in the package"
+            if (failOnMissingAarKeep.get()) error(message)
+            logger.warn("$message; skip")
+            return
+        }
+        val result = AarResourceKeepVerifier.verify(aar, keepQualifiers)
+        File(outputDir, "keep-verify.txt").writeText(
+            buildString {
+                appendLine("# molt sdk package keep verification")
+                appendLine("required: ${keepQualifiers.size}")
+                appendLine("present: ${result.present.size}")
+                result.missing.forEach { appendLine("missing: $it") }
+                appendLine(if (result.success) "ok" else "FAILED")
+            },
+            Charsets.UTF_8,
+        )
+        if (result.success) {
+            logger.lifecycle("molt: sdk package keep verification passed (${result.present.size} resources)")
+            return
+        }
+        val message = "molt: sdk package keep verification failed, kept resources renamed or removed: " +
+            result.missing.joinToString()
+        if (failOnMissingAarKeep.get()) error(message)
+        logger.warn(message)
+    }
+
+    /** 混淆之后再跑一次自检：改完名字的包同样必须引用闭合。 */
+    private fun reVerify(aar: File, workDir: File, outputDir: File) {
+        val dir = File(workDir, "verify")
+        dir.deleteRecursively()
+        dir.mkdirs()
+        ZipFile(aar).use { zip ->
+            zip.entries().asSequence().forEach { entry ->
+                if (entry.isDirectory) return@forEach
+                val target = File(dir, entry.name)
+                target.parentFile?.mkdirs()
+                zip.getInputStream(entry).use { stream ->
+                    target.outputStream().buffered().use { stream.copyTo(it) }
+                }
+            }
+        }
+        val resourceNames = AarPackageSelfCheck.collectResourceNames(dir)
+        val report = AarPackageSelfCheck.verify(dir, namespace.get(), resourceNames)
+        File(outputDir, "self-check-after-rename.txt").writeText(report, Charsets.UTF_8)
+        dir.deleteRecursively()
+    }
+
+    private fun writeReports(
+        outputDir: File,
+        sources: List<AarPackageSource>,
+        mergeReport: String,
+        selfCheck: String,
+    ) {
+        val header = buildString {
+            appendLine("# sources (priority high -> low)")
+            sources.forEach { appendLine("${it.priority}: ${it.label} (${it.namespace}) -> ${it.aar.name}") }
+            appendLine()
+        }
+        File(outputDir, "merge-report.txt").writeText(header + mergeReport, Charsets.UTF_8)
+        File(outputDir, "self-check.txt").writeText(selfCheck, Charsets.UTF_8)
+    }
+
+    private fun zipStage(stage: File, outputAar: File) {
+        outputAar.parentFile?.mkdirs()
+        val files = stage.walkTopDown()
+            .filter { it.isFile }
+            .map { it.relativeTo(stage).invariantSeparatorsPath to it }
+            .sortedBy { it.first }
+            .toList()
+        if (files.isEmpty()) {
+            throw io.github.amsonix.molt.internal.sdk.SdkPackageBuildException("合并结果为空，拒绝产出 AAR")
+        }
+        ZipOutputStream(outputAar.outputStream().buffered()).use { zip ->
+            for ((path, file) in files) {
+                zip.putNextEntry(AarZipEntries.entry(path))
+                zip.write(file.readBytes())
+                zip.closeEntry()
+            }
+        }
+    }
+}

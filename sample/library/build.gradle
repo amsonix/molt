@@ -1,5 +1,6 @@
 plugins {
     id 'com.android.library'
+    id 'io.github.amsonix.molt'
 }
 
 android {
@@ -14,5 +15,45 @@ android {
         release {
             minifyEnabled false
         }
+    }
+}
+
+dependencies {
+    implementation(project(":resources"))
+}
+
+molt {
+    enabledBuildTypes.set(['release'])
+    seed.set(7)
+    junkCode.profile.set('light')
+    junkCode.activityCountPerPackage.set(1)
+    junkCode.mergeJunkManifest.set(true)
+    resourceObfuscate.renameXmlFiles.set(true)
+    resourceObfuscate.renameResourceNames.set(true)
+    resourceObfuscate.injectXmlJunk.set(false)
+    resourceObfuscate.imageAntiDetect.set(false)
+    bundleResourceObfuscate.enabled.set(true)
+    bundleResourceObfuscate.obfuscateApk.set(true)
+    componentRename.enabled.set(true)
+    viewRename.enabled.set(true)
+    allowUnsignedOutput.set(true)
+    syncBaselineProfile.set(false)
+    stringEncrypt.enabled.set(true)
+    dexPerturb.enabled.set(true)
+    dexPerturb.intensity.set("medium")
+    assetsEncrypt.enabled.set(true)
+    assetsEncrypt.filePatterns.set(["config.json"])
+    assetsProtect.enabled.set(true)
+    assetsProtect.filePatterns.set(['*.json'])
+    assetsProtect.junkFileCount.set(2)
+
+    verifyAarKeep.set(true)
+
+    sdkPackage {
+        enabled.set(true)
+        embed.set([':resources'])
+        version.set('1.0.0')
+        r8Enabled.set(true)
+        publicApiPackages.set(['com.example.shell.lib'])
     }
 }

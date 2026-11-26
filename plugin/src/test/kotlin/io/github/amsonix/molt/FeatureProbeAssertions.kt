@@ -92,12 +92,12 @@ object FeatureProbeAssertions {
             "kept layout should stay base.xml (found: $layoutFiles)",
             layoutFiles.contains("base.xml"),
         )
-        val renamedGoogle = layoutFiles.filter { it.endsWith(".xml") && it != "base.xml" }
-        assertTrue("google layout should be renamed (found: $layoutFiles)", renamedGoogle.isNotEmpty())
+        // 编译期改名副本已移除；资源名混淆由产物期完成，这里只确认没有重复/改名副本
         assertFalse(
-            "google.xml should not remain when rename enabled (found: $layoutFiles)",
-            layoutFiles.contains("google.xml"),
+            "compile-time rename copies must not be generated (found: $layoutFiles)",
+            layoutFiles.any { it != "base.xml" && it != "google.xml" && it != "samsung.xml" },
         )
+        assertTrue("original flavor layout should remain", layoutFiles.contains("google.xml"))
     }
 
     /**

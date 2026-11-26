@@ -69,8 +69,9 @@ internal object AarClassRenamer {
                         val reader = ClassReader(original)
                         val originalFqcn = reader.className.replace('/', '.')
                         val mapped = mapping.resolve(originalFqcn)
-                        val needsFieldRewrite = resourceFieldMapping.isNotEmpty() &&
-                            rClass.matches(reader.className)
+                        // R 类自身要改字段声明；引用 R 字段的业务类也要改字段引用，
+                        // 所以只要存在资源字段映射，所有 class 都过一遍 ClassRemapper。
+                        val needsFieldRewrite = resourceFieldMapping.isNotEmpty()
                         if (mapped != null || needsFieldRewrite || stringEncrypt != null ||
                             perturb != null || assetsCallSite != null
                         ) {
