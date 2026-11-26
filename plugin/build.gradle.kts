@@ -51,6 +51,10 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
             ),
         )
         systemProperty("MOLT_REPO_ROOT", rootProject.projectDir.absolutePath)
+        // 测试 worker 不继承客户端环境，显式转发 transform E2E 开关。
+        providers.environmentVariable("RUN_SHELL_TRANSFORM_E2E").orNull?.let { enabled ->
+            systemProperty("RUN_SHELL_TRANSFORM_E2E", enabled)
+        }
         providers.environmentVariable("MOLT_PROBE_JAVA_HOME").orNull
             ?.takeIf { it.isNotBlank() }
             ?.let { javaHome -> systemProperty("MOLT_PROBE_JAVA_HOME", javaHome) }
