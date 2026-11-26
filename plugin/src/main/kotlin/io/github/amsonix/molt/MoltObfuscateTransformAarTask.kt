@@ -1,9 +1,7 @@
 package io.github.amsonix.molt
 
-import com.google.gson.Gson
 import io.github.amsonix.molt.internal.bundle.AarAssetsCallSiteConfig
 import io.github.amsonix.molt.internal.bundle.AarClassRenamer
-import io.github.amsonix.molt.internal.bundle.AarZipEntries
 import io.github.amsonix.molt.internal.bundle.AarResourceRenamer
 import io.github.amsonix.molt.internal.bundle.AssetsEncryptConfig
 import io.github.amsonix.molt.internal.bundle.DexPerturbationConfig
@@ -37,7 +35,6 @@ import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import java.io.File
-import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
@@ -46,7 +43,7 @@ import java.util.zip.ZipOutputStream
  *
  * 复用 APK/AAB 通道的 XML 改写与 assets 引擎；唯独 classes.jar 需要 ASM 改写
  * （APK/AAB 走 dexlib2 改 DEX，AAR 里是 class 文件）。
- * 产物是自包含 AAR，mapping 放在 META-INF/molt/ 供宿主 app 交接。
+ * mapping 只写入 library 的 build 输出目录，不进入 AAR，避免原名与 seed 随包泄露。
  */
 @CacheableTask
 abstract class MoltObfuscateTransformAarTask : DefaultTask() {
@@ -269,7 +266,7 @@ abstract class MoltObfuscateTransformAarTask : DefaultTask() {
             output.parentFile?.mkdirs()
             ZipOutputStream(output.outputStream().buffered()).use { zipOut ->
                 zipIn.entries().asSequence().forEach { entry ->
-                    if (entry.isDirectory || entry.name.startsWith(MAPPING_PREFIX)) {
+                    if (entry.isDirectory) {
                         return@forEach
                     }
                     if (entry.name == "classes.jar" && renamedJar.isFile && needsClassRewrite) {
@@ -279,7 +276,6 @@ abstract class MoltObfuscateTransformAarTask : DefaultTask() {
                         ZipEntryWriter.copy(zipOut, zipIn, entry, entry.name)
                     }
                 }
-                writeMappingEntries(zipOut, resourceResult)
             }
         }
     }
@@ -328,40 +324,6 @@ abstract class MoltObfuscateTransformAarTask : DefaultTask() {
             "assets/",
         )
         result.warnings.forEach { logger.warn("$name: $it") }
-    }
-
-    private fun writeMappingEntries(
-        zipOut: ZipOutputStream,
-        resourceResult: AarResourceRenamer.Result?,
-    ) {
-        val files = linkedMapOf<String, String>()
-        if (resourceResult != null) {
-            files["$MAPPING_PREFIX/resource-mapping.txt"] = resourceResult.mappingText()
-        }
-        componentMappingJson.orNull?.asFile?.takeIf { it.isFile }?.let {
-            files["$MAPPING_PREFIX/component-mapping.json"] = it.readText()
-        }
-        viewMappingJson.orNull?.asFile?.takeIf { it.isFile }?.let {
-            files["$MAPPING_PREFIX/view-mapping.json"] = it.readText()
-        }
-        mergedMappingFile.orNull?.asFile?.takeIf { it.isFile }?.let {
-            files["$MAPPING_PREFIX/mapping.txt"] = it.readText()
-        }
-        files["$MAPPING_PREFIX/molt-manifest.json"] = Gson().toJson(
-            mapOf(
-                "variant" to variantName.get(),
-                "identity" to identity.get(),
-                "seed" to seed.get(),
-                "channel" to "aar",
-            ),
-        )
-        files.forEach { (name, content) ->
-            val entry = AarZipEntries.entry(name)
-            entry.method = ZipEntry.DEFLATED
-            zipOut.putNextEntry(entry)
-            zipOut.write(content.toByteArray(Charsets.UTF_8))
-            zipOut.closeEntry()
-        }
     }
 
     private fun writeMappingOutputs(resourceResult: AarResourceRenamer.Result?) {
@@ -434,7 +396,4 @@ abstract class MoltObfuscateTransformAarTask : DefaultTask() {
         else -> null
     }
 
-    private companion object {
-        const val MAPPING_PREFIX = "META-INF/molt"
-    }
 }
