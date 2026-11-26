@@ -147,6 +147,23 @@ class AgpCompatibilityTest {
                 }
                 """.trimIndent(),
             )
+            AgpTestFixture.write(
+                context.projectDir,
+                "library/src/main/java/fixture/lib/CustomView.java",
+                """
+                package fixture.lib;
+                import android.content.Context;
+                import android.view.View;
+                public class CustomView extends View {
+                    public CustomView(Context c) { super(c); }
+                }
+                """.trimIndent(),
+            )
+            AgpTestFixture.write(
+                context.projectDir,
+                "library/src/main/res/layout/custom.xml",
+                """<fixture.lib.CustomView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" />""",
+            )
 
             val result = AgpTestFixture.build(
                 AgpTestFixture.createRunner(context).withArguments(
@@ -178,9 +195,29 @@ class AgpCompatibilityTest {
             val renamedEntry = target!!.replace('.', '/') + ".class"
             java.util.jar.JarFile(classesJar).use { jar ->
                 assertNotNull("classes.jar should contain $renamedEntry", jar.getJarEntry(renamedEntry))
+                assertTrue(
+                    "junk code should be packaged",
+                    jar.entries().asSequence().any { it.name.contains("/shell/junk/") && it.name.endsWith(".class") },
+                )
             }
             java.util.zip.ZipFile(aar).use { zip ->
                 assertNotNull("mapping sidecar should be published", zip.getEntry("META-INF/molt/mapping.txt"))
+                val viewMapping = File(context.projectDir, "library/build/shell-obfuscate/release/view-mapping.json")
+                assertTrue("view mapping missing", viewMapping.isFile)
+                val viewTarget = com.google.gson.JsonParser.parseString(viewMapping.readText())
+                    .asJsonObject["fixture.lib.CustomView"]?.asString
+                assertNotNull("view mapping should contain custom view", viewTarget)
+                val layoutBytes = zip.getInputStream(zip.getEntry("res/layout/custom.xml"))
+                    .use { it.readBytes() }
+                val layoutText = layoutBytes.toString(Charsets.UTF_8)
+                assertFalse("layout still references original view", layoutText.contains("fixture.lib.CustomView"))
+                assertTrue("layout should reference renamed view", layoutText.contains(viewTarget!!))
+                java.util.jar.JarFile(classesJar).use { jar ->
+                    assertNotNull(
+                        "classes.jar should contain renamed view",
+                        jar.getJarEntry(viewTarget.replace('.', '/') + ".class"),
+                    )
+                }
             }
         } finally {
             AgpTestFixture.cleanup(context)
@@ -324,9 +361,30 @@ class AgpCompatibilityTest {
                 }
             }
             java.util.jar.JarFile(classesJar).use { jar ->
-                val secret = jar.getInputStream(jar.getJarEntry("fixture/lib/Secret.class"))
-                    .use { it.readBytes().toString(Charsets.ISO_8859_1) }
+                val secretBytes = jar.getInputStream(jar.getJarEntry("fixture/lib/Secret.class"))
+                    .use { it.readBytes() }
+                val secret = secretBytes.toString(Charsets.ISO_8859_1)
                 assertFalse("plaintext should be encrypted", secret.contains("hello world secret!"))
+                var nopCount = 0
+                org.objectweb.asm.ClassReader(secretBytes).accept(
+                    object : org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                        override fun visitMethod(
+                            access: Int,
+                            name: String?,
+                            descriptor: String?,
+                            signature: String?,
+                            exceptions: Array<out String?>?,
+                        ): org.objectweb.asm.MethodVisitor =
+                            object : org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                                override fun visitInsn(opcode: Int) {
+                                    if (opcode == org.objectweb.asm.Opcodes.NOP) nopCount++
+                                }
+                            }
+                    },
+                    0,
+                )
+                // 统计的是整个 class（含构造器），heavy 档每个方法 8–20 条
+                assertTrue("perturb should inject nops in AAR class, got $nopCount", nopCount >= 8)
                 assertTrue(
                     "Fog helper should be packaged",
                     jar.entries().asSequence().any { it.name.contains("/shell/fog/") && it.name.endsWith(".class") },
@@ -368,11 +426,14 @@ class AgpCompatibilityTest {
                     seed.set(7)
                     assetsEncrypt.enabled.set(true)
                     assetsEncrypt.filePatterns.set(['*.json'])
+                    assetsProtect.enabled.set(true)
+                    assetsProtect.filePatterns.set(['*.txt'])
                 }
                 """.trimIndent(),
             )
             val plainAsset = "{\"molt_secret\":\"do-not-read-plain\"}"
             AgpTestFixture.write(context.projectDir, "library/src/main/assets/encrypted.json", plainAsset)
+            AgpTestFixture.write(context.projectDir, "library/src/main/assets/note.txt", "plain note")
             AgpTestFixture.write(
                 context.projectDir,
                 "library/src/main/java/fixture/lib/AssetReader.java",
@@ -409,6 +470,14 @@ class AgpCompatibilityTest {
                 }
             }
             assertFalse("asset should be encrypted", encryptedAsset == plainAsset)
+            var junkAssetInjected = false
+            java.util.zip.ZipFile(aar).use { zip ->
+                junkAssetInjected = zip.entries().asSequence().any { entry ->
+                    entry.name.startsWith("assets/") && entry.name.endsWith(".txt") &&
+                        entry.name != "assets/note.txt"
+                }
+            }
+            assertTrue("assetsProtect should inject junk txt entry", junkAssetInjected)
             java.util.jar.JarFile(classesJar).use { jar ->
                 val bytes = jar.getInputStream(jar.getJarEntry("fixture/lib/AssetReader.class"))
                     .use { it.readBytes() }
