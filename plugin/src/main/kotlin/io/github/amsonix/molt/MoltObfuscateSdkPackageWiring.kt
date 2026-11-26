@@ -89,7 +89,7 @@ internal object MoltObfuscateSdkPackageWiring {
             axmlStrictMode.set(extension.axmlStrictMode)
             excludeResXmlEntryPatterns.set(extension.viewRename.excludeResXmlEntryPatterns)
             if (extension.sdkPackage.r8Enabled.getOrElse(false)) {
-                r8Classpath.from(resolveR8(project, extension.sdkPackage.r8Version.get()))
+                // R8 由 AGP 内嵌（com.android.tools.build:builder），这里只需要 bootclasspath。
                 this.androidBootClasspath.from(androidBootClasspath)
             }
             outputDirectory.set(project.layout.buildDirectory.dir("molt-sdk/${variant.name}"))
@@ -202,22 +202,7 @@ internal object MoltObfuscateSdkPackageWiring {
                 .sorted()
         }.getOrElse { emptyList() }
 
-    /** R8 只在真正开启时才解析，避免默认构建多下载一个 30MB 的依赖。 */
-    private fun resolveR8(project: Project, version: String): org.gradle.api.file.FileCollection {
-        val configuration = project.configurations.findByName(R8_CONFIGURATION)
-            ?: project.configurations.create(R8_CONFIGURATION) {
-                isCanBeConsumed = false
-                isCanBeResolved = true
-                isVisible = false
-                description = "molt: R8 used by the SDK package mode"
-            }
-        if (configuration.dependencies.isEmpty()) {
-            project.dependencies.add(R8_CONFIGURATION, "com.android.tools:r8:$version")
-        }
-        return configuration
-    }
 
-    private const val R8_CONFIGURATION = "moltR8"
 
     private fun resolveEmbedAarTasks(
         project: Project,
