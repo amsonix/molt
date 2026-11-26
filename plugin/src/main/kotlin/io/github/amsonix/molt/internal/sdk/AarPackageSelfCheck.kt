@@ -20,17 +20,36 @@ internal object AarPackageSelfCheck {
     private val RES_REF = Regex("""[@?](?:\+)?([a-z][a-z-]*)/([A-Za-z0-9_.$]+)""")
     private val R_TXT_LINE = Regex("""^(?:public\s+|int(?:\[\])?\s+)([a-z-]+)\s+(\S+)""")
 
-    fun verify(stageDir: File, namespace: String, resourceNames: Set<String>): String {
+    /**
+     * 包外引用的处理策略。
+     *
+     * 整包模式：所有 `@type/name` 都必须能在合并后的资源表里找到，否则产物在消费方 link 时必炸 → FAIL。
+     * 单模块模式：包外引用可能是"依赖模块的资源"，本包看不到，无法区分它与拼写错误 → WARN 并列出清单。
+     */
+    enum class ExternalRefPolicy { FAIL, WARN }
+
+    fun verify(
+        stageDir: File,
+        namespace: String,
+        resourceNames: Set<String>,
+        mergedNamespaces: Set<String> = emptySet(),
+        externalResourcePolicy: ExternalRefPolicy = ExternalRefPolicy.FAIL,
+    ): String {
         val problems = mutableListOf<String>()
         val stats = mutableListOf<String>()
 
-        val rCheck = verifyRReferences(stageDir, namespace)
+        val rCheck = verifyRReferences(stageDir, namespace, mergedNamespaces)
         stats += "class R 引用：${rCheck.references} 条，违规 ${rCheck.violations.size}"
         problems += rCheck.violations
 
         val resCheck = verifyResourceReferences(stageDir, resourceNames)
-        stats += "资源引用：${resCheck.references} 条，违规 ${resCheck.violations.size}"
-        problems += resCheck.violations
+        val externalRefs = resCheck.violations
+        if (externalResourcePolicy == ExternalRefPolicy.FAIL) {
+            stats += "资源引用：${resCheck.references} 条，违规 ${externalRefs.size}"
+            problems += externalRefs
+        } else {
+            stats += "资源引用：${resCheck.references} 条，包外/缺失 ${externalRefs.size}（单模块模式：仅提示）"
+        }
 
         val rTxtCheck = verifyRTxtCoverage(stageDir, resourceNames)
         stats += "R.txt 覆盖：${rTxtCheck.covered} 条资源已声明，缺失 ${rTxtCheck.missing.size}"
@@ -45,13 +64,20 @@ internal object AarPackageSelfCheck {
             val more = if (problems.size > 40) "\n  …还有 ${problems.size - 40} 条" else ""
             throw SdkPackageBuildException(
                 "SDK 整包自检失败（${problems.size} 项）：\n$preview$more\n" +
-                    "合并后的 AAR 必须自包含：所有 R 引用都要指向入口 namespace，" +
+                    "合并后的 AAR 必须自包含：已被合并掉的 namespace 不能再被引用，" +
                     "所有 @type/name 都要能在合并后的资源表中找到。",
             )
         }
         return buildString {
             appendLine("# molt sdk package self-check")
             stats.forEach { appendLine(it) }
+            if (externalRefs.isNotEmpty() && externalResourcePolicy == ExternalRefPolicy.WARN) {
+                appendLine()
+                appendLine("## 包外资源引用（未内联的依赖 / 或拼写错误）")
+                externalRefs.take(200).forEach { appendLine("  - $it") }
+                if (externalRefs.size > 200) appendLine("  …还有 ${externalRefs.size - 200} 条")
+                appendLine("这些引用不在本包的资源表里；若来自未内联的依赖则属正常，若是拼写错误请在消费方 link 前修正。")
+            }
             appendLine("ok")
         }
     }
@@ -82,7 +108,11 @@ internal object AarPackageSelfCheck {
 
     private data class RCheck(val references: Int, val violations: List<String>)
 
-    private fun verifyRReferences(stageDir: File, namespace: String): RCheck {
+    private fun verifyRReferences(
+        stageDir: File,
+        namespace: String,
+        mergedNamespaces: Set<String>,
+    ): RCheck {
         val classesJar = File(stageDir, "classes.jar")
         if (!classesJar.isFile) return RCheck(0, emptyList())
         var references = 0
@@ -97,8 +127,12 @@ internal object AarPackageSelfCheck {
                     val match = R_OWNER.matchEntire(owner) ?: continue
                     references += 1
                     val ownerNamespace = match.groupValues[1].replace('/', '.')
-                    if (ownerNamespace != namespace) {
-                        violations += "${entry.name} 引用 $owner（应指向 $namespace/R）"
+                    // 只有"已被合并掉、却仍按原 namespace 引用"才是真问题：
+                    // 合并后那些 R 类已经不存在，字节码必须重映射到入口 namespace。
+                    // 未内联依赖的 namespace 仍然合法（它由 POM 提供）。
+                    if (ownerNamespace in mergedNamespaces) {
+                        violations +=
+                            "${entry.name} 引用 $owner：该 namespace 已被合并进 $namespace，引用必须重映射"
                     }
                 }
             }

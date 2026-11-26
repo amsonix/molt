@@ -19,6 +19,8 @@ internal object AarPackageMerger {
         val resourceNames: Set<String>,
         val report: String,
         val stageDir: File,
+        /** 被合并进整包的依赖 namespace（不含入口）；单模块模式为空集。 */
+        val mergedNamespaces: Set<String>,
     )
 
     private val R_TXT_LINE = Regex("""^(?:public\s+|int(?:\[\])?\s+)([a-z-]+)\s+(\S+)""")
@@ -154,6 +156,7 @@ internal object AarPackageMerger {
             resourceNames = resourceNames,
             report = report.render(),
             stageDir = stage,
+            mergedNamespaces = rRenames.keys.toSet(),
         )
     }
 
