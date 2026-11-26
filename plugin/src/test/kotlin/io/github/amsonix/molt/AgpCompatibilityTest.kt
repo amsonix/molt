@@ -4,6 +4,7 @@ import org.gradle.testkit.runner.TaskOutcome
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -116,7 +117,7 @@ class AgpCompatibilityTest {
 
     /**
      * Channel B：library 应用插件并开启改类名后，AAR 内的 classes.jar / Manifest 应被改写，
-     * 且 mapping 随包发布在 META-INF/molt/。
+     * 且 mapping 只落在 build 输出目录，不随 AAR 发布。
      */
     @Test
     fun smoke_libraryAarTransformAgainstConfiguredAgp() {
@@ -201,7 +202,12 @@ class AgpCompatibilityTest {
                 )
             }
             java.util.zip.ZipFile(aar).use { zip ->
-                assertNotNull("mapping sidecar should be published", zip.getEntry("META-INF/molt/mapping.txt"))
+                assertNull(
+                    "mapping must not be shipped inside AAR",
+                    zip.entries().asSequence().firstOrNull { it.name.startsWith("META-INF/molt/") },
+                )
+                val aarMapping = File(context.projectDir, "library/build/shell-obfuscate/release/aar-mapping/mapping.txt")
+                assertTrue("mapping should be in build output", aarMapping.isFile)
                 val viewMapping = File(context.projectDir, "library/build/shell-obfuscate/release/view-mapping.json")
                 assertTrue("view mapping missing", viewMapping.isFile)
                 val viewTarget = com.google.gson.JsonParser.parseString(viewMapping.readText())
@@ -288,9 +294,16 @@ class AgpCompatibilityTest {
                     }
                 assertTrue("kept resource should stay", values.contains("name=\"public_name\""))
                 assertFalse("private resource should be renamed", values.contains("name=\"secret_name\""))
-                val mapping = zip.getEntry("META-INF/molt/resource-mapping.txt")
-                assertNotNull("resource mapping sidecar missing", mapping)
-                val mappingText = zip.getInputStream(mapping).use { it.readBytes().toString(Charsets.UTF_8) }
+                assertNull(
+                    "resource mapping must not be shipped inside AAR",
+                    zip.entries().asSequence().firstOrNull { it.name.startsWith("META-INF/molt/") },
+                )
+                val resourceMapping = File(
+                    context.projectDir,
+                    "library/build/shell-obfuscate/release/aar-mapping/resource-mapping.txt",
+                )
+                assertTrue("resource mapping missing in build output", resourceMapping.isFile)
+                val mappingText = resourceMapping.readText()
                 assertTrue(mappingText.contains("string/secret_name ->"))
                 assertFalse(mappingText.contains("string/public_name ->"))
             }
