@@ -70,6 +70,8 @@ internal object MoltObfuscateSdkPackageWiring {
             )
             r8Enabled.set(extension.sdkPackage.r8Enabled)
             publicApiPackages.set(extension.sdkPackage.publicApiPackages)
+            val junk = extension.resolveJunkConfig(variant.name, namespace)
+            junkPackagePrefix.set(if (junk.enabled) junk.packagePrefix else "")
             verifyAarKeep.set(extension.verifyAarKeep)
             failOnMissingAarKeep.set(extension.failOnMissingAarKeep)
             componentRenameEnabled.set(settings.componentRenameEnabled)
