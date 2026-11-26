@@ -70,7 +70,8 @@ class MoltObfuscatePlugin : Plugin<Project> {
                 if (extension.stringEncrypt.enabled.getOrElse(false)) add("stringEncrypt")
                 if (extension.assetsEncrypt.enabled.getOrElse(false)) add("assetsEncrypt")
                 if (extension.assetsProtect.enabled.getOrElse(false)) add("assetsProtect")
-                if (extension.resourceObfuscate.renameXmlFiles.getOrElse(false)) add("resourceObfuscate.renameXmlFiles")
+                if (extension.dexPerturb.enabled.getOrElse(false)) add("dexPerturb")
+                if (extension.verifyAarKeep.getOrElse(false)) add("verifyAarKeep")
             }
             if (unused.isNotEmpty()) {
                 project.logger.warn(
@@ -111,14 +112,12 @@ class MoltObfuscatePlugin : Plugin<Project> {
 
         androidComponents.onVariants(androidComponents.selector().all()) { variant ->
             if (!shouldRegister(extension, variant.buildType)) return@onVariants
-            // 整包模式下产物就是最终交付物：编译期 renameXmlFiles 会同时留下"改名副本 + 原文件"，
-            // 而 AAR 变换里剔除原名副本的那一步在整包模式下不会执行，所以这里直接关掉。
-            if (extension.sdkPackage.enabled.getOrElse(false) &&
-                extension.resourceObfuscate.renameXmlFiles.getOrElse(false)
-            ) {
+            // library 通道没有会剔除「改名副本」的 AAR 变换，renameXmlFiles 只会让同一份资源出现两次。
+            if (extension.resourceObfuscate.renameXmlFiles.getOrElse(false)) {
                 project.logger.warn(
-                    "molt: sdkPackage 模式下忽略 resourceObfuscate.renameXmlFiles=true——" +
-                        "整包里会同时留下改名副本与原文件两份资源。整包的资源名改由资源名混淆阶段完成。",
+                    "molt: ${project.path} 的 resourceObfuscate.renameXmlFiles 在 library 通道不生效——" +
+                        "没有 AAR 变换来剔除改名副本，产物里会同时存在两份资源。" +
+                        "资源名改由 sdkPackage 的资源名混淆阶段完成。",
                 )
                 extension.resourceObfuscate.renameXmlFiles.set(false)
             }
