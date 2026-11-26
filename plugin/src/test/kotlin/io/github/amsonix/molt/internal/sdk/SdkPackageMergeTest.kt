@@ -1,0 +1,279 @@
+package io.github.amsonix.molt.internal.sdk
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.Opcodes.ACC_PUBLIC
+import org.objectweb.asm.Opcodes.ACC_STATIC
+import org.objectweb.asm.Opcodes.GETSTATIC
+import org.objectweb.asm.Opcodes.IRETURN
+import org.objectweb.asm.Opcodes.V1_8
+import java.io.File
+import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+class SdkPackageMergeTest {
+
+    @Test
+    fun remapsDependencyRReferencesToEntryNamespace() {
+        val dir = Files.createTempDirectory("molt-sdk-merge").toFile()
+        val dep = aar(
+            dir, "lib", manifest("com.example.lib", 24),
+            mapOf(
+                "R.txt" to "int string dep_name 0x0".toByteArray(),
+                "classes.jar" to classesJar(
+                    mapOf(
+                        "com/example/lib/DepApi.class" to classReferencing(
+                            "com/example/lib/DepApi",
+                            "com/example/lib/R\$string",
+                            "dep_name",
+                        ),
+                    ),
+                ),
+                "res/values/values.xml" to values("""<string name="dep_name">Dep</string>"""),
+            ),
+        )
+        val entry = aar(
+            dir, "app", manifest("com.example.app", 23),
+            mapOf(
+                "R.txt" to "".toByteArray(),
+                "classes.jar" to classesJar(
+                    mapOf(
+                        "com/example/app/Main.class" to classReferencing(
+                            "com/example/app/Main",
+                            "com/example/lib/R\$string",
+                            "dep_name",
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val result = AarPackageMerger.merge(
+            sources = listOf(
+                AarPackageSource(":app", entry, "com.example.app", 0),
+                AarPackageSource(":lib", dep, "com.example.lib", 1),
+            ),
+            namespace = "com.example.app",
+            policy = SdkResourceConflictPolicy.FAIL,
+            workDir = File(dir, "work"),
+        )
+
+        val classes = readJarEntry(File(result.stageDir, "classes.jar"), "com/example/app/Main.class")
+        assertTrue(
+            "入口类对依赖 R 的引用必须改写到入口 namespace",
+            String(classes, Charsets.ISO_8859_1).contains("com/example/app/R\$string"),
+        )
+        assertFalse(
+            "合并后不允许残留依赖 namespace 的 R 引用",
+            String(classes, Charsets.ISO_8859_1).contains("com/example/lib/R\$string"),
+        )
+        assertTrue(
+            "依赖自身的类仍然保留，且引用已改写",
+            File(result.stageDir, "classes.jar").isFile,
+        )
+        val depClass = readJarEntry(File(result.stageDir, "classes.jar"), "com/example/lib/DepApi.class")
+        assertTrue(String(depClass, Charsets.ISO_8859_1).contains("com/example/app/R\$string"))
+    }
+
+    @Test
+    fun mergesValuesResourcesAndRTxt() {
+        val dir = Files.createTempDirectory("molt-sdk-values").toFile()
+        val entry = aar(
+            dir, "app", manifest("com.example.app", 23),
+            mapOf(
+                "R.txt" to "int color entry_color 0x0".toByteArray(),
+                "res/values/values.xml" to values("""<color name="entry_color">#111111</color>"""),
+            ),
+        )
+        val dep = aar(
+            dir, "lib", manifest("com.example.lib", 24),
+            mapOf(
+                "R.txt" to "int color dep_color 0x0".toByteArray(),
+                "res/values/values.xml" to values("""<color name="dep_color">#222222</color>"""),
+                "res/drawable/dep_icon.xml" to "<shape />".toByteArray(),
+            ),
+        )
+
+        val result = AarPackageMerger.merge(
+            sources = listOf(
+                AarPackageSource(":app", entry, "com.example.app", 0),
+                AarPackageSource(":lib", dep, "com.example.lib", 1),
+            ),
+            namespace = "com.example.app",
+            policy = SdkResourceConflictPolicy.FAIL,
+            workDir = File(dir, "work"),
+        )
+
+        val mergedValues = File(result.stageDir, "res/values/values.xml").readText()
+        assertTrue("入口资源保留", mergedValues.contains("entry_color"))
+        assertTrue("依赖资源并入", mergedValues.contains("dep_color"))
+        assertTrue("文件资源并入", File(result.stageDir, "res/drawable/dep_icon.xml").isFile)
+        val rTxt = File(result.stageDir, "R.txt").readText()
+        assertTrue(rTxt.contains("color entry_color"))
+        assertTrue(rTxt.contains("color dep_color"))
+        assertTrue(result.resourceNames.containsAll(listOf("color/entry_color", "color/dep_color", "drawable/dep_icon")))
+    }
+
+    @Test
+    fun resolvesConflictByPolicy() {
+        val dir = Files.createTempDirectory("molt-sdk-conflict").toFile()
+        val entry = aar(
+            dir, "app", manifest("com.example.app", 23),
+            mapOf("res/values/values.xml" to values("""<color name="brand">#111111</color>""")),
+        )
+        val dep = aar(
+            dir, "lib", manifest("com.example.lib", 23),
+            mapOf("res/values/values.xml" to values("""<color name="brand">#999999</color>""")),
+        )
+        val sources = listOf(
+            AarPackageSource(":app", entry, "com.example.app", 0),
+            AarPackageSource(":lib", dep, "com.example.lib", 1),
+        )
+
+        val failure = runCatching {
+            AarPackageMerger.merge(sources, "com.example.app", SdkResourceConflictPolicy.FAIL, File(dir, "w1"))
+        }.exceptionOrNull()
+        assertTrue("默认策略必须对冲突报错", failure is SdkPackageBuildException)
+
+        val merged = AarPackageMerger.merge(
+            sources, "com.example.app", SdkResourceConflictPolicy.HOST_WINS, File(dir, "w2"),
+        )
+        val values = File(merged.stageDir, "res/values/values.xml").readText()
+        assertTrue("hostWins 保留入口的版本", values.contains("#111111"))
+        assertFalse("hostWins 丢弃依赖的版本", values.contains("#999999"))
+        assertTrue("冲突必须记录", merged.report.contains("override"))
+    }
+
+    @Test
+    fun mergesManifestToEntryNamespaceAndMaxSdk() {
+        val dir = Files.createTempDirectory("molt-sdk-manifest").toFile()
+        val entry = aar(
+            dir, "app",
+            """
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.app">
+                <uses-sdk android:minSdkVersion="23"/>
+                <uses-permission android:name="android.permission.INTERNET"/>
+            </manifest>
+            """.trimIndent(),
+            emptyMap(),
+        )
+        val dep = aar(
+            dir, "lib",
+            """
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.lib">
+                <uses-sdk android:minSdkVersion="26"/>
+                <uses-permission android:name="android.permission.INTERNET"/>
+                <uses-permission android:name="android.permission.CAMERA"/>
+                <application>
+                    <provider android:name="com.example.lib.Provider" android:authorities="com.example.lib.p" />
+                </application>
+            </manifest>
+            """.trimIndent(),
+            emptyMap(),
+        )
+
+        val result = AarPackageMerger.merge(
+            sources = listOf(
+                AarPackageSource(":app", entry, "com.example.app", 0),
+                AarPackageSource(":lib", dep, "com.example.lib", 1),
+            ),
+            namespace = "com.example.app",
+            policy = SdkResourceConflictPolicy.FAIL,
+            workDir = File(dir, "work"),
+        )
+
+        val manifest = File(result.stageDir, "AndroidManifest.xml").readText()
+        assertTrue("package 必须是入口 namespace", manifest.contains("package=\"com.example.app\""))
+        assertTrue("minSdk 取 max", manifest.contains("minSdkVersion=\"26\""))
+        assertTrue("依赖组件并入", manifest.contains("com.example.lib.Provider"))
+        assertEquals(
+            "重复的 uses-permission 只保留一条",
+            1,
+            Regex("android.permission.INTERNET").findAll(manifest).count(),
+        )
+    }
+
+    @Test
+    fun selfCheckRejectsDanglingResourceReference() {
+        val dir = Files.createTempDirectory("molt-sdk-selfcheck").toFile()
+        val entry = aar(
+            dir, "app", manifest("com.example.app", 23),
+            mapOf(
+                "R.txt" to "int layout screen 0x0".toByteArray(),
+                "res/layout/screen.xml" to """<FrameLayout style="@style/missing_style" />""".toByteArray(),
+            ),
+        )
+        val result = AarPackageMerger.merge(
+            sources = listOf(AarPackageSource(":app", entry, "com.example.app", 0)),
+            namespace = "com.example.app",
+            policy = SdkResourceConflictPolicy.FAIL,
+            workDir = File(dir, "work"),
+        )
+        val failure = runCatching {
+            AarPackageSelfCheck.verify(result.stageDir, "com.example.app", result.resourceNames)
+        }.exceptionOrNull()
+        assertTrue("悬空资源引用必须被自检拦下", failure is SdkPackageBuildException)
+        assertTrue(failure!!.message!!.contains("style/missing_style"))
+    }
+
+    // ------------------------------------------------------------ helpers
+
+    private fun manifest(namespace: String, minSdk: Int): String =
+        """
+        <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$namespace">
+            <uses-sdk android:minSdkVersion="$minSdk"/>
+        </manifest>
+        """.trimIndent()
+
+    private fun values(body: String): ByteArray =
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?><resources>$body</resources>".toByteArray()
+
+    private fun classReferencing(className: String, rOwner: String, fieldName: String): ByteArray {
+        val writer = ClassWriter(0)
+        writer.visit(V1_8, ACC_PUBLIC, className, null, "java/lang/Object", null)
+        val method = writer.visitMethod(ACC_PUBLIC or ACC_STATIC, "read", "()I", null, null)
+        method.visitCode()
+        method.visitFieldInsn(GETSTATIC, rOwner, fieldName, "I")
+        method.visitInsn(IRETURN)
+        method.visitMaxs(1, 0)
+        method.visitEnd()
+        writer.visitEnd()
+        return writer.toByteArray()
+    }
+
+    private fun classesJar(entries: Map<String, ByteArray>): ByteArray {
+        val output = java.io.ByteArrayOutputStream()
+        ZipOutputStream(output).use { zip ->
+            entries.forEach { (name, bytes) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+        return output.toByteArray()
+    }
+
+    private fun aar(dir: File, name: String, manifestXml: String, entries: Map<String, ByteArray>): File {
+        val file = File(dir, "$name.aar")
+        ZipOutputStream(file.outputStream()).use { zip ->
+            fun put(path: String, bytes: ByteArray) {
+                zip.putNextEntry(ZipEntry(path))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+            put("AndroidManifest.xml", manifestXml.trimIndent().toByteArray())
+            if ("classes.jar" !in entries) put("classes.jar", classesJar(emptyMap()))
+            entries.forEach { (path, bytes) -> put(path, bytes) }
+        }
+        return file
+    }
+
+    private fun readJarEntry(jar: File, entry: String): ByteArray =
+        java.util.zip.ZipFile(jar).use { zip ->
+            zip.getInputStream(zip.getEntry(entry)).use { it.readBytes() }
+        }
+}

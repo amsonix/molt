@@ -12,7 +12,7 @@ internal object KeepWhitelistConverter {
 
     fun fromKeepResources(keepRules: List<KeepXmlParser.KeepResource>): Set<String> {
         val rules = linkedSetOf<String>()
-        // raw/keep.xml 自身及常见动态加载目录
+        // raw/keep.xml 自身及常见动态加载目录；app 侧其余 raw 仍参与混淆。
         rules += "res/raw/*"
         keepRules.forEach { rule ->
             rules += toResChiperRule(rule)

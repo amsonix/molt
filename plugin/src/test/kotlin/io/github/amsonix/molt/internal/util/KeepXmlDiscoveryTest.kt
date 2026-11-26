@@ -30,6 +30,31 @@ class KeepXmlDiscoveryTest {
     }
 
     @Test
+    fun keepXmlFilesInResDirs_findsCustomNamedKeepFilesByContent() {
+        val root = createTempDir()
+        val resDir = File(root, "main/res").apply { mkdirs() }
+        val keepFile = File(resDir, "raw/keep_my_package.xml").apply {
+            parentFile.mkdirs()
+            writeText(
+                """<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@layout/foo" />""",
+            )
+        }
+        val discardFile = File(resDir, "raw/custom.keep.xml").apply {
+            writeText(
+                """<resources xmlns:tools="http://schemas.android.com/tools" tools:discard="@layout/bar" />""",
+            )
+        }
+        val plainXml = File(resDir, "raw/config.xml").apply { writeText("<resources />") }
+
+        val found = KeepXmlDiscovery.keepXmlFilesInResDirs(listOf(resDir))
+        val foundPaths = found.map { it.canonicalFile }
+
+        assertTrue(keepFile.canonicalFile in foundPaths)
+        assertTrue(discardFile.canonicalFile in foundPaths)
+        assertTrue(plainXml.canonicalFile !in foundPaths)
+    }
+
+    @Test
     fun keepXmlFilesInResDirs_deduplicatesSameFile() {
         val root = createTempDir()
         val resDir = File(root, "main/res").apply { mkdirs() }
