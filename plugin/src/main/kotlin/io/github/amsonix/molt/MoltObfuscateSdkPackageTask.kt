@@ -156,6 +156,10 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
     @get:Input
     abstract val publicApiPackages: ListProperty<String>
 
+    /** Junk Code 的包前缀；非空时整包 R8 要 keep 住它，否则会被全部收缩掉。 */
+    @get:Input
+    abstract val junkPackagePrefix: Property<String>
+
     @get:Input
     abstract val verifyAarKeep: Property<Boolean>
 
@@ -352,7 +356,12 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
         val rules = File(workDir, "r8-rules.pro")
         extractEntry(aar, "classes.jar", inputJar)
         rules.writeText(
-            SdkR8Rules.build(aar, namespace.get(), publicApiPackages.get()),
+            SdkR8Rules.build(
+                aar = aar,
+                namespace = namespace.get(),
+                publicApiPackages = publicApiPackages.get(),
+                junkPackagePrefix = junkPackagePrefix.getOrElse(""),
+            ),
             Charsets.UTF_8,
         )
         val mapping = File(outputDir, "r8-mapping.txt")
