@@ -84,6 +84,13 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
     @get:Input
     abstract val entryLabel: Property<String>
 
+    /** 单模块模式：`embed` 为空，包里只有入口模块自己。 */
+    @get:Input
+    abstract val singleModuleMode: Property<Boolean>
+
+    /** 合并阶段发现的依赖 namespace；混淆后自检沿用同一份，"已被合并掉"仍然是违规。 */
+    private var mergedNamespaces: Set<String> = emptySet()
+
     @get:Input
     abstract val conflictPolicy: Property<String>
 
@@ -216,7 +223,16 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
             stageDir = merged.stageDir,
             namespace = merged.namespace,
             resourceNames = merged.resourceNames,
+            mergedNamespaces = merged.mergedNamespaces,
+            externalResourcePolicy = externalRefPolicy(),
         )
+        mergedNamespaces = merged.mergedNamespaces
+        if (singleModuleMode.get() && r8Enabled.get()) {
+            logger.warn(
+                "molt: 单模块模式下 R8 只看得见本模块的类；被宿主按名引用的类" +
+                    "（组件/View/反射入口）靠 keep 规则保住，漏一个就会在消费方断。",
+            )
+        }
         writeReports(outputDir, sources, merged.report, selfCheck)
         val outputAar = File(outputDir, artifactFileName.get())
         zipStage(merged.stageDir, outputAar)
@@ -615,6 +631,18 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
     private fun verifyKeep(aar: File, outputDir: File) {
         if (!verifyAarKeep.get()) return
         if (keepQualifiers.isEmpty()) {
+            // 单模块模式下，keep 声明的资源很可能全部来自未内联的依赖 → 本包看不到，属正常。
+            if (singleModuleMode.get()) {
+                logger.info(
+                    "molt: sdk package 单模块模式下 keep 声明的资源都不在本包内（可能来自未内联的依赖），跳过 keep 验包",
+                )
+                File(outputDir, "keep-verify.txt").writeText(
+                    "# molt sdk package keep verification\nrequired: 0\n" +
+                        "note: 单模块模式；keep 声明的资源均不在本包内\n",
+                    Charsets.UTF_8,
+                )
+                return
+            }
             val message = "molt: sdk package verifyAarKeep enabled but no exact keep resource found in the package"
             if (failOnMissingAarKeep.get()) error(message)
             logger.warn("$message; skip")
@@ -642,6 +670,14 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
     }
 
     /** 混淆之后再跑一次自检：改完名字的包同样必须引用闭合。 */
+    /** 整包：包外引用必炸 → FAIL；单模块：包外引用可能是未内联依赖 → WARN。 */
+    private fun externalRefPolicy(): AarPackageSelfCheck.ExternalRefPolicy =
+        if (singleModuleMode.get()) {
+            AarPackageSelfCheck.ExternalRefPolicy.WARN
+        } else {
+            AarPackageSelfCheck.ExternalRefPolicy.FAIL
+        }
+
     private fun reVerify(aar: File, workDir: File, outputDir: File) {
         val dir = File(workDir, "verify")
         dir.deleteRecursively()
@@ -657,7 +693,13 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
             }
         }
         val resourceNames = AarPackageSelfCheck.collectResourceNames(dir)
-        val report = AarPackageSelfCheck.verify(dir, namespace.get(), resourceNames)
+        val report = AarPackageSelfCheck.verify(
+            stageDir = dir,
+            namespace = namespace.get(),
+            resourceNames = resourceNames,
+            mergedNamespaces = mergedNamespaces,
+            externalResourcePolicy = externalRefPolicy(),
+        )
         File(outputDir, "self-check-after-rename.txt").writeText(report, Charsets.UTF_8)
         dir.deleteRecursively()
     }
