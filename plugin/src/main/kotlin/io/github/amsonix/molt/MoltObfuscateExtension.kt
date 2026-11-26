@@ -669,8 +669,4 @@ abstract class SdkPackageExtension @Inject constructor(
      * 默认关闭：它会真正做 shrink/改名，需要配合 [publicApiPackages] 使用。
      */
     val r8Enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
-
-    /** R8 版本（Google Maven 坐标 `com.android.tools:r8`）。 */
-    val r8Version: Property<String> =
-        project.objects.property(String::class.java).convention("9.5.33")
 }
