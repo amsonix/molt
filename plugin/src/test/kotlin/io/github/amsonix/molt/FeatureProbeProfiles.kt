@@ -46,11 +46,6 @@ object FeatureProbeProfiles {
         AgpTestFixture.write(root, "library/src/main/res/raw/keep.xml", KEEP_XML.trimIndent())
         replaceInAppGradle(
             root,
-            "resourceObfuscate.renameXmlFiles.set(false)",
-            "resourceObfuscate.renameXmlFiles.set(true)",
-        )
-        replaceInAppGradle(
-            root,
             "resourceObfuscate.injectXmlJunk.set(false)",
             "resourceObfuscate.injectXmlJunk.set(true)",
         )

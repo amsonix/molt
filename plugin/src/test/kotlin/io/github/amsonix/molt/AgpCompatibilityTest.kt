@@ -268,8 +268,7 @@ class AgpCompatibilityTest {
             appGradle.writeText(
                 appGradle.readText()
                     .replace("bundleResourceObfuscate.enabled.set(false)", "bundleResourceObfuscate.enabled.set(true)")
-                    .replace("bundleResourceObfuscate.obfuscateApk.set(false)", "bundleResourceObfuscate.obfuscateApk.set(true)")
-                    .replace("resourceObfuscate.renameXmlFiles.set(false)", "resourceObfuscate.renameXmlFiles.set(true)") +
+                    .replace("bundleResourceObfuscate.obfuscateApk.set(false)", "bundleResourceObfuscate.obfuscateApk.set(true)") +
                 "\n\nmolt { allowUnsignedOutput.set(true) }\n",
             )
 
@@ -280,10 +279,15 @@ class AgpCompatibilityTest {
                 config,
             )
             assertEquals(TaskOutcome.SUCCESS, result.task(":app:assembleGoogleRelease")?.outcome)
-            val renameReport = File(context.projectDir, "build/shell-obfuscate/googleRelease/xml-rename.txt")
+            // 编译期改名副本已彻底移除：这个报告不应再出现
             assertFalse(
-                "compile-time rename should be skipped when artifact arsc obfuscation is enabled",
-                renameReport.isFile,
+                "compile-time rename report must not exist",
+                File(context.projectDir, "build/shell-obfuscate/googleRelease/xml-rename.txt").isFile,
+            )
+            val apkDir = File(context.projectDir, "app/build/outputs/apk")
+            assertTrue(
+                "arsc 资源混淆开启后仍应产出 APK: $apkDir",
+                apkDir.walkTopDown().any { it.isFile && it.extension == "apk" },
             )
         } finally {
             AgpTestFixture.cleanup(context)

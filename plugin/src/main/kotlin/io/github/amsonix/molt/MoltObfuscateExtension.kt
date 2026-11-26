@@ -293,7 +293,6 @@ abstract class ResourceObfuscateVariantOverrideExtension @Inject constructor(
     private val project: org.gradle.api.Project,
 ) {
     val enabled: Property<Boolean> = project.objects.property(Boolean::class.java)
-    val renameXmlFiles: Property<Boolean> = project.objects.property(Boolean::class.java)
     val injectXmlJunk: Property<Boolean> = project.objects.property(Boolean::class.java)
     val imageAntiDetect: Property<Boolean> = project.objects.property(Boolean::class.java)
     val imagePngMicroCompress: Property<Boolean> = project.objects.property(Boolean::class.java)
@@ -426,10 +425,9 @@ abstract class ResourceObfuscateExtension @Inject constructor(
     private val project: org.gradle.api.Project,
 ) {
     val enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(true)
-    val renameXmlFiles: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
     /**
      * AAR 资源名混淆：改 res 条目名 + XML 引用 + R.txt + R 类字段。
-     * 与 renameXmlFiles（编译期文件名）不同，作用在 library 的最终 AAR 上；默认关闭。
+     * 作用在 library 的最终 AAR 上；默认关闭。
      */
     val renameResourceNames: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
     /** 默认关闭；开启后在 layout 末尾注入注释占位（不影响 aapt）。 */
@@ -571,13 +569,11 @@ internal fun MoltObfuscateExtension.resolveResourceObfuscateSettings(
     val override = variantConfig.findByName(variantName)?.resourceObfuscate
     fun <T> Property<T>.optional(): T? = if (isPresent) get() else null
     return io.github.amsonix.molt.internal.util.ResourceObfuscateSettingsResolver.resolve(
-        globalRenameXmlFiles = resourceObfuscate.renameXmlFiles.get(),
         globalInjectXmlJunk = resourceObfuscate.injectXmlJunk.get(),
         globalImageAntiDetect = resourceObfuscate.imageAntiDetect.get(),
         globalImagePngMicroCompress = resourceObfuscate.imagePngMicroCompress.get(),
         globalImageJpegMicroCompress = resourceObfuscate.imageJpegMicroCompress.get(),
         globalIncrementalOverlay = resourceObfuscate.incrementalOverlay.get(),
-        variantRenameXmlFiles = override?.renameXmlFiles?.optional(),
         variantInjectXmlJunk = override?.injectXmlJunk?.optional(),
         variantImageAntiDetect = override?.imageAntiDetect?.optional(),
         variantImagePngMicroCompress = override?.imagePngMicroCompress?.optional(),

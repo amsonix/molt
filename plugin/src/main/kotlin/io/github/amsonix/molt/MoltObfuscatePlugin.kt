@@ -112,15 +112,6 @@ class MoltObfuscatePlugin : Plugin<Project> {
 
         androidComponents.onVariants(androidComponents.selector().all()) { variant ->
             if (!shouldRegister(extension, variant.buildType)) return@onVariants
-            // library 通道没有会剔除「改名副本」的 AAR 变换，renameXmlFiles 只会让同一份资源出现两次。
-            if (extension.resourceObfuscate.renameXmlFiles.getOrElse(false)) {
-                project.logger.warn(
-                    "molt: ${project.path} 的 resourceObfuscate.renameXmlFiles 在 library 通道不生效——" +
-                        "没有 AAR 变换来剔除改名副本，产物里会同时存在两份资源。" +
-                        "资源名改由 sdkPackage 的资源名混淆阶段完成。",
-                )
-                extension.resourceObfuscate.renameXmlFiles.set(false)
-            }
             // 用 DSL 的 String namespace，不读 variant.namespace Provider：
             // app 侧 scheduleLibraryAutoWire 会 evaluationDependsOn 强制提前评估 library，
             // 此时读 AGP 的 variant.namespace 会触发 "configuration has not completed"。
@@ -234,9 +225,6 @@ class MoltObfuscatePlugin : Plugin<Project> {
                 variantIdentity = variant.applicationId.get(),
                 seed = seed,
                 inputResDirsProvider = inputResDirsProvider,
-                // 编译期改名副本会与原始资源同时进入产物；app 侧不再生成，
-                // 资源名混淆统一由产物期（APK/AAB arsc）完成。
-                allowCompileTimeRename = false,
                 registerApplicationOutputs = {
                     val r8Mapping = ObfuscationMappingFileResolver.resolve(project, variant)
                     val mergeTask = MoltObfuscateVariantWiring.wirePrepareMapping(

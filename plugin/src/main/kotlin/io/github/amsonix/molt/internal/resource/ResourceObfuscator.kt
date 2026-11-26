@@ -2,7 +2,6 @@ package io.github.amsonix.molt.internal.resource
 
 import io.github.amsonix.molt.internal.keep.KeepFilter
 import io.github.amsonix.molt.internal.keep.KeepXmlParser
-import io.github.amsonix.molt.internal.util.ObfuscateNaming
 import io.github.amsonix.molt.internal.util.SeedRandom
 import io.github.amsonix.molt.internal.util.normalizePath
 import java.io.File
@@ -12,7 +11,6 @@ internal object ResourceObfuscator {
 
     data class Config(
         val seed: Int,
-        val renameXmlFiles: Boolean,
         val injectXmlJunk: Boolean,
         val imageAntiDetect: Boolean,
         /** master 开关；false 时 PNG/JPEG 微压缩均关闭。 */
@@ -29,7 +27,6 @@ internal object ResourceObfuscator {
     )
 
     data class Result(
-        val xmlRenameMapping: Map<String, String>,
         val imageStats: ImageStats,
         val imageRecords: List<ImageProcessRecord>,
     ) {
@@ -69,7 +66,6 @@ internal object ResourceObfuscator {
         outputResDir.deleteRecursively()
         outputResDir.mkdirs()
 
-        val xmlRenameMapping = linkedMapOf<String, String>()
         val imageRecords = mutableListOf<ImageProcessRecord>()
         val byExt = mutableMapOf<String, Int>()
         dirs.forEach { inputResDir ->
@@ -78,13 +74,11 @@ internal object ResourceObfuscator {
                 outputResDir = outputResDir,
                 keepRules = keepRules,
                 config = config,
-                xmlRenameMapping = xmlRenameMapping,
                 imageRecords = imageRecords,
                 byExt = byExt,
             )
         }
         return Result(
-            xmlRenameMapping = xmlRenameMapping,
             imageStats = summarizeImageStats(imageRecords, byExt),
             imageRecords = imageRecords,
         )
@@ -95,7 +89,6 @@ internal object ResourceObfuscator {
         outputResDir: File,
         keepRules: List<KeepXmlParser.KeepResource>,
         config: Config,
-        xmlRenameMapping: MutableMap<String, String>,
         imageRecords: MutableList<ImageProcessRecord>,
         byExt: MutableMap<String, Int>,
     ) {
@@ -120,7 +113,6 @@ internal object ResourceObfuscator {
                 keepRules = keepRules,
                 config = config,
                 junkRandom = junkRandom,
-                xmlRenameMapping = xmlRenameMapping,
                 imageRecords = imageRecords,
                 byExt = byExt,
             )
@@ -133,7 +125,6 @@ internal object ResourceObfuscator {
                 keepRules = keepRules,
                 config = config,
                 junkRandom = junkRandom,
-                xmlRenameMapping = xmlRenameMapping,
                 imageRecords = imageRecords,
                 byExt = byExt,
             )
@@ -152,7 +143,6 @@ internal object ResourceObfuscator {
         keepRules: List<KeepXmlParser.KeepResource>,
         config: Config,
         junkRandom: Random,
-        xmlRenameMapping: MutableMap<String, String>,
         imageRecords: MutableList<ImageProcessRecord>,
         byExt: MutableMap<String, Int>,
     ) {
@@ -180,9 +170,7 @@ internal object ResourceObfuscator {
 
         when {
             relativePath.endsWith(".xml") -> {
-                val newRelative =
-                    maybeRenameXml(relativePath, resourceType, resourceName, config, xmlRenameMapping)
-                val outFile = File(outputResDir, newRelative)
+                val outFile = File(outputResDir, relativePath)
                 outFile.parentFile.mkdirs()
                 var content = file.readText()
                 if (config.injectXmlJunk && resourceType == "layout") {
@@ -315,24 +303,6 @@ internal object ResourceObfuscator {
         )
     }
 
-    private fun maybeRenameXml(
-        relativePath: String,
-        resourceType: String,
-        resourceName: String,
-        config: Config,
-        mapping: MutableMap<String, String>,
-    ): String {
-        if (!config.renameXmlFiles) return relativePath
-        if (resourceType !in RENAMABLE_XML_TYPES) return relativePath
-        val mappingKey = "$resourceType/$resourceName"
-        val newName = mapping.getOrPut(mappingKey) {
-            ObfuscateNaming.nextResourceName(
-                SeedRandom.create(config.seed, "xml-$mappingKey"),
-                resourceType.first(),
-            )
-        }
-        return relativePath.replaceAfterLast('/', "$newName.xml")
-    }
 
     internal fun resourceTypeFromPath(relativePath: String): String? {
         val type = relativePath.substringBefore('/').substringBefore('-')
@@ -359,7 +329,6 @@ internal object ResourceObfuscator {
 
     private val SUPPORTED_RESOURCE_TYPES =
         setOf("layout", "xml", "drawable", "mipmap", "menu", "anim", "animator", "transition")
-    private val RENAMABLE_XML_TYPES = setOf("layout", "xml", "menu", "anim", "animator", "transition")
 }
 
 internal object XmlJunkInjector {
