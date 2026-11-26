@@ -220,6 +220,97 @@ class SdkPackageMergeTest {
         assertTrue(failure!!.message!!.contains("style/missing_style"))
     }
 
+    @Test
+    fun selfCheckRejectsResidualReferenceToMergedNamespace() {
+        val stage = stageWithClassRReference("com/example/lib/R\$string")
+        val failure = runCatching {
+            AarPackageSelfCheck.verify(
+                stageDir = stage,
+                namespace = "com.example.app",
+                resourceNames = setOf("string/own"),
+                mergedNamespaces = setOf("com.example.lib"),
+            )
+        }.exceptionOrNull()
+        assertTrue("被合并掉的 namespace 仍被引用时必须拦下", failure is SdkPackageBuildException)
+        assertTrue(
+            "错误应说明该 namespace 已被合并",
+            failure!!.message!!.contains("已被合并进 com.example.app"),
+        )
+    }
+
+    @Test
+    fun selfCheckAllowsReferenceToUnmergedNamespaceInSingleModuleMode() {
+        val stage = stageWithClassRReference("com/example/lib/R\$string")
+        // 单模块：mergedNamespaces 为空 → 依赖仍在 POM，引用合法
+        val report = AarPackageSelfCheck.verify(
+            stageDir = stage,
+            namespace = "com.example.app",
+            resourceNames = setOf("string/own"),
+            mergedNamespaces = emptySet(),
+            externalResourcePolicy = AarPackageSelfCheck.ExternalRefPolicy.WARN,
+        )
+        assertTrue(report.contains("违规 0"))
+    }
+
+    @Test
+    fun selfCheckWarnsOnExternalResourceInSingleModuleMode() {
+        val stage = stageWithExternalStyle()
+        val report = AarPackageSelfCheck.verify(
+            stageDir = stage,
+            namespace = "com.example.app",
+            resourceNames = setOf("layout/screen"),
+            mergedNamespaces = emptySet(),
+            externalResourcePolicy = AarPackageSelfCheck.ExternalRefPolicy.WARN,
+        )
+        assertTrue("单模块模式不应因包外引用失败", report.contains("ok"))
+        assertTrue("报告应列出包外引用", report.contains("包外资源引用"))
+        assertTrue("报告应点名具体资源", report.contains("style/Theme.AppCompat"))
+    }
+
+    @Test
+    fun selfCheckFailsOnExternalResourceInFatAarMode() {
+        val stage = stageWithExternalStyle()
+        val failure = runCatching {
+            AarPackageSelfCheck.verify(
+                stageDir = stage,
+                namespace = "com.example.app",
+                resourceNames = setOf("layout/screen"),
+                mergedNamespaces = setOf("com.example.lib"),
+            )
+        }.exceptionOrNull()
+        assertTrue("整包模式包外引用必须失败", failure is SdkPackageBuildException)
+        assertTrue(failure!!.message!!.contains("style/Theme.AppCompat"))
+    }
+
+    private fun stageWithClassRReference(rOwner: String): File {
+        val dir = Files.createTempDirectory("molt-sdk-selfcheck").toFile()
+        val stage = File(dir, "stage").apply { mkdirs() }
+        File(stage, "R.txt").writeText("int string own 0x0", Charsets.UTF_8)
+        File(stage, "res/values").mkdirs()
+        File(stage, "res/values/values.xml")
+            .writeText("""<resources><string name="own">x</string></resources>""", Charsets.UTF_8)
+        File(stage, "classes.jar").writeBytes(
+            classesJar(
+                mapOf(
+                    "com/example/app/Api.class" to classReferencing(
+                        "com/example/app/Api", rOwner, "own",
+                    ),
+                ),
+            ),
+        )
+        return stage
+    }
+
+    private fun stageWithExternalStyle(): File {
+        val dir = Files.createTempDirectory("molt-sdk-selfcheck").toFile()
+        val stage = File(dir, "stage").apply { mkdirs() }
+        File(stage, "R.txt").writeText("int layout screen 0x0", Charsets.UTF_8)
+        File(stage, "res/layout").mkdirs()
+        File(stage, "res/layout/screen.xml")
+            .writeText("""<FrameLayout style="@style/Theme.AppCompat" />""", Charsets.UTF_8)
+        return stage
+    }
+
     // ------------------------------------------------------------ helpers
 
     private fun manifest(namespace: String, minSdk: Int): String =

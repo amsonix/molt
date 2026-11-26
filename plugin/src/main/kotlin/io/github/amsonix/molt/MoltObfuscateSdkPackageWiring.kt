@@ -68,7 +68,17 @@ internal object MoltObfuscateSdkPackageWiring {
             fogAssetsDescriptor.set(
                 io.github.amsonix.molt.internal.bundle.FogAssetsSource.fogAssetsDescriptor(namespace, seed),
             )
+            val singleModule = embedPaths.isEmpty()
+            this.singleModuleMode.set(singleModule)
+            verifyNoAgpMinify(project, variant, embedPaths, embedAarTasks.map { it.first })
+            if (singleModule) warnUndeclaredProjectDependencies(project, variant, namespace)
             r8Enabled.set(extension.sdkPackage.r8Enabled)
+            if (!singleModule && !extension.sdkPackage.r8Enabled.getOrElse(false)) {
+                logger.info(
+                    "molt: 整包模式未开启 sdkPackage.r8Enabled——代码不会被 shrink，" +
+                        "也不会混淆内部类名（资源名混淆不受影响）。",
+                )
+            }
             publicApiPackages.set(extension.sdkPackage.publicApiPackages)
             val junk = extension.resolveJunkConfig(variant.name, namespace)
             junkPackagePrefix.set(if (junk.enabled) junk.packagePrefix else "")
@@ -122,6 +132,64 @@ internal object MoltObfuscateSdkPackageWiring {
      * POM 的 `<dependencies>`：只保留**未内联**的外部模块依赖。
      * 工程依赖（embed 的那些）已经被合并进整包，不能再出现在 POM 里，否则消费方会重复引入。
      */
+    /**
+     * 参与合并的模块不能开 AGP 的 `minifyEnabled`：
+     * AGP 会在合并**之前**对单模块跑一次 R8，看不见同工程消费者，
+     * 轻则二次 shrink，重则直接 `Missing class` 构建失败。
+     */
+    private fun verifyNoAgpMinify(
+        project: Project,
+        variant: Variant,
+        embedPaths: List<String>,
+        embedProjects: List<Project>,
+    ) {
+        val buildType = variant.buildType.orEmpty()
+        if (buildType.isEmpty()) return
+        val offenders = mutableListOf<String>()
+        if (isMinifyEnabled(project, buildType)) offenders += project.path
+        embedProjects.forEach { embedProject ->
+            if (isMinifyEnabled(embedProject, buildType)) {
+                val index = embedProjects.indexOf(embedProject)
+                offenders += embedPaths.getOrElse(index) { embedProject.path }
+            }
+        }
+        if (offenders.isNotEmpty()) {
+            throw GradleException(
+                "molt: ${offenders.joinToString()} 开启了 isMinifyEnabled，但它参与 sdkPackage 合并。" +
+                    "AGP 会在合并前先对这些模块单独跑一次 R8（看不见同工程消费者），" +
+                    "结果是二次混淆或 Missing class 构建失败。请把它们设为 isMinifyEnabled = false，" +
+                    "代码混淆改由 sdkPackage.r8Enabled 统一控制。",
+            )
+        }
+    }
+
+    private fun isMinifyEnabled(project: Project, buildType: String): Boolean =
+        runCatching {
+            project.extensions
+                .findByType(com.android.build.gradle.LibraryExtension::class.java)
+                ?.buildTypes
+                ?.findByName(buildType)
+                ?.isMinifyEnabled == true
+        }.getOrElse { false }
+
+    /**
+     * 单模块模式的 POM 无法声明工程依赖（project 依赖没有 Maven 坐标），
+     * 交付出去会缺类和资源。这里提前提示，而不是等到消费方 link 失败。
+     */
+    private fun warnUndeclaredProjectDependencies(project: Project, variant: Variant, namespace: String) {
+        val projectDeps = runCatching {
+            variant.compileConfiguration.dependencies
+                .filterIsInstance<org.gradle.api.artifacts.ProjectDependency>()
+                .map { it.path }
+                .distinct()
+        }.getOrElse { emptyList() }
+        if (projectDeps.isEmpty()) return
+        project.logger.warn(
+            "molt: ${project.path} 的 sdkPackage.embed 为空（单模块模式），但它依赖工程 ${projectDeps.joinToString()}。" +
+                "POM 无法声明工程依赖，交付出去会缺类和资源；需要自包含请改用 embed.set(...)。",
+        )
+    }
+
     private fun collectPomDependencies(variant: Variant): List<String> =
         runCatching {
             variant.compileConfiguration.dependencies
