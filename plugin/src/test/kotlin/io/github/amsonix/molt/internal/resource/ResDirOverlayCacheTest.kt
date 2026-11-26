@@ -61,7 +61,6 @@ class ResDirOverlayCacheTest {
 
             assertEquals(mainBytes.toList(), File(output, "drawable/icon.png").readBytes().toList())
             assertTrue(File(output, "layout/page.xml").readText().contains("v2"))
-            assertEquals(first.xmlRenameMapping.keys, second.xmlRenameMapping.keys)
         } finally {
             root.deleteRecursively()
         }
@@ -126,7 +125,6 @@ class ResDirOverlayCacheTest {
 
     private fun config(seed: Int = 7) = Config(
         seed = seed,
-        renameXmlFiles = false,
         injectXmlJunk = false,
         imageAntiDetect = false,
         metadataScope = "com.test/app",

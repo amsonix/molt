@@ -13,7 +13,6 @@ import java.util.Properties
 internal object ResDirOverlayCache {
 
     private const val META_FILE = "overlay-meta.properties"
-    private const val MAPPING_FILE = "overlay-mapping.properties"
     private const val RECORDS_FILE = "overlay-image-records.tsv"
 
     fun obfuscateIncremental(
@@ -27,7 +26,6 @@ internal object ResDirOverlayCache {
         val configHash = overlayConfigHash(config, keepRules)
         val dirsRoot = File(cacheRoot, "dirs").apply { mkdirs() }
 
-        val sharedMapping = linkedMapOf<String, String>()
         val imageRecords = mutableListOf<ImageProcessRecord>()
         val byExt = mutableMapOf<String, Int>()
         val stagedResDirs = mutableListOf<File>()
@@ -47,9 +45,6 @@ internal object ResDirOverlayCache {
 
             if (cacheHit) {
                 log("overlay cache hit: ${inputDir.absolutePath}")
-                synchronized(sharedMapping) {
-                    loadMappingDelta(File(entryDir, MAPPING_FILE), sharedMapping)
-                }
                 synchronized(imageRecords) {
                     loadImageRecords(File(entryDir, RECORDS_FILE), imageRecords, byExt)
                 }
@@ -60,7 +55,6 @@ internal object ResDirOverlayCache {
                 log("overlay cache miss: ${inputDir.absolutePath}")
                 entryDir.deleteRecursively()
                 resOut.mkdirs()
-                val localMapping = linkedMapOf<String, String>()
                 val localRecords = mutableListOf<ImageProcessRecord>()
                 val localByExt = mutableMapOf<String, Int>()
                 ResourceObfuscator.obfuscateSingleResDir(
@@ -68,23 +62,15 @@ internal object ResDirOverlayCache {
                     outputResDir = resOut,
                     keepRules = keepRules,
                     config = config,
-                    xmlRenameMapping = localMapping,
                     imageRecords = localRecords,
                     byExt = localByExt,
                 )
-                synchronized(sharedMapping) {
-                    sharedMapping.putAll(localMapping)
-                }
                 synchronized(imageRecords) {
                     imageRecords.addAll(localRecords)
                     localByExt.forEach { (ext, count) ->
                         byExt[ext] = (byExt[ext] ?: 0) + count
                     }
                 }
-                saveMappingDelta(
-                    file = File(entryDir, MAPPING_FILE),
-                    mapping = localMapping,
-                )
                 saveImageRecords(
                     file = File(entryDir, RECORDS_FILE),
                     records = localRecords,
@@ -112,7 +98,6 @@ internal object ResDirOverlayCache {
 
         mergeResTrees(stagedResDirs, outputResDir)
         return ResourceObfuscator.Result(
-            xmlRenameMapping = sharedMapping,
             imageStats = ResourceObfuscator.summarizeImageStats(imageRecords, byExt),
             imageRecords = imageRecords,
         )
@@ -127,7 +112,6 @@ internal object ResDirOverlayCache {
             .joinToString(";") { "${it.type}:${it.name}" }
         val payload = buildString {
             append(config.seed).append('|')
-            append(config.renameXmlFiles).append('|')
             append(config.injectXmlJunk).append('|')
             append(config.imageAntiDetect).append('|')
             append(config.imageMicroCompress).append('|')
@@ -161,19 +145,7 @@ internal object ResDirOverlayCache {
         }
     }
 
-    private fun loadMappingDelta(file: File, target: MutableMap<String, String>) {
-        if (!file.isFile) return
-        file.loadProperties().forEach { (key, value) ->
-            target[key.toString()] = value.toString()
-        }
-    }
 
-    private fun saveMappingDelta(file: File, mapping: Map<String, String>) {
-        file.parentFile?.mkdirs()
-        Properties().apply {
-            mapping.forEach { (key, value) -> setProperty(key, value) }
-        }.store(file.outputStream(), "overlay mapping delta")
-    }
 
     private fun loadImageRecords(
         file: File,

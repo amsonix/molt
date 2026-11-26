@@ -617,7 +617,6 @@ object AgpTestFixture {
                 enabledBuildTypes.set(['release'])
                 seed.set(7)
                 junkCode.packagePrefix.set('fixture.custom.junk')
-                resourceObfuscate.renameXmlFiles.set(false)
                 resourceObfuscate.injectXmlJunk.set(false)
                 resourceObfuscate.imageAntiDetect.set(false)
                 bundleResourceObfuscate.enabled.set(false)
