@@ -114,8 +114,6 @@ internal object MoltObfuscateVariantWiring {
         seed: Int,
         inputResDirsProvider: Provider<out Iterable<File>>,
         registerApplicationOutputs: (VariantTasks) -> Unit = {},
-        /** app 产物期已做资源名混淆时关掉编译期改名，避免生成"原名 + 副本"两份资源。 */
-        allowCompileTimeRename: Boolean = true,
     ) {
         if (!extension.enabled.get()) return
         val capitalized = variantCapitalizedName(variantName)
@@ -216,7 +214,6 @@ internal object MoltObfuscateVariantWiring {
             this.seed.set(seed)
             applicationId.set(variantIdentity)
             this.variantName.set(variantName)
-            renameXmlFiles.set(resourceSettings.renameXmlFiles && allowCompileTimeRename)
             injectXmlJunk.set(resourceSettings.injectXmlJunk)
             imageAntiDetect.set(resourceSettings.imageAntiDetect)
             imageMicroCompress.set(extension.resourceObfuscate.imageMicroCompress)
@@ -240,7 +237,6 @@ internal object MoltObfuscateVariantWiring {
             overlayCacheDirectory.set(
                 project.layout.buildDirectory.dir("shell-obfuscate/$variantName/res-overlay-cache"),
             )
-            xmlRenameReport.set(project.layout.buildDirectory.file("shell-obfuscate/$variantName/xml-rename.txt"))
             imageAntiDetectReport.set(
                 project.layout.buildDirectory.file("shell-obfuscate/$variantName/image-anti-detect-report.txt"),
             )

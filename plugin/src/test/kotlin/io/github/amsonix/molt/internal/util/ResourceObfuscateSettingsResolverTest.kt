@@ -9,14 +9,13 @@ class ResourceObfuscateSettingsResolverTest {
     @Test
     fun resolve_usesGlobalWhenNoVariantOverride() {
         val resolved = ResourceObfuscateSettingsResolver.resolve(
-            globalRenameXmlFiles = true,
             globalInjectXmlJunk = false,
             globalImageAntiDetect = true,
             globalImagePngMicroCompress = false,
             globalImageJpegMicroCompress = true,
             globalIncrementalOverlay = true,
         )
-        assertTrue(resolved.renameXmlFiles)
+        assertTrue(resolved.imageAntiDetect)
         assertFalse(resolved.injectXmlJunk)
         assertTrue(resolved.imageAntiDetect)
     }
@@ -24,17 +23,14 @@ class ResourceObfuscateSettingsResolverTest {
     @Test
     fun resolve_variantOverrideWinsOverGlobal() {
         val resolved = ResourceObfuscateSettingsResolver.resolve(
-            globalRenameXmlFiles = true,
             globalInjectXmlJunk = true,
             globalImageAntiDetect = true,
             globalImagePngMicroCompress = true,
             globalImageJpegMicroCompress = true,
             globalIncrementalOverlay = true,
-            variantRenameXmlFiles = false,
             variantImageAntiDetect = false,
             variantIncrementalOverlay = false,
         )
-        assertFalse(resolved.renameXmlFiles)
         assertTrue(resolved.injectXmlJunk)
         assertFalse(resolved.imageAntiDetect)
         assertFalse(resolved.incrementalOverlay)

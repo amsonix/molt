@@ -1,7 +1,6 @@
 package io.github.amsonix.molt.internal.util
 
 internal data class ResolvedResourceObfuscateSettings(
-    val renameXmlFiles: Boolean,
     val injectXmlJunk: Boolean,
     val imageAntiDetect: Boolean,
     val imagePngMicroCompress: Boolean,
@@ -13,20 +12,17 @@ internal data class ResolvedResourceObfuscateSettings(
 internal object ResourceObfuscateSettingsResolver {
 
     fun resolve(
-        globalRenameXmlFiles: Boolean,
         globalInjectXmlJunk: Boolean,
         globalImageAntiDetect: Boolean,
         globalImagePngMicroCompress: Boolean,
         globalImageJpegMicroCompress: Boolean,
         globalIncrementalOverlay: Boolean,
-        variantRenameXmlFiles: Boolean? = null,
         variantInjectXmlJunk: Boolean? = null,
         variantImageAntiDetect: Boolean? = null,
         variantImagePngMicroCompress: Boolean? = null,
         variantImageJpegMicroCompress: Boolean? = null,
         variantIncrementalOverlay: Boolean? = null,
     ): ResolvedResourceObfuscateSettings = ResolvedResourceObfuscateSettings(
-        renameXmlFiles = variantRenameXmlFiles ?: globalRenameXmlFiles,
         injectXmlJunk = variantInjectXmlJunk ?: globalInjectXmlJunk,
         imageAntiDetect = variantImageAntiDetect ?: globalImageAntiDetect,
         imagePngMicroCompress = variantImagePngMicroCompress ?: globalImagePngMicroCompress,

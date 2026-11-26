@@ -22,53 +22,6 @@ class ResourceObfuscatorTest {
     }
 
     @Test
-    fun obfuscateResTree_keepsQualifierDirectoryWhenRenamingLayout() = withResourceTree { input, output ->
-        File(input, "layout-night/player.xml").apply {
-            parentFile.mkdirs()
-            writeText("<FrameLayout />")
-        }
-
-        val result = ResourceObfuscator.obfuscateResTree(
-            inputResDir = input,
-            outputResDir = output,
-            keepRules = emptyList(),
-            config = config(renameXmlFiles = true, imageAntiDetect = false),
-        )
-
-        val renamed = result.xmlRenameMapping.getValue("layout/player")
-        assertTrue(File(output, "layout-night/$renamed.xml").isFile)
-        assertFalse(File(output, "layout/$renamed.xml").exists())
-    }
-
-    @Test
-    fun obfuscateResTree_keepsDeclaredLayoutWhileRenamingOthers() = withResourceTree { input, output ->
-        File(input, "layout/base.xml").apply {
-            parentFile.mkdirs()
-            writeText("<FrameLayout />")
-        }
-        File(input, "layout/google.xml").writeText("<FrameLayout />")
-
-        val keepRules = KeepXmlParser.parseKeepXml(
-            """
-            <resources xmlns:tools="http://schemas.android.com/tools"
-                tools:keep="@layout/base" />
-            """.trimIndent(),
-        )
-
-        val result = ResourceObfuscator.obfuscateResTree(
-            inputResDir = input,
-            outputResDir = output,
-            keepRules = keepRules,
-            config = config(renameXmlFiles = true, imageAntiDetect = false),
-        )
-
-        assertTrue(File(output, "layout/base.xml").isFile)
-        assertFalse(File(output, "layout/google.xml").exists())
-        assertTrue(result.xmlRenameMapping.containsKey("layout/google"))
-        assertFalse(result.xmlRenameMapping.containsKey("layout/base"))
-    }
-
-    @Test
     fun obfuscateResTree_processesNinePatchAndSimpleWebp() = withResourceTree { input, output ->
         val ninePatch = File(input, "drawable-xxhdpi/panel.9.png")
         val ninePatchBytes = writePng(ninePatch)
@@ -151,7 +104,7 @@ class ResourceObfuscatorTest {
     }
 
     @Test
-    fun obfuscateResTrees_keepsEarlierRootsAndSharesQualifierMapping() {
+    fun obfuscateResTrees_keepsEveryRootAndQualifierDirectory() {
         val root = Files.createTempDirectory("resource-obfuscator-multi").toFile()
         try {
             val main = File(root, "main").apply { mkdirs() }
@@ -166,29 +119,26 @@ class ResourceObfuscatorTest {
                 writeText("<FrameLayout android:tag=\"flavor\" />")
             }
 
-            val result = ResourceObfuscator.obfuscateResTrees(
+            ResourceObfuscator.obfuscateResTrees(
                 inputResDirs = listOf(main, flavor),
                 outputResDir = output,
                 keepRules = emptyList(),
-                config = config(renameXmlFiles = true, imageAntiDetect = false),
+                config = config(imageAntiDetect = false),
             )
 
-            val renamed = result.xmlRenameMapping.getValue("layout/page")
-            assertTrue(File(output, "layout/$renamed.xml").isFile)
-            assertTrue(File(output, "layout-land/$renamed.xml").isFile)
-            assertEquals(1, result.xmlRenameMapping.size)
+            // 编译期不再改名：两个 root 的文件都按原名落盘，qualifier 目录保持
+            assertTrue(File(output, "layout/page.xml").isFile)
+            assertTrue(File(output, "layout-land/page.xml").isFile)
         } finally {
             root.deleteRecursively()
         }
     }
 
     private fun config(
-        renameXmlFiles: Boolean = false,
         imageAntiDetect: Boolean = true,
         injectXmlJunk: Boolean = false,
     ) = ResourceObfuscator.Config(
         seed = 7,
-        renameXmlFiles = renameXmlFiles,
         injectXmlJunk = injectXmlJunk,
         imageAntiDetect = imageAntiDetect,
         imageMicroCompress = true,

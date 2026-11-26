@@ -249,9 +249,6 @@ abstract class MoltObfuscateResourcesTask : DefaultTask() {
     abstract val variantName: Property<String>
 
     @get:Input
-    abstract val renameXmlFiles: Property<Boolean>
-
-    @get:Input
     abstract val injectXmlJunk: Property<Boolean>
 
     @get:Input
@@ -311,9 +308,6 @@ abstract class MoltObfuscateResourcesTask : DefaultTask() {
     abstract val overlayCacheDirectory: DirectoryProperty
 
     @get:OutputFile
-    abstract val xmlRenameReport: RegularFileProperty
-
-    @get:OutputFile
     abstract val imageAntiDetectReport: RegularFileProperty
 
     init {
@@ -326,7 +320,6 @@ abstract class MoltObfuscateResourcesTask : DefaultTask() {
         if (inputDirs.isEmpty()) {
             // 纯代码 library（无 res）也允许启用插件：产出空报告并跳过 overlay。
             logger.info("$name: no res source directories for variant ${variantName.get()}; skip overlay")
-            xmlRenameReport.get().asFile.apply { parentFile?.mkdirs(); writeText("") }
             imageAntiDetectReport.get().asFile.apply { parentFile?.mkdirs(); writeText("") }
             return
         }
@@ -334,7 +327,6 @@ abstract class MoltObfuscateResourcesTask : DefaultTask() {
         val metadataScope = "${applicationId.get()}/${variantName.get()}"
         val config = ResourceObfuscator.Config(
             seed = seed.get(),
-            renameXmlFiles = renameXmlFiles.get(),
             injectXmlJunk = injectXmlJunk.get(),
             imageAntiDetect = imageAntiDetect.get(),
             imageMicroCompress = imageMicroCompress.get(),
@@ -356,12 +348,6 @@ abstract class MoltObfuscateResourcesTask : DefaultTask() {
             overlayCacheDir = overlayCache,
             overlayLog = { message -> logger.lifecycle("$name: $message") },
             overlayParallelism = overlayParallelism.get(),
-        )
-        xmlRenameReport.get().asFile.writeText(
-            buildString {
-                appendLine("# xml rename mapping")
-                result.xmlRenameMapping.forEach { (k, v) -> appendLine("$k -> $v") }
-            },
         )
         val reportFile = imageAntiDetectReport.get().asFile
         reportFile.parentFile.mkdirs()
