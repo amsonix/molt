@@ -13,7 +13,7 @@ import org.gradle.kotlin.dsl.register
 /**
  * SDK 整包模式的接线。
  *
- * 入口 AAR 取 `SingleArtifact.AAR`（整包模式下不再注册单模块变换，这里拿到的是 raw AAR）；
+ * 入口 AAR 取 `SingleArtifact.AAR`（library 模块不再有单模块变换，这里拿到的是原始 AAR）；
  * embed 的 AAR 跨工程取 `bundle<Variant>Aar` 的输出，并显式建立任务依赖——embed 是用户显式
  * 声明的列表而不是隐式推断，所以可以接受 `evaluationDependsOn` 的代价。
  */

@@ -46,8 +46,7 @@ import java.util.zip.ZipOutputStream
 /**
  * SDK 整包模式（fat AAR）：把入口模块与 embed 的工程依赖合并成一个自包含 AAR。
  *
- * 与 [MoltObfuscateTransformAarTask] 的分工：那个处理"一个模块自己的 AAR"，
- * 本任务处理"整条依赖链合成的一个包"。合并之后所有资源名/类名都在同一个 namespace 下，
+ * 整条依赖链合成的一个包。合并之后所有资源名/类名都在同一个 namespace 下，
  * 改名不再有跨模块一致性问题——这也是资源名混淆唯一能安全启用的形态。
  *
  * 产物只写入 library 的 build 输出目录；mapping 等中间文件不进入 AAR。
