@@ -134,9 +134,11 @@ internal object AarResourceRenamer {
             val (type, name) = pair
             var obfuscated: String
             do {
+                // 3..5 个字母：AAR 是交付物，短名要经得起「多个混淆包同时被消费」
                 obfuscated = ObfuscateNaming.nextResourceName(
                     SeedRandom.create(seed, "aar-res-$key"),
                     type.first(),
+                    letters = 3..5,
                 )
             } while (!used.add("$type/$obfuscated") || keepRules.any {
                     it.type.equals(type, ignoreCase = true) && it.name == obfuscated
