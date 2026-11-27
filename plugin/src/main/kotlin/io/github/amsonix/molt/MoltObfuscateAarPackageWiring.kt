@@ -107,8 +107,8 @@ internal object MoltObfuscateAarPackageWiring {
                 )
             }
             minifyEnabled.set(extension.aarPackage.minifyEnabled)
-            if (extension.aarPackage.baseMapping.isPresent) {
-                baseMapping.set(extension.aarPackage.baseMapping)
+            if (extension.aarPackage.mappingFile.isPresent) {
+                mappingFile.set(extension.aarPackage.mappingFile)
             }
             if (!singleModule && !extension.aarPackage.minifyEnabled.getOrElse(false)) {
                 logger.info(
