@@ -8,6 +8,7 @@ import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.api.variant.LibraryAndroidComponentsExtension
 import io.github.amsonix.molt.internal.util.MoltObfuscateDefaults
 import io.github.amsonix.molt.internal.util.ObfuscationMappingFileResolver
+import io.github.amsonix.molt.internal.aar.AarPackageMode
 import io.github.amsonix.molt.internal.util.variantCapitalizedName
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -64,7 +65,7 @@ class MoltObfuscatePlugin : Plugin<Project> {
         // 这里把"设了但不会生效"的开关逐个告警，避免用户以为保护已经生效。
         project.afterEvaluate {
             warnDeprecatedRenameXmlFiles(project, extension)
-            if (extension.aarPackage.enabled.getOrElse(false)) return@afterEvaluate
+            if (aarPackageMode(project, extension) != AarPackageMode.OFF) return@afterEvaluate
             val unused = buildList {
                 if (extension.componentRename.enabled.getOrElse(false)) add("componentRename")
                 if (extension.viewRename.enabled.getOrElse(false)) add("viewRename")
@@ -149,7 +150,7 @@ class MoltObfuscatePlugin : Plugin<Project> {
                 variant.name,
                 variantCapitalizedName(variant.name),
             )
-            if (extension.aarPackage.enabled.getOrElse(false)) {
+            if (aarPackageMode(project, extension) != AarPackageMode.OFF) {
                 // 整包模式下产物是"入口 + embed"合并后的一个 AAR，不再注册单模块变换，
                 // 否则同一份内容会被两套流程各处理一遍（两套 Fog 类 / 两个 ContentProvider）。
                 val sdkTask = MoltObfuscateAarPackageWiring.wire(
@@ -172,7 +173,7 @@ class MoltObfuscatePlugin : Plugin<Project> {
             } else {
                 project.logger.lifecycle(
                     "molt: library ${project.path} variant ${variant.name} enabled (compile-time only); " +
-                        "set molt { aarPackage { enabled.set(true) } } to produce a protected AAR",
+                        "set molt { aarPackage { mode.set(\"merge\") } } to produce a protected AAR",
                 )
             }
         }
@@ -182,7 +183,7 @@ class MoltObfuscatePlugin : Plugin<Project> {
         // DSL 块在 apply 之后才执行，必须延后到 afterEvaluate 才能读到用户设置
         project.afterEvaluate {
             warnDeprecatedRenameXmlFiles(project, extension)
-            if (extension.aarPackage.enabled.getOrElse(false)) {
+            if (aarPackageMode(project, extension) != AarPackageMode.OFF) {
                 project.logger.warn(
                     "molt: ${project.path} 是 application 模块，aarPackage 在这里不生效（它只产出 AAR）。" +
                         "该配置被忽略——app 的产物保护由 app 通道自身完成。",
@@ -266,6 +267,10 @@ class MoltObfuscatePlugin : Plugin<Project> {
             )
         }
     }
+
+    /** 读 `aarPackage.mode`；app 通道只关心"有没有设"，library 通道直接用返回值。 */
+    private fun aarPackageMode(project: Project, extension: MoltObfuscateExtension): AarPackageMode =
+        MoltObfuscateAarPackageWiring.resolveMode(project, extension)
 
     /** `resourceObfuscate.renameXmlFiles` 已废弃：留着只为不炸旧脚本，设了就提示一次。 */
     @Suppress("DEPRECATION")

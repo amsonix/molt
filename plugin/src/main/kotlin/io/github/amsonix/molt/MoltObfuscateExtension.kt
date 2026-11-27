@@ -642,23 +642,21 @@ abstract class AarPackageExtension @Inject constructor(
     private val project: org.gradle.api.Project,
 ) {
     /**
-     * 是否产出 AAR 整包。这是 library 模块唯一会改写产物的模式。
-     */
-    val enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
-
-    /**
-     * 合并策略：`merge`（默认）或 `single`。
+     * 模式：`off`（默认）、`single`、`merge`。这是 library 模块唯一会改写产物的开关。
      *
-     * - **`merge`**：自动从 `runtimeConfiguration` 的解析结果里取所有工程模块（含传递），
-     *   逐个用 `bundle<Variant>Aar` 合并成一个自包含 AAR
+     * - **`off`**：不启用。library 只享受编译期能力（Junk / 资源 overlay / keep.xml / Fog），
+     *   产物不被触碰
      * - **`single`**：只处理本模块自己，其余依赖留给 POM
+     * - **`merge`**：把运行时闭包里的工程依赖（含传递）合并成一个自包含 AAR
      *
-     * 工程依赖在 POM 里没有坐标，不合并的话消费方会缺类和资源。
+     * `merge` 会从 `runtimeConfiguration` 的解析结果里取所有工程模块，逐个用
+     * `bundle<Variant>Aar` 合并——工程依赖在 POM 里没有坐标，不合并的话消费方会缺类和资源。
      * 已经单独发布的模块用 [excludeDeps] 排除；外部 Maven 依赖从不合并（保持 POM 声明）。
+     *
      * 写错值会直接失败，不会静默退化成默认模式。
      */
     val mode: Property<String> =
-        project.objects.property(String::class.java).convention("merge")
+        project.objects.property(String::class.java).convention("off")
 
     /** 不参与合并的工程依赖路径，例如 `[":shared"]`（该模块已单独发布）。 */
     val excludeDeps: ListProperty<String> =

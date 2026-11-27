@@ -192,7 +192,7 @@ class AgpCompatibilityTest {
                 molt {
                     seed.set(7)
                     aarPackage {
-                        enabled.set(true)
+                        mode.set('merge')
                     }
                 }
                 """.trimIndent(),
