@@ -433,6 +433,26 @@ class AarPackageMergeTest {
         assertEquals(null, AarXml.fileResourceKey("res/values/strings.xml"))
     }
 
+    @Test
+    fun rejectsZipSlipEntries() {
+        val dir = Files.createTempDirectory("molt-aar-slip").toFile()
+        val evil = aar(
+            dir, "evil", manifest("com.example.evil", 24),
+            mapOf("res/../../escaped.txt" to "boom".toByteArray()),
+        )
+        val error = runCatching {
+            AarPackageMerger.merge(
+                sources = listOf(AarPackageSource(":evil", evil, "com.example.evil", 0)),
+                namespace = "com.example.evil",
+                policy = AarResourceConflictPolicy.FAIL,
+                workDir = dir,
+            )
+        }.exceptionOrNull()
+        assertTrue("越界条目必须被拒绝", error is AarPackageBuildException)
+        assertTrue("错误信息要指出 zip slip：${error?.message}", error?.message.orEmpty().contains("zip slip"))
+        assertFalse("不能真的写到 work 目录外面", File(dir.parentFile, "escaped.txt").exists())
+    }
+
     private fun aar(dir: File, name: String, manifestXml: String, entries: Map<String, ByteArray>): File {
         val file = File(dir, "$name.aar")
         ZipOutputStream(file.outputStream()).use { zip ->
