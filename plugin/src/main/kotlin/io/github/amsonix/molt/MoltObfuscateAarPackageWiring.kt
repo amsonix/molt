@@ -68,7 +68,7 @@ internal object MoltObfuscateAarPackageWiring {
             pomGroupId.set(resolveGroupId(project, namespace))
             pomArtifactId.set(artifactId)
             pomVersion.set(version)
-            pomDependencies.set(collectPomDependencies(variant))
+            pomDependencies.set(collectPomDependencies(project, variant))
             projectPackagePrefixes.set(extension.projectPackagePrefixes)
             stringEncryptEnabled.set(extension.stringEncrypt.enabled)
             stringEncryptExcludePatterns.set(extension.stringEncrypt.excludePatterns)
@@ -427,7 +427,7 @@ internal object MoltObfuscateAarPackageWiring {
      * - 用运行时类路径：与合并范围保持一致，`implementation` 依赖也算消费方需要的东西
      * - 用解析结果而不是 `dependencies`：后者在样例上实测为 0 条，会把 POM 清空
      */
-    private fun collectPomDependencies(variant: Variant): List<String> =
+    private fun collectPomDependencies(project: Project, variant: Variant): List<String> =
         runCatching {
             variant.runtimeConfiguration.incoming.resolutionResult.root.dependencies
                 .mapNotNull { dependency ->
@@ -437,7 +437,13 @@ internal object MoltObfuscateAarPackageWiring {
                 .map { "${it.group}:${it.module}:${it.version}" }
                 .distinct()
                 .sorted()
-        }.getOrElse { emptyList() }
+        }.getOrElse { error ->
+            // 这里吞掉异常会让 POM 静默变空：消费方拿不到外部依赖，运行时才 ClassNotFound。
+            throw GradleException(
+                "molt: ${project.path} 解析运行时依赖失败，无法写出正确的 POM：" +
+                    "${error.message}。请先修复依赖解析（mvn/gradle 报错通常是仓库或版本冲突）。",
+            )
+        }
 
 
 

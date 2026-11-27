@@ -69,6 +69,25 @@ class AarR8RulesTest {
         }
     }
 
+    @Test
+    fun failsLoudlyWhenManifestCannotBeParsed() {
+        // 静默返回空集比失败更糟：会产出"没有任何组件 keep"的 AAR——
+        // 构建成功，但消费方按名找不到任何组件。
+        val dir = Files.createTempDirectory("molt-aar-bad-manifest").toFile()
+        val aar = File(dir, "bad.aar")
+        ZipOutputStream(aar.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("AndroidManifest.xml"))
+            zip.write("<manifest package=\"com.acme.sdk\">".toByteArray())   // 未闭合
+            zip.closeEntry()
+        }
+        val error = runCatching { AarR8Rules.build(aar, "com.acme.sdk") }.exceptionOrNull()
+        assertTrue("manifest 解析失败必须抛出", error != null)
+        assertTrue(
+            "错误信息要说明原因：${error?.message}",
+            error?.message.orEmpty().contains("AndroidManifest.xml"),
+        )
+    }
+
     private fun fixture(): File {
         val dir = Files.createTempDirectory("molt-aar-r8-rules").toFile()
         val aar = File(dir, "pkg.aar")
