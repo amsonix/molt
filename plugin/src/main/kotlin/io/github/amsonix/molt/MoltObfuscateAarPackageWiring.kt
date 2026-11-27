@@ -34,10 +34,17 @@ internal object MoltObfuscateAarPackageWiring {
         val mode = resolveMode(project, extension)
         // 自动搜集工程依赖的传递闭包：工程依赖在 POM 里没有坐标，不合并消费方就会缺类和资源。
         val shouldMerge = mode == AarPackageMode.MERGE
-        val embedPaths = if (shouldMerge) {
-            resolveProjectDependencies(project, variant, extension.aarPackage.excludeDeps.get())
-        } else {
-            emptyList()
+        // 配置期**不能**碰 resolutionResult：在 AGP 8.0 / 8.5 / 9.3 上会打断它自己的变体创建
+        // （Cannot create variant 'android-renderscript' after ... has been resolved）。
+        // 这里只用"声明级"依赖（不触发解析）拼 dependsOn 参数，真正的传递闭包推迟到
+        // 任务输入快照时求值。
+        val declaredEmbedPaths = if (shouldMerge) declaredProjectDependencies(variant) else emptyList()
+        val embedPaths = project.provider {
+            if (shouldMerge) {
+                resolveProjectDependencies(project, variant, extension.aarPackage.excludeDeps.get())
+            } else {
+                emptyList()
+            }
         }
 
         val settings = extension.resolveVariantSettings(variant.name)
@@ -52,7 +59,7 @@ internal object MoltObfuscateAarPackageWiring {
                     "在 build.gradle 里设置 version = \"1.0.0\" 即可消除本提示。",
             )
         }
-        val embedAarTasks = resolveEmbedAarTasks(project, embedPaths, variant.name)
+        val bundleTaskName = "bundle${variantCapitalizedName(variant.name)}Aar"
 
         return project.tasks.register<MoltObfuscateAarPackageTask>("moltAarPackage$capitalized") {
             description = "Merge ${namespace} and its embedded dependencies into one protected AAR"
@@ -89,28 +96,42 @@ internal object MoltObfuscateAarPackageWiring {
             )
             // `single` 明确单模块；`merge` 但没有工程依赖可合并时，等价于单模块
             // （此时包外资源引用合法——它们来自未内联的外部依赖）。
-            val singleModule = mode == AarPackageMode.SINGLE || embedPaths.isEmpty()
+            // 单模块判定同样依赖上面的解析结果，所以也是延迟的。
+            val singleModule = project.provider {
+                mode == AarPackageMode.SINGLE || embedPaths.get().isEmpty()
+            }
             this.singleModuleMode.set(singleModule)
-            verifyNoAgpMinify(project, variant, embedPaths, embedAarTasks.map { it.first })
             if (mode == AarPackageMode.SINGLE) {
                 // 单模块模式不合并依赖，但要知道它们有什么——引用命中它们就是确定断裂。
-                val unmerged = resolveEmbedAarTasks(
-                    project,
-                    projectDependencyPaths(project, variant),
-                    variant.name,
-                    skipNonAndroidProjects = true,
+                // 依赖发现推迟到输入快照时（配置期解析会打断 AGP 变体创建）。
+                this.unmergedAars.from(
+                    project.provider {
+                        projectDependencyPaths(project, variant).mapNotNull { path ->
+                            val embedded = project.project(path)
+                            val task = embedded.tasks.findByName(bundleTaskName)
+                            if (task == null) {
+                                project.logger.info(
+                                    "molt: $path 没有 $bundleTaskName 任务（纯 Java 模块？），跳过依赖归因。",
+                                )
+                                return@mapNotNull null
+                            }
+                            task.outputs.files
+                        }
+                    },
                 )
-                if (unmerged.isNotEmpty()) {
-                    unmergedAars.from(unmerged.map { it.second })
-                }
             }
             if (mode == AarPackageMode.SINGLE && extension.aarPackage.excludeDeps.get().isNotEmpty()) {
                 project.logger.warn(
                     "molt: ${project.path} 的 aarPackage.mode 是 single，excludeDeps 不生效（本来就不合并依赖）。",
                 )
             }
-            if (singleModule) warnUndeclaredProjectDependencies(project, variant)
-            warnCompileOnlyProjectDependencies(project, variant)
+            // 告警与"双重 R8"检查需要解析依赖；放到 taskGraph 就绪时做——那时配置阶段已结束，
+            // AGP 的变体都建好了，解析是安全的。
+            project.gradle.taskGraph.whenReady {
+                verifyNoAgpMinify(project, variant, embedPaths.get())
+                if (singleModule.get()) warnUndeclaredProjectDependencies(project, variant)
+                warnCompileOnlyProjectDependencies(project, variant)
+            }
             verifyResources.set(extension.aarPackage.verifyResources)
             if (extension.aarPackage.verifyResources.getOrElse(true)) {
                 // 复用 app 通道那套解析：AGP 8.10.1+ 用 sdkComponents.aapt2，更早的退回 SDK build-tools
@@ -122,11 +143,13 @@ internal object MoltObfuscateAarPackageWiring {
             if (extension.aarPackage.mappingFile.isPresent) {
                 mappingFile.set(extension.aarPackage.mappingFile)
             }
-            if (!singleModule && !extension.aarPackage.minifyEnabled.getOrElse(false)) {
-                logger.info(
-                    "molt: 整包模式未开启 aarPackage.minifyEnabled——代码不会被 shrink，" +
-                        "也不会混淆内部类名（资源名混淆不受影响）。",
-                )
+            if (!extension.aarPackage.minifyEnabled.getOrElse(false)) project.provider {
+                if (!singleModule.get()) {
+                    logger.info(
+                        "molt: 整包模式未开启 aarPackage.minifyEnabled——代码不会被 shrink，" +
+                            "也不会混淆内部类名（资源名混淆不受影响）。",
+                    )
+                }
             }
             // 组件/View 改名默认开启，而且**proguard 规则管不住它**（那是 molt 自己的 ASM 阶段，
             // 只看 excludePatterns）。不声明公开面就产出 AAR，等于把宿主要按名引用的
@@ -172,27 +195,22 @@ internal object MoltObfuscateAarPackageWiring {
             }
             outputDirectory.set(project.layout.buildDirectory.dir("molt-aar/${variant.name}"))
             entryAar.set(variant.artifacts.get(SingleArtifact.AAR))
-            // labels 与 files 必须来自**同一个有序源**（都用 embedAarTasks 的顺序），
-            // 并且每个任务只取它的 .aar 产物——之前直接 from(provider { outputs.files })，
+            // labels 与 files 必须来自**同一个有序源**，并且每个模块只取它的 .aar 产物——
             // 一旦某个任务的 outputs 里多出别的文件，标签就会错位：
             // 报告里模块名错、冲突时选错赢家。
-            embedLabels.set(embedAarTasks.map { it.first.path })
-            embedAarTasks.forEach { (embedProject, bundleTask) ->
-                dependsOn(bundleTask)
-                embedAars.from(
-                    bundleTask.map { task ->
-                        val aars = task.outputs.files.files.filter {
-                            it.isFile && it.extension.equals("aar", ignoreCase = true)
-                        }
-                        require(aars.size == 1) {
-                            "molt: ${embedProject.path} 的 ${task.name} 应恰好产出一个 .aar，" +
-                                "实际 ${aars.size} 个（${task.outputs.files.files.joinToString { it.name }}）。" +
-                                "请确认该模块是 com.android.library 且变体名与入口一致。"
-                        }
-                        aars.single()
-                    },
-                )
-            }
+            embedLabels.set(embedPaths)
+            // 只交任务输出集合，不在这里 .files 取内容：文件要等 bundle 任务跑完才存在，
+            // 图计算期读它会被当成"0 个 AAR"。数量校验放到任务里（那时文件已就位）。
+            embedAars.from(
+                project.provider {
+                    embedPaths.get().map { path ->
+                        project.project(path).tasks.getByName(bundleTaskName).outputs.files
+                    }
+                },
+            )
+            // dependsOn 用**声明级**路径（不解析 configuration）：传递依赖的 bundle 任务
+            // 本来就是上游模块 bundle 任务的依赖，所以不必在这里列出闭包。
+            dependsOn(declaredEmbedPaths.map { "$it:$bundleTaskName" })
         }
     }
 
@@ -337,17 +355,13 @@ internal object MoltObfuscateAarPackageWiring {
         project: Project,
         variant: Variant,
         embedPaths: List<String>,
-        embedProjects: List<Project>,
     ) {
         val buildType = variant.buildType.orEmpty()
         if (buildType.isEmpty()) return
         val offenders = mutableListOf<String>()
         if (isMinifyEnabled(project, buildType)) offenders += project.path
-        embedProjects.forEach { embedProject ->
-            if (isMinifyEnabled(embedProject, buildType)) {
-                val index = embedProjects.indexOf(embedProject)
-                offenders += embedPaths.getOrElse(index) { embedProject.path }
-            }
+        embedPaths.forEach { path ->
+            if (isMinifyEnabled(project.project(path), buildType)) offenders += path
         }
         if (offenders.isNotEmpty()) {
             throw GradleException(
@@ -446,6 +460,21 @@ internal object MoltObfuscateAarPackageWiring {
         }
 
 
+
+    /**
+     * 声明级工程依赖路径（不解析 configuration）。
+     *
+     * 只用于 `dependsOn`：多写少写都不影响正确性——传递依赖的 bundle 任务本来就是
+     * 上游 bundle 任务的依赖，列全闭包反而会让配置期解析 configuration。
+     */
+    private fun declaredProjectDependencies(variant: Variant): List<String> =
+        runCatching {
+            variant.runtimeConfiguration.dependencies
+                .filterIsInstance<org.gradle.api.artifacts.ProjectDependency>()
+                .map { it.path }
+                .distinct()
+                .sorted()
+        }.getOrElse { emptyList() }
 
     /** 运行时闭包里的工程依赖路径（不含自己）。 */
     private fun projectDependencyPaths(project: Project, variant: Variant): List<String> =
