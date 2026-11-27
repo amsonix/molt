@@ -57,7 +57,8 @@ molt {
     verifyAarKeep.set(true)
 
     aarPackage {
-        mode.set('merge')
+        // 回归用：-PmoltForceSingle 走单模块模式，验证"跨模块引用会被拦下"
+        mode.set(project.hasProperty('moltForceSingle') ? 'single' : 'merge')
         minifyEnabled.set(true)
     }
 }

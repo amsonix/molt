@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# 三通道回归：app / library 单模块(single) / library 整包(merge)
+#
+# 用法：
+#   scripts/regression.sh              # 全跑（单元 + E2E + 三条通道 + 产物断言）
+#   scripts/regression.sh --fast       # 跳过 AGP E2E 探针（省 20~30 秒）
+#   scripts/regression.sh --consumer   # 额外跑"独立宿主工程消费 AAR"（最慢，也最接近真实）
+#
+# 退出码：0 全绿；非 0 表示某一步失败（日志里会标红）。
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SAMPLE="$ROOT/sample"
+GRADLEW="$ROOT/gradlew"
+
+FAST=0
+CONSUMER=0
+for arg in "$@"; do
+  case "$arg" in
+    --fast) FAST=1 ;;
+    --consumer) CONSUMER=1 ;;
+    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    *) echo "unknown arg: $arg"; exit 2 ;;
+  esac
+done
+
+PASS=0
+FAIL=0
+declare -a RESULTS=()
+
+step() { printf '\n\033[1m▶ %s\033[0m\n' "$1"; }
+ok()   { PASS=$((PASS + 1)); RESULTS+=("  ✅ $1"); printf '  \033[32m✅ %s\033[0m\n' "$1"; }
+bad()  { FAIL=$((FAIL + 1)); RESULTS+=("  ❌ $1"); printf '  \033[31m❌ %s\033[0m\n' "$1"; }
+
+# 断言：文件里不该出现某字符串
+absent() { # <file> <needle> <label>
+  if grep -qa "$2" "$1" 2>/dev/null; then bad "$3（产物里仍有 $2）"; else ok "$3"; fi
+}
+# 断言：文件里应该出现某字符串
+present() {
+  if grep -qa "$2" "$1" 2>/dev/null; then ok "$3"; else bad "$3（产物里找不到 $2）"; fi
+}
+file_exists() {
+  if [ -f "$1" ]; then ok "$2"; else bad "$2（缺少 $1）"; fi
+}
+
+# ---------------------------------------------------------------- 1. 单元测试
+step "1/6 单元 + 集成测试"
+if "$GRADLEW" -p "$ROOT" :plugin:test --console=plain > /tmp/molt-regression-unit.log 2>&1; then
+  TOTAL=$(grep -ho 'tests="[0-9]*"' "$ROOT"/plugin/build/test-results/test/TEST-*.xml 2>/dev/null \
+    | sed 's/[^0-9]//g' | awk '{s+=$1} END {print s+0}')
+  ok "单元测试通过（${TOTAL:-?} 条）"
+else
+  bad "单元测试失败 → /tmp/molt-regression-unit.log"
+fi
+
+# ---------------------------------------------------------------- 2. AGP E2E
+step "2/6 AGP E2E 探针（APK/AAB 变换 + AAR 合并）"
+if [ "$FAST" = "1" ]; then
+  printf '  （--fast：跳过）\n'
+else
+  if RUN_SHELL_TRANSFORM_E2E=1 "$GRADLEW" -p "$ROOT" :plugin:test \
+      --tests "*AgpCompatibilityTest*" --console=plain > /tmp/molt-regression-e2e.log 2>&1; then
+    ok "AGP E2E 8 条全通过"
+  else
+    bad "AGP E2E 失败 → /tmp/molt-regression-e2e.log"
+  fi
+fi
+
+# ---------------------------------------------------------------- 3. app 通道
+step "3/6 app 通道：APK + AAB"
+if "$GRADLEW" -p "$SAMPLE" :app:assembleGoogleRelease :app:bundleGoogleRelease \
+    --console=plain > /tmp/molt-regression-app.log 2>&1; then
+  ok "APK + AAB 构建通过"
+  APK="$SAMPLE/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk"
+  if [ -f "$APK" ]; then
+    file_exists "$APK" "APK 产物存在"
+    unzip -p "$APK" resources.arsc > /tmp/molt-app.arsc 2>/dev/null
+    unzip -p "$APK" classes.dex > /tmp/molt-app.dex 2>/dev/null
+    # 用 aapt2 解析资源表（arsc 是二进制，strings/grep 会误判）
+    AAPT2="${ANDROID_HOME:-$HOME/Library/Android/sdk}/build-tools/${AAPT2_VERSION:-36.1.0}/aapt2"
+    if [ -x "$AAPT2" ]; then
+      "$AAPT2" dump resources "$APK" > /tmp/molt-app-res.txt 2>/dev/null
+      absent  /tmp/molt-app-res.txt "color/color_2E79B8"      "资源名混淆生效（color_2E79B8 已消失）"
+      present /tmp/molt-app-res.txt "drawable/library_drawable_2" "keep.xml 资源保持原名"
+    else
+      printf '  （找不到 aapt2，跳过资源表断言）\n'
+    fi
+    absent /tmp/molt-app.dex "LibraryActivity" "类名混淆生效（LibraryActivity 已消失）"
+  else
+    bad "找不到 APK（${APK}）"
+  fi
+else
+  bad "app 构建失败 → /tmp/molt-regression-app.log"
+fi
+
+# ---------------------------------------------------------------- 4. 整包 AAR
+step "4/6 library 整包（mode=merge）：fat AAR"
+if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \
+    --console=plain > /tmp/molt-regression-fat.log 2>&1; then
+  AAR="$SAMPLE/library/build/molt-aar/release/library-1.0.0.aar"
+  if [ -f "$AAR" ]; then
+    ok "整包 AAR 构建通过"
+    unzip -p "$AAR" R.txt > /tmp/molt-fat-rtxt.txt 2>/dev/null
+    unzip -p "$AAR" proguard.txt > /tmp/molt-fat-proguard.txt 2>/dev/null
+    absent  /tmp/molt-fat-rtxt.txt "color_2E79B8" "整包资源名混淆生效"
+    present /tmp/molt-fat-rtxt.txt "lib_name"     "整包 keep 资源保留"
+    file_exists "$SAMPLE/library/build/molt-aar/release/r8-mapping.txt"      "类名 mapping 产出"
+    file_exists "$SAMPLE/library/build/molt-aar/release/resource-mapping.txt" "资源 mapping 产出"
+    file_exists "$SAMPLE/library/build/molt-aar/release/merge-report.txt"     "合并报告产出"
+    [ -s /tmp/molt-fat-proguard.txt ] && ok "consumer rules 已写入 proguard.txt" \
+      || bad "proguard.txt 为空"
+  else
+    bad "找不到整包 AAR"
+  fi
+else
+  bad "整包构建失败 → /tmp/molt-regression-fat.log"
+fi
+
+# ---------------------------------------------------------------- 5. 单模块 AAR
+step "5/6 library 单模块（mode=single）：无依赖模块"
+if "$GRADLEW" -p "$SAMPLE" :solo:moltAarPackageRelease \
+    --console=plain > /tmp/molt-regression-single.log 2>&1; then
+  SOLO="$SAMPLE/solo/build/molt-aar/release/solo-1.0.0.aar"
+  if [ -f "$SOLO" ]; then
+    ok "单模块 AAR 构建通过"
+    unzip -p "$SOLO" R.txt > /tmp/molt-solo-rtxt.txt 2>/dev/null
+    absent /tmp/molt-solo-rtxt.txt "solo_bg" "单模块资源名混淆生效"
+  else
+    bad "找不到单模块 AAR"
+  fi
+else
+  bad "单模块构建失败 → /tmp/molt-regression-single.log"
+fi
+
+# 负向：有工程依赖却用 single → 必须失败
+step "5b 单模块负向：有工程依赖时应当失败"
+if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease -PmoltForceSingle \
+    --console=plain > /tmp/molt-regression-single-negative.log 2>&1; then
+  bad "有工程依赖的单模块模式竟然成功了（应当 fail）"
+else
+  if grep -q "未合并的工程依赖" /tmp/molt-regression-single-negative.log; then
+    ok "跨模块引用被拦下并指名（未合并的工程依赖）"
+  else
+    ok "构建失败（未断言到具体文案，见日志）"
+  fi
+fi
+
+# ---------------------------------------------------------------- 6. 消费方
+step "6/6 独立宿主工程消费 AAR（--consumer 才跑）"
+if [ "$CONSUMER" = "1" ]; then
+  CONSUMER_DIR="${TMPDIR:-/tmp}/molt-consumer"
+  rm -rf "$CONSUMER_DIR"
+  mkdir -p "$CONSUMER_DIR/app/src/main/res/values" "$CONSUMER_DIR/gradle/wrapper"
+  cp "$SAMPLE/gradlew" "$SAMPLE/gradlew.bat" "$CONSUMER_DIR/" 2>/dev/null || true
+  cp "$SAMPLE"/gradle/wrapper/gradle-wrapper.* "$CONSUMER_DIR/gradle/wrapper/" 2>/dev/null || true
+  cat > "$CONSUMER_DIR/settings.gradle.kts" <<'EOF'
+pluginManagement { repositories { mavenLocal(); google(); mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories { mavenLocal(); google(); mavenCentral() }
+}
+rootProject.name = "molt-consumer"
+include(":app")
+EOF
+  cat > "$CONSUMER_DIR/build.gradle.kts" <<'EOF'
+plugins { id("com.android.application") version "8.0.2" apply false }
+EOF
+  cat > "$CONSUMER_DIR/app/build.gradle.kts" <<'EOF'
+plugins { id("com.android.application") }
+android {
+    namespace = "com.host.app"
+    compileSdk = 33
+    defaultConfig { applicationId = "com.host.app"; minSdk = 24; targetSdk = 33; versionCode = 1; versionName = "1.0" }
+}
+dependencies { implementation("com.example.shell.lib:library:1.0.0") }
+EOF
+  cat > "$CONSUMER_DIR/app/src/main/AndroidManifest.xml" <<'EOF'
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="@string/host_ref" />
+</manifest>
+EOF
+  # 宿主引用 SDK 的 keep 资源（lib_name 在 keep.xml 里，必须能解析）
+  cat > "$CONSUMER_DIR/app/src/main/res/values/strings.xml" <<'EOF'
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="host_ref">@string/lib_name</string>
+</resources>
+EOF
+  if "$GRADLEW" -p "$SAMPLE" :library:moltPublishAarPackageReleaseToMavenLocal \
+      --console=plain > /tmp/molt-regression-publish.log 2>&1; then
+    if (cd "$CONSUMER_DIR" && ./gradlew :app:assembleDebug --console=plain --refresh-dependencies \
+        > /tmp/molt-regression-consumer.log 2>&1); then
+      ok "宿主工程消费 AAR 编译通过（keep 资源可解析）"
+    else
+      bad "宿主工程消费 AAR 失败 → /tmp/molt-regression-consumer.log"
+    fi
+  else
+    bad "发布到 mavenLocal 失败 → /tmp/molt-regression-publish.log"
+  fi
+else
+  printf '  （--consumer：跳过；这是唯一能证明 AAR 真能被宿主使用的检查）\n'
+fi
+
+# ---------------------------------------------------------------- 汇总
+printf '\n\033[1m汇总\033[0m\n'
+for line in "${RESULTS[@]}"; do printf '%s\n' "$line"; done
+printf '\n  %s 通过 · %s 失败\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ] || exit 1

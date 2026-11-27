@@ -1,0 +1,1 @@
+-keep class com.example.shell.solo.SoloApi { public protected *; }

@@ -43,6 +43,7 @@ molt {
     assetsProtect.enabled.set(true)
     assetsProtect.filePatterns.set(listOf("*.json"))
     assetsProtect.junkFileCount.set(2)
+
 }
 
 dependencies { implementation(project(":core")) }
