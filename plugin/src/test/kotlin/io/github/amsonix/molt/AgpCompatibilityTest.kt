@@ -190,7 +190,7 @@ class AgpCompatibilityTest {
                     seed.set(7)
                     aarPackage {
                         enabled.set(true)
-                        mergeProjectDependencies = true
+                        mergeDeps = true
                         version.set('1.0.0')
                     }
                 }

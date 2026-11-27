@@ -32,7 +32,7 @@ internal object MoltObfuscateAarPackageWiring {
         val capitalized = variantCapitalizedName(variant.name)
         // 自动搜集工程依赖的传递闭包：工程依赖在 POM 里没有坐标，不合并消费方就会缺类和资源。
         val shouldMerge = extension.aarPackage.enabled.getOrElse(false) &&
-            extension.aarPackage.mergeProjectDependencies.getOrElse(true)
+            extension.aarPackage.mergeDeps.getOrElse(true)
         val embedPaths = if (shouldMerge) {
             resolveProjectDependencies(project, variant, extension.aarPackage.exclude.get())
         } else {
@@ -293,7 +293,7 @@ internal object MoltObfuscateAarPackageWiring {
     }
 
     /**
-     * 单模块模式（`mergeProjectDependencies = false` 或全部 exclude）下，运行时依赖里仍有
+     * 单模块模式（`mergeDeps = false` 或全部 exclude）下，运行时依赖里仍有
      * 工程模块：POM 无法声明它们，交付出去会缺类和资源。这里提前提示，
      * 而不是等到消费方 link / 运行时才炸。
      */
@@ -311,7 +311,7 @@ internal object MoltObfuscateAarPackageWiring {
         project.logger.warn(
             "molt: ${project.path} 按单模块模式产出，但它（含传递）依赖工程 ${projectDeps.joinToString()}。" +
                 "POM 无法声明工程依赖，交付出去会缺类和资源；" +
-                "需要自包含请把 aarPackage.mergeProjectDependencies 保持为 true。",
+                "需要自包含请把 aarPackage.mergeDeps 保持为 true。",
         )
     }
 
