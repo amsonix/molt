@@ -2,6 +2,8 @@
 
 English: [COMPATIBILITY.md](COMPATIBILITY.md)
 
+验收标准（每个点的自动/人工方式）：[ACCEPTANCE.zh-CN.md](ACCEPTANCE.zh-CN.md)
+
 ## 支持范围（探测结论）
 
 | 能力 | AGP 范围 |

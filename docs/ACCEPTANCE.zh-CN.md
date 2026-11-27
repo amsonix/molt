@@ -1,0 +1,163 @@
+# 验收标准（Acceptance Criteria）
+
+English: [ACCEPTANCE.md](ACCEPTANCE.md)
+
+**每个验收点都标注了执行方式：自动 / 人工。** 每个条目都给出了可执行的入口命令与判定标准，
+照着表格逐条跑即可完成验收，不依赖任何未入库的材料。
+
+---
+
+## 0. 放行规则
+
+| 类型 | 含义 | 不满足时 |
+|---|---|---|
+| **A 类** | 自动化检查，必须全绿 | **不许发** |
+| **B 类** | 自动化覆盖不到，必须人工执行并记录结果 | 不许发（除非在发版说明里写明豁免理由） |
+| **C 类** | 一次性触发（首次真实执行） | 首次发布前必须做过一次 |
+
+**跳过 ≠ 通过**：所有脚本用退出码 `3` 表示"跳过"（缺设备 / 缺工具），
+回归会打印「（…跳过）」而不是 ✅。**A 类项出现跳过，按未验收处理。**
+
+---
+
+## 1. 验收矩阵
+
+### 1.1 构建期（无需设备）
+
+| 编号 | 验收点 | 判定标准 | 方式 | 执行入口 |
+|---|---|---|---|---|
+| **G1** | 单元测试 | 293 条全绿、0 失败 | **自动** | `./gradlew :plugin:test` |
+| **G2** | AGP E2E 探针 | APK / AAB 变换 + AAR 合并 8 条全过 | **自动** | `regression.sh`（`--fast` 会跳过） |
+| **G3** | app 通道产物 | APK 与 AAB 都能构建出来 | **自动** | `regression.sh` |
+| **G4** | APK 资源名混淆 | 原资源名 `color_2E79B8` 在 arsc 里消失 | **自动** | `regression.sh` |
+| **G5** | keep.xml 资源原名 | `lib_name` / `library_drawable` 保持原名 | **自动** | `regression.sh` |
+| **G6** | 类名混淆 | 原名 `LibraryActivity` 在 dex 里消失 | **自动** | `regression.sh` |
+| **G7** | APK 签名 | `apksigner verify` 通过 | **自动** | `regression.sh` |
+| **G8** | APK 对齐 | `zipalign -c -v 4` 通过 | **自动** | `regression.sh` |
+| **G9** | 可复现性 | 同一输入两次构建 APK **字节一致** | **自动** | `regression.sh` |
+| **G10** | AAB 往返 | bundletool 能把转换后的 AAB 还原成 APK，且 arsc 无原名 | **自动** | `regression.sh --aab` |
+| **G11** | 整包 AAR 产物 | AAR / POM / r8-mapping / resource-mapping / merge-report 齐全 | **自动** | `regression.sh` |
+| **G12** | 整包资源名混淆 | 资源名已改、keep 资源保留原名 | **自动** | `regression.sh` |
+| **G13** | 增量正确性 | 输入未变时任务 `UP-TO-DATE` | **自动** | `regression.sh` |
+| **G14** | consumer rules 落盘 | 合并后的 AAR 里有 `proguard.txt` | **自动** | `regression.sh` |
+| **G15** | 单模块通道 | AAR 构建通过 + 资源名混淆生效 | **自动** | `regression.sh` |
+| **G16** | 单模块负向 | 跨模块引用**必须失败**并指名到资源 | **自动** | `regression.sh` |
+| **G17** | 宿主消费（编译） | 独立宿主工程依赖 AAR 能编译，keep 资源可解析 | **自动** | `regression.sh --consumer` |
+| **G18** | 宿主开 R8（构建） | 宿主 `isMinifyEnabled=true` 能构建成功 | **自动** | `regression.sh --consumer` |
+| **G19** | consumer rules 生效 | SDK 公开 API 类在宿主 R8 后仍在 dex（只能靠 AAR 的 proguard.txt 活） | **自动** | `regression.sh --consumer` |
+| **G20** | 变异检验 | 8 个变异全部被测试杀死（0 存活） | **自动** | `scripts/mutation-check.sh` |
+| **G21** | 升级连续性 | 用上一版 mapping 重建后已分配名字不变；对照无 mapping 时不钉名 | **自动** | `scripts/upgrade-continuity.sh` |
+
+**运行入口（本地一条命令）**：
+
+```bash
+./scripts/regression.sh --consumer --aab    # G1–G19（约 8 分钟，含网络解析）
+./scripts/mutation-check.sh                 # G20（约 6 分钟）
+./scripts/upgrade-continuity.sh             # G21（约 1 分钟）
+```
+
+### 1.2 运行期（需要设备/模拟器）
+
+| 编号 | 验收点 | 判定标准 | 方式 | 执行入口 |
+|---|---|---|---|---|
+| **R1** | app 通道启动 | 装包后能起，crash buffer 无 `FATAL`，进程存活 | **自动**（需设备） | F19 探针 / CI `runtime-smoke` |
+| **R2** | 字符串加密运行时 | 日志出现解密后的 marker（说明解密链路通） | **自动**（需设备） | F19 |
+| **R3** | 加密 asset 运行时 | 读到明文 `molt-asset-plain:asset-probe-ok` | **自动**（需设备） | F19 |
+| **R4** | 反射入口 | `reflect=ok:reflective-entry-ok` | **自动**（需设备） | F19（夹具）/ `runtime-acceptance.sh --app`（sample） |
+| **R5** | ServiceLoader 入口 | `spi=ok:service-loader-ok` | **自动**（需设备） | 同上 |
+| **R6** | 非 launcher 组件 | 改名后的第二个 Activity 能被 `am start` 实例化 | **自动**（需设备） | F19 |
+| **R7** | AAR keep 资源 | 宿主运行中 `getIdentifier("lib_name")` 非 0 | **自动**（需设备） | `runtime-acceptance.sh` |
+| **R8** | AAR 改名组件 | 宿主能 `startActivity` 到 AAR 里改名后的组件（`sdk-start=ok`） | **自动**（需设备） | `runtime-acceptance.sh` |
+| **R9** | provider 初始化 | AAR 的 `ContentProvider`（解密入口）随进程启动初始化，无 `ClassNotFoundException` | **自动**（需设备） | `runtime-acceptance.sh`（崩溃即失败） |
+| **R10** | 宿主 release 运行时 | 装宿主 **release**（开 R8）包，R7–R9 与 debug 一致 | **人工**（脚本已支持，未接回归） | `./scripts/runtime-acceptance.sh --release` |
+
+**运行入口**：
+
+```bash
+./scripts/regression.sh --consumer --runtime   # R1–R9（-–runtime 会跑 F19 之外的两段 adb 验收）
+./scripts/runtime-acceptance.sh --release      # R10（需先 --consumer 构建 release 宿主）
+```
+
+> 无设备时这些步骤**跳过**（退出码 3），回归会显示「（…跳过）」，**不算通过**。
+
+### 1.3 跨版本与发布流程
+
+| 编号 | 验收点 | 判定标准 | 方式 | 执行入口 |
+|---|---|---|---|---|
+| **V1** | AGP 兼容矩阵 | 8.0.2 / 8.5.1 / 8.13.2 / 9.3.1 四档 AAR E2E 全过 | **自动**（可本地/CI） | `regression.sh --agp-matrix` |
+| **V2** | 发版闸门 | `release-gate` 绿（unit + feature-probe-gate + runtime-smoke + mutation-check） | **自动**（CI） | 打 `v*` tag |
+| **V3** | 打包版本号 | `moltVersion` / sample 插件版本 / CHANGELOG 三处一致 | **自动**（人工核对可，脚本未做） | `grep moltVersion gradle.properties` |
+
+### 1.4 自动化覆盖不到（B 类，必须人工）
+
+| 编号 | 验收点 | 为什么不能自动 | 人工怎么做 | 记录要求 |
+|---|---|---|---|---|
+| **M1** | Baseline Profile **实际收益** | 需要 ART 采样 + 启动耗时对比，模拟器拿不到可信数值 | 真机冷启动对比（有/无 profile），或 `cmd package dump` 确认 profile 生效 | 记录机型和两次启动耗时 |
+| **M2** | Crashlytics **上传成功** | 需要 Firebase 后端 | 触发一次崩溃，确认线上控制台能解出可读栈 | 贴控制台截图/链接 |
+| **M3** | **真实工程**跑通 | 自有 App 的 flavors / 三方 AAR / JNI / 动态特性，sample 无法穷举 | 用目标工程依赖本版本，构建 + 装包 + 走关键路径 | 记录工程规模、执行结果 |
+| **M4** | 真机 ROM 差异 | 需要多厂商设备 | 至少一台非原生 ROM 设备跑 R1–R9 | 记录机型 / Android 版本 |
+| **M5** | 首次真实执行 | 本仓库的设备侧验证从未真跑过（见 §4） | 手动触发一次 CI `workflow_dispatch` 或本地 `--consumer --runtime` | 贴 run 链接或日志 |
+
+---
+
+## 2. 自动检查 ↔ 命令 ↔ CI 索引
+
+| 自动检查 | 本地命令 | CI job |
+|---|---|---|
+| G1 单元测试 | `./gradlew :plugin:test` | `unit` |
+| G2 AGP E2E 探针 | `regression.sh`（不加 `--fast`） | `feature-probe-gate` / `feature-probe-gate-agp802` |
+| G3–G16 产物断言 | `./scripts/regression.sh` | `runtime-smoke`（其中一步） |
+| G17–G19 宿主消费 | `./scripts/regression.sh --consumer` | `runtime-smoke` |
+| G10 AAB 往返 | `./scripts/regression.sh --aab` | 未接（建议加） |
+| G20 变异检验 | `./scripts/mutation-check.sh` | `mutation-check` |
+| G21 升级连续性 | `./scripts/upgrade-continuity.sh` | 未接 |
+| R1–R6 app 运行时 | F19 探针 | `runtime-smoke` |
+| R7–R9 AAR 运行时 | `runtime-acceptance.sh` | `runtime-smoke` |
+| V1 AGP 矩阵 | `regression.sh --agp-matrix` | 未接（本地跑） |
+| V2 发版闸门 | — | `release-gate`（仅 `v*` tag） |
+
+---
+
+## 3. 发版前执行顺序（建议）
+
+```bash
+# 1) 构建期全量（约 10 分钟）
+./scripts/regression.sh --consumer --aab
+./scripts/upgrade-continuity.sh
+./scripts/mutation-check.sh
+
+# 2) 跨 AGP（约 10 分钟，可选但发大版本建议跑）
+./scripts/regression.sh --agp-matrix
+
+# 3) 运行期（有设备时；否则交给 CI）
+./scripts/regression.sh --consumer --runtime
+./scripts/runtime-acceptance.sh --release
+
+# 4) 人工项 M1–M4，逐条记录
+
+# 5) 打 tag，等 release-gate 绿
+git tag -a v1.3.0 -m "molt 1.3.0"
+git push origin v1.3.0
+```
+
+---
+
+## 4. 当前已知的未验收项（诚实记录）
+
+| 项 | 状态 | 影响 |
+|---|---|---|
+| **M5 首次真实执行** | **未做**。F19 与 `runtime-acceptance.sh` 写了但从未在任何 Android 设备/模拟器上跑过 | 运行期断言（R1–R9）目前属于"未验证代码"；发布前必须跑一次 |
+| F19 预设曾有配置期 bug | 已修（`assetsEncrypt` 闭包写法 → 点号写法），由新增的 build-only 行 `F20` 抓到 | 说明"CI 绿 ≠ 运行时可用" |
+| AAB 往返 / 升级连续性 / AGP 矩阵 | 未进 CI，只在本地跑 | 依赖人工执行，容易漏 |
+
+---
+
+## 5. 判定口径速查
+
+| 问题 | 口径 |
+|---|---|
+| 检查显示「（…跳过）」算不算过？ | **不算**，按未验收处理 |
+| 单元测试全绿能不能发？ | 不能，G1 只是其中一项 |
+| 模拟器上跑通能不能代表真机？ | 代表"没写死某个 API"，**不代表** ROM 兼容（M4 人工） |
+| sample 上通过能不能代表你的工程？ | 不能，sample 只能覆盖形态（M3 人工） |
+| 断言会不会红，怎么证明？ | G20 变异检验；它进 `release-gate` 才算持续保证 |
