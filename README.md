@@ -2,7 +2,9 @@
 
 Build-time obfuscation for Android code & resources: inject junk code, rewrite resources and DEX during normal `assemble` / `bundle`, and emit a merged mapping file. **No extra Gradle tasks required.**
 
-Use cases: raise the cost of reverse engineering / repackaging, protect resources from automated extraction, and isolate multi-channel or white-label builds.
+Applies to **application** modules (protecting APK/AAB) or **library** modules (protecting an AAR you deliver separately), with the same `molt { }` configuration.
+
+Use cases: raise the cost of reverse engineering / repackaging, protect resources from automated extraction, isolate multi-channel or white-label builds, and ship an SDK.
 
 中文文档：[README.zh-CN.md](README.zh-CN.md)
 
@@ -111,7 +113,43 @@ See [Configuration template](#configuration-template) or the [full reference](do
 ./gradlew :app:assembleRelease
 # or
 ./gradlew :app:bundleRelease
+# library / SDK: merge into one protected AAR + POM under build/molt-aar/
+./gradlew :library:moltAarPackageRelease
+./gradlew :library:moltPublishAarPackageReleaseToMavenLocal
 ```
+
+> **Why it is needed**: obfuscation removes symbols from the external contract — a renamed symbol is invisible outside the package and may change across versions. An app is the end product, so the boundary exists naturally; an AAR has hosts outside it, so **the boundary must be declared**. `aarPackage` rebuilds that boundary on a half-product. See [section 1 of the guide](docs/LIBRARY.md#1-core-concept-package-visibility-and-isolation).
+
+### Library (standalone SDK delivery)
+
+```kotlin
+// library/build.gradle.kts
+plugins {
+    id("com.android.library")
+    id("io.github.amsonix.molt")
+}
+
+group = "com.example.sdk"        // publish coordinate (groupId)
+version = "1.2.0"                // required, validated on publish
+
+molt {
+    seed.set(7)                                   // defaults to namespace.hashCode()
+
+    componentRename.enabled.set(true)
+    componentRename.excludePatterns.set(listOf("com.example.sdk.PublicActivity"))
+    viewRename.enabled.set(true)
+    viewRename.excludePatterns.set(listOf("com.example.sdk.PublicView"))
+
+    aarPackage {
+        mode.set("merge")                          // merge project modules from the runtime closure
+        minifyEnabled.set(true)                   // run R8 over the merged graph
+    }
+}
+```
+
+Artifacts land in `build/molt-aar/<variant>/` — the AAR, a POM, `r8-mapping.txt` and `resource-mapping.txt`.
+
+**Why package visibility is the premise for all of this, the eight options, how to declare the public surface, caveats and troubleshooting: [Library / SDK delivery](docs/LIBRARY.md).**
 
 ## Common configuration
 

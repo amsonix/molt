@@ -12,9 +12,9 @@ See each table’s “variant override” column and the summary at the end for 
 |--------|------|---------|-------------|
 | `enabled` | `Boolean` | `true` | Master switch |
 | `enabledBuildTypes` | `List<String>` | `release` | Apply only to listed build types; add custom types (e.g. `alpha`, `debug`) as needed |
-| `seed` | `Int` | `applicationId.hashCode()` | Obfuscation seed; stable per applicationId |
+| `seed` | `Int` | app: `applicationId.hashCode()`; library: `namespace.hashCode()` | Obfuscation seed; stable per module identity |
 | `keepXmlFiles` | `FileCollection` | empty | Extra keep.xml files merged with auto-discovery |
-| `autoDiscoverKeepXml` | `Boolean` | `true` | Scan app and library `res/raw/keep.xml` |
+| `autoDiscoverKeepXml` | `Boolean` | `true` | Scan app/library keep files: `res/raw/keep.xml` plus any res/raw XML with `tools:keep` / `tools:discard` |
 | `mergeShrinkKeepXml` | `Boolean` | `false` | Merge keep from external shrink-resources plugin |
 | `shrinkKeepRelativePath` | `String` | `generated/shrink-resources/{variant}/res/raw/keep.xml` | Shrink keep path template |
 | `shrinkKeepGenerateTaskName` | `String` | `generateShrinkKeepXml{Variant}` | Shrink keep task name template |
@@ -22,6 +22,8 @@ See each table’s “variant override” column and the summary at the end for 
 | `failOnMissingApkKeep` | `Boolean` | `true` | Fail build when `verifyApkKeep` finds missing resources |
 | `verifyBundleKeep` | `Boolean` | `false` | Verify kept resources after AAB build |
 | `failOnMissingBundleKeep` | `Boolean` | `true` | Fail build when `verifyBundleKeep` finds missing resources |
+| `verifyAarKeep` | `Boolean` | `false` | Verify kept resource names after the SDK package is produced (reads `R.txt` / res entries). No effect outside `aarPackage` mode |
+| `failOnMissingAarKeep` | `Boolean` | `true` | Fail build when `verifyAarKeep` finds missing resources |
 | `useFirebaseArtifactVerifyBaseline` | `Boolean` | `false` | Use Firebase/google-services artifact verify baseline |
 | `hookCrashlyticsMappingUpload` | `Boolean` | `true` | Hook Crashlytics upload to use merged mapping |
 | `failOnCrashlyticsHookFailure` | `Boolean` | `false` | Fail when Crashlytics upload hook fails |
@@ -70,7 +72,7 @@ Compile-time resource overlay (image rewrite, XML injection, etc.).
 | Option | Type | Default | Description | Variant override |
 |--------|------|---------|-------------|------------------|
 | `enabled` | `Boolean` | `true` | Resource overlay switch | ✓ |
-| `renameXmlFiles` | `Boolean` | `false` | Obfuscate XML file names | ✓ |
+| `renameResourceNames` | `Boolean` | `false` | **Not provided on library modules.** AAR `res/` stores symbolic names that are only validated by the consumer's `aapt2 link`, so per-module renaming breaks cross-module references. The setting is ignored with a warning; resource-name obfuscation happens only in the app's `resources.arsc` stage | — |
 | `injectXmlJunk` | `Boolean` | `false` | Inject comment placeholders at end of layouts | ✓ |
 | `imageAntiDetect` | `Boolean` | `true` | Rewrite image metadata at compile time | ✓ |
 | `imageMicroCompress` | `Boolean` | `true` | Image micro-compress master switch | — |
@@ -176,6 +178,31 @@ After R8, renames custom View classes in layout / navigation XML (system / Andro
 | `excludePatterns` | `List<String>` | `*.debug.*`, `*Hilt_*`, `*_HiltModules*` | Class name globs to skip | — |
 | `excludeResXmlEntryPatterns` | `List<String>` | built-in ad SDK layout rules | Layout path globs to skip | — |
 
+## `aarPackage { }`
+
+Whole-package (fat AAR) mode for library modules: merge the module and every project module in its runtime closure into one protected AAR and publish it.
+**This is the only artefact-protection channel for libraries** — with it off, a library only gets the compile-time features (junk code, resource overlay, keep.xml discovery, Fog sources).
+
+The full guide is [Library / SDK delivery](LIBRARY.md).
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `mode` | `String` | `off` | `off` disables; `merge` = merge project modules from the runtime closure (transitive included); `single` = single-module mode. An unknown value fails the build |
+| `excludeDeps` | `List<String>` | `[]` | Project modules to skip, e.g. `[":shared"]` |
+| `artifactId` | `String` | `project.name` | Artifact id; groupId / version come from Gradle's `group` / `version` |
+| `proguardFiles` | `List<String>` | `[]` | Rule files for the whole-package R8; when empty, read via reflection from `buildTypes.<variant>.proguardFiles` |
+| `mappingFile` | `File` | unset | Previous `r8-mapping.txt`, fed through `-applymapping` to pin assigned names |
+| `conflictPolicy` | `String` | `fail` | Merge conflict policy: `fail` / `firstWins` (legacy `hostWins` still accepted) |
+| `minifyEnabled` | `Boolean` | `false` | Run AGP's embedded R8 over the merged graph (shrink + class renaming). **Cannot be enabled together with AGP's `minifyEnabled`** |
+| `verifyResources` | `Boolean` | `true` | Validate the resource reference closure with aapt2 link and reuse its `--proguard` rules |
+
+Related tasks:
+
+```bash
+./gradlew :library:moltAarPackageRelease                      # emits build/molt-aar/<variant>/
+./gradlew :library:moltPublishAarPackageReleaseToMavenLocal   # publishes AAR + POM + two mappings
+```
+
 ## `variantConfig { create("<variant>") { } }`
 
 Override global config per variant name (e.g. `googleRelease`). Variant name = flavor + buildType, lowercase.
@@ -201,7 +228,7 @@ variantConfig {
 |-------|---------------------|
 | (top-level) | `seed` |
 | `junkCode` | `enabled`, `profile`, `packageCount`, `classCount`, `methodsPerClass`, `activityCountPerPackage`, `excludeActivityJavaFile`, `mergeJunkManifest`, `resPrefix` |
-| `resourceObfuscate` | `enabled`, `renameXmlFiles`, `injectXmlJunk`, `imageAntiDetect`, `imagePngMicroCompress`, `imageJpegMicroCompress`, `incrementalOverlay` |
+| `resourceObfuscate` | `enabled`, `injectXmlJunk`, `imageAntiDetect`, `imagePngMicroCompress`, `imageJpegMicroCompress`, `incrementalOverlay` |
 | `bundleResourceObfuscate` | `enabled`, `obfuscateApk` |
 | `componentRename` | `enabled` |
 | `stringEncrypt` | `enabled` |

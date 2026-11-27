@@ -37,7 +37,7 @@ Preset = 在 `AgpTestFixture.writeFixture` 之上的 **声明式覆盖**（`Feat
 | preset | 相对 default 打开/变更 | 验证点 |
 |--------|------------------------|--------|
 | `default` | 与当前 agp-compat fixture 相同 | 对照基线 |
-| `overlay-rename` | `renameXmlFiles=true`, `injectXmlJunk=true`, library `keep.xml` | overlay 重命名 + autoDiscover |
+| `overlay-rename` | `injectXmlJunk=true`, library `keep.xml`（`renameXmlFiles` 已废弃） | overlay + autoDiscover |
 | `overlay-images` | `imageAntiDetect=true`, `imageJpegMicroCompress=true`, 测试 png/jpeg res | 图片 metadata / 微压缩 |
 | `overlay-noise` | `imagePerceptualNoise=true` |  perceptual noise 路径 |
 | `junk-activity` | `profile=heavy`, `activityCountPerPackage=1`, `mergeJunkManifest=true` | Activity junk + Manifest 合并 |
