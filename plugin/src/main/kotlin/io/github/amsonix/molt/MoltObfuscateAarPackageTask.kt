@@ -170,9 +170,6 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val androidBootClasspath: ConfigurableFileCollection
 
-    @get:Input
-    abstract val publicApiPackages: ListProperty<String>
-
     /** 沿用的 r8-mapping（`-applymapping`）；没设置就不写这条。 */
     @get:InputFile
     @get:Optional
@@ -183,10 +180,6 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val moduleProguardFiles: ConfigurableFileCollection
-
-    /** 必须保持原名的资源（语法同 keep.xml）：`@string/api_key`、`@drawable/logo`。 */
-    @get:Input
-    abstract val keepResources: ListProperty<String>
 
     /** Junk Code 的包前缀；非空时整包 R8 要 keep 住它，否则会被全部收缩掉。 */
     @get:Input
@@ -263,6 +256,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
                     "（组件/View/反射入口）靠 keep 规则保住，漏一个就会在消费方断。",
             )
         }
+        warnConsumerRulesGap(merged.stageDir)
         val linkResult = runLinkCheck(merged.stageDir, outputDir)
         val linkErrors = linkResult.errors
         if (linkErrors.isNotEmpty()) {
@@ -284,7 +278,6 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         zipStage(merged.stageDir, outputAar)
         merged.stageDir.deleteRecursively()
         val workDir = File(outputDir, "work")
-        appendConsumerRules(outputAar)
         runR8(outputAar, workDir, outputDir, linkResult.keepRules)
 
         // 1) 收集改名计划（都在"名字还是原样"的时候算）
@@ -298,7 +291,6 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         val componentPlan = AarComponentRename.plan(
             aar = outputAar,
             seed = seed.get(),
-            protectedPrefixes = publicApiPackages.get(),
             renameComponents = componentRenameEnabled.get(),
             renameViews = viewRenameEnabled.get(),
             componentExcludePatterns = componentExcludePatterns.get(),
@@ -390,30 +382,6 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         )
     }
 
-    /**
-     * 把公开 API 的 keep 规则写进 AAR 的 `proguard.txt`（consumer rules）。
-     *
-     * 我们自己跑 R8 只保护了 SDK 内的去向；**消费方**也会跑 R8，
-     * 没有这段规则的话对方会删掉/改名 SDK 的公开入口。
-     */
-    private fun appendConsumerRules(aar: File) {
-        val prefixes = publicApiPackages.get().map { it.trim().trimEnd('.') }.filter { it.isNotEmpty() }
-        if (prefixes.isEmpty()) return
-        val existing = runCatching {
-            ZipFile(aar).use { zip ->
-                val entry = zip.getEntry("proguard.txt") ?: return@use ""
-                zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
-            }
-        }.getOrDefault("")
-        val rules = buildString {
-            if (existing.isNotBlank()) appendLine(existing.trimEnd())
-            appendLine("# molt aar package: public API must survive the consumer's R8")
-            prefixes.forEach { prefix ->
-                appendLine("-keep public class $prefix.** { public protected *; }")
-            }
-        }
-        replaceEntry(aar, "proguard.txt", rules.toByteArray(Charsets.UTF_8))
-    }
 
     /**
      * 在合并后的完整类图上跑一次 R8——这是整包模式的核心价值。
@@ -530,7 +498,6 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
                 append(AarR8Rules.build(
                     aar = aar,
                     namespace = namespace.get(),
-                    publicApiPackages = publicApiPackages.get(),
                     junkPackagePrefix = junkPackagePrefix.getOrElse(""),
                     allowObfuscateComponents = allowR8RenameComponents,
                     allowObfuscateViews = allowR8RenameViews,
@@ -576,6 +543,52 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     }
 
     /** 替换（或新增）AAR 内的一个条目。 */
+    /**
+     * 消费方规则的覆盖检查。
+     *
+     * `proguard-rules.pro` 只保护**我们自己**跑的 R8；保护消费方的规则要放在
+     * `consumer-rules.pro`（AGP 会把它打进 AAR 的 `proguard.txt`）。两处写漏一处，
+     * 构建照样是绿的，坏在消费方打包时——所以这里主动点出来。
+     */
+    private fun warnConsumerRulesGap(stageDir: File) {
+        val moduleSpecs = moduleProguardFiles.files
+            .filter { it.isFile }
+            .flatMap { keepClassSpecs(it.readText(Charsets.UTF_8)) }
+            .distinct()
+        if (moduleSpecs.isEmpty()) return
+        val packagedText = File(stageDir, "proguard.txt")
+            .takeIf { it.isFile }?.readText(Charsets.UTF_8).orEmpty()
+        val packagedSpecs = keepClassSpecs(packagedText)
+        val uncovered = moduleSpecs.filterNot { spec -> packagedSpecs.any { covers(it, spec) } }
+        if (uncovered.isEmpty()) return
+        logger.warn(
+            "molt: 这些 -keep class 只写在了工程的 proguard 规则里，AAR 的 proguard.txt" +
+                "（消费方 R8 会读）没有覆盖它们：\n" +
+                uncovered.take(10).joinToString("\n") { "  - $it" } +
+                "\n消费方打包时仍可能删掉/改名它们。请把它们同步写进 consumer-rules.pro，" +
+                "并确认 buildTypes 里声明了 consumerProguardFiles。",
+        )
+    }
+
+    /** `cover` 这条 packged 规则是否能覆盖 `spec`（同名或更宽的包前缀）。 */
+    private fun covers(cover: String, spec: String): Boolean {
+        if (cover == spec) return true
+        val coverPkg = cover.removeSuffix(".**").removeSuffix(".*")
+        val specPkg = spec.removeSuffix(".**").removeSuffix(".*")
+        if (coverPkg.isEmpty()) return false
+        return specPkg == coverPkg || specPkg.startsWith("$coverPkg.")
+    }
+
+    /** 从 proguard 规则里抽 `-keep ... class <spec>` 的类名部分。 */
+    private fun keepClassSpecs(text: String): List<String> =
+        text.lineSequence()
+            .map { it.trim() }
+            .filter { it.startsWith("-keep") && it.contains(" class ") }
+            .mapNotNull { line ->
+                line.substringAfter(" class ").trim().substringBefore('{').trim().takeIf { it.isNotEmpty() }
+            }
+            .toList()
+
     /** 读 AAR 里某个文本条目；不存在返回空串。 */
     private fun readEntryText(aar: File, name: String): String =
         runCatching {
@@ -641,14 +654,6 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     private fun mergedKeepRules(aar: File): List<KeepXmlParser.KeepResource> {
         val rules = linkedSetOf<KeepXmlParser.KeepResource>()
         rules += KeepXmlParser.mergeKeepXmlFiles(resourceKeepFiles.files)
-        // DSL 里显式声明的公开资源，语法同 keep.xml（@string/api_key,@drawable/logo）：
-        // 拼成一份合成 keep.xml 交给同一个解析器，避免出现第二套语法。
-        val declared = keepResources.get().map { it.trim() }.filter { it.isNotEmpty() }
-        if (declared.isNotEmpty()) {
-            rules += KeepXmlParser.parseKeepXml(
-                """<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="${declared.joinToString(",")}" />""",
-            )
-        }
         ZipFile(aar).use { zip ->
             zip.entries().asSequence()
                 .filter { it.name.startsWith("res/raw/") && it.name.endsWith(".xml") }

@@ -20,19 +20,18 @@ class AarR8RulesTest {
         assertTrue("全类名组件直接保留", referenced.contains("com.acme.sdk.FogProvider"))
         assertTrue("res XML 里的自定义 View 也按名实例化", referenced.contains("com.acme.sdk.widget.CustomView"))
 
-        val rules = AarR8Rules.build(aar, "com.acme.sdk", listOf("com.acme.sdk.api"))
+        val rules = AarR8Rules.build(aar, "com.acme.sdk")
         assertTrue(rules.contains("-dontwarn"))
         assertTrue(rules.contains("-keep class com.acme.sdk.MainActivity"))
         assertTrue(rules.contains("-keep class com.acme.sdk.widget.CustomView"))
         assertTrue(rules.contains("-keep class com.acme.sdk.shell.fog.**"))
         assertTrue(rules.contains("-keep class com.acme.sdk.shell.fogassets.**"))
-        assertTrue(rules.contains("-keep public class com.acme.sdk.api.**"))
     }
 
     /**
      * Junk Code 没有任何引用者：不 keep 会被整包 R8 全部收缩掉。
      *
-     * 实测（sample，publicApiPackages 收窄到子包）：有这条规则时 30 个 junk 类存活、总类 37；
+     * 实测（sample，keep 范围收窄）：有这条规则时 30 个 junk 类存活、总类 37；
      * 没有时 junk 类 0 个、总类 7。
      */
     @Test
@@ -41,7 +40,6 @@ class AarR8RulesTest {
         val rules = AarR8Rules.build(
             aar = aar,
             namespace = "com.acme.sdk",
-            publicApiPackages = listOf("com.acme.sdk.api"),
             junkPackagePrefix = "com.acme.sdk.shell.junk.",
         )
         assertTrue(
@@ -49,7 +47,7 @@ class AarR8RulesTest {
             rules.contains("-keep class com.acme.sdk.shell.junk.** { *; }"),
         )
 
-        val withoutJunk = AarR8Rules.build(aar, "com.acme.sdk", listOf("com.acme.sdk.api"))
+        val withoutJunk = AarR8Rules.build(aar, "com.acme.sdk")
         assertFalse("junk 关闭时不应产生这条规则", withoutJunk.contains("shell.junk"))
     }
 
@@ -84,9 +82,9 @@ class AarR8RulesTest {
     @Test
     fun allowObfuscationFlagsOnlyTheRequestedCategory() {
         val aar = fixture()
-        val strict = AarR8Rules.build(aar, "com.acme.sdk", emptyList())
+        val strict = AarR8Rules.build(aar, "com.acme.sdk")
         val relaxed = AarR8Rules.build(
-            aar, "com.acme.sdk", emptyList(),
+            aar, "com.acme.sdk",
             allowObfuscateComponents = true, allowObfuscateViews = false,
         )
         assertTrue("默认必须严格 keep 组件", strict.contains("-keep class com.acme.sdk.MainActivity"))

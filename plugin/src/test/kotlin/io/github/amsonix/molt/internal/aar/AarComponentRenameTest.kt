@@ -13,20 +13,21 @@ import java.util.zip.ZipOutputStream
 class AarComponentRenameTest {
 
     @Test
-    fun neverRenamesClassesInsidePublicApiPackages() {
+    fun neverRenamesClassesMatchingExcludePatterns() {
         val aar = fixture()
         val plan = AarComponentRename.plan(
             aar = aar,
             seed = 7,
-            protectedPrefixes = listOf("com.acme.sdk"),
             renameComponents = true,
             renameViews = true,
+            componentExcludePatterns = listOf("com.acme.sdk.*"),
+            viewExcludePatterns = listOf("com.acme.sdk.*"),
         )
-        assertNotNull("public 包外仍有组件，应该产生计划", plan)
+        assertNotNull("排除项外仍有组件，应该产生计划", plan)
         val renamed = plan!!.merged()!!.entries().map { it.original }.toSet()
         assertTrue("内部组件应被改名", renamed.contains("com.acme.internal.InternalActivity"))
-        assertTrue("公开 API 组件不能改名", !renamed.contains("com.acme.sdk.PublicActivity"))
-        assertTrue("公开 API 的 View 不能改名", !renamed.contains("com.acme.sdk.widget.CustomView"))
+        assertTrue("命中排除项的组件不能改名", !renamed.contains("com.acme.sdk.PublicActivity"))
+        assertTrue("命中排除项的 View 不能改名", !renamed.contains("com.acme.sdk.widget.CustomView"))
     }
 
     @Test
@@ -34,7 +35,6 @@ class AarComponentRenameTest {
         val plan = AarComponentRename.plan(
             aar = fixture(),
             seed = 7,
-            protectedPrefixes = emptyList(),
             renameComponents = true,
             renameViews = true,
         )!!
@@ -52,7 +52,7 @@ class AarComponentRenameTest {
     @Test
     fun returnsNullWhenDisabled() {
         assertNull(
-            AarComponentRename.plan(fixture(), 7, emptyList(), renameComponents = false, renameViews = false),
+            AarComponentRename.plan(fixture(), 7, renameComponents = false, renameViews = false),
         )
     }
 

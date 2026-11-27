@@ -8,6 +8,7 @@ android {
     compileSdk 33
 
     defaultConfig {
+        consumerProguardFiles 'consumer-rules.pro'
         minSdk 23
     }
 
@@ -35,7 +36,9 @@ molt {
     bundleResourceObfuscate.enabled.set(true)
     bundleResourceObfuscate.obfuscateApk.set(true)
     componentRename.enabled.set(true)
+    componentRename.excludePatterns.set(['com.example.shell.lib.LibraryActivity'])
     viewRename.enabled.set(true)
+    viewRename.excludePatterns.set(['com.example.shell.lib.LibraryView'])
     allowUnsignedOutput.set(true)
     syncBaselineProfile.set(false)
     stringEncrypt.enabled.set(true)
@@ -53,7 +56,5 @@ molt {
         enabled.set(true)
         version.set('1.0.0')
         r8Enabled.set(true)
-        publicApiPackages.set(['com.example.shell.lib'])
-        keepResources.set(['@string/lib_name', '@dimen/dp_1'])
     }
 }
