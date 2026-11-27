@@ -213,7 +213,15 @@ internal object MoltObfuscateAarPackageWiring {
             (dslBuildType.javaClass.getMethod("getProguardFiles").invoke(dslBuildType) as? List<*>)
                 .orEmpty()
                 .filterIsInstance<File>()
-        }.getOrElse { emptyList() }
+        }.getOrElse { failure ->
+            // 不要在读取失败时静默跳过——规则没生效等于这次混淆是错的
+            project.logger.warn(
+                "molt: 读不到 ${buildType} 的 proguardFiles（${failure.javaClass.simpleName}）；" +
+                    "整包 R8 不会应用工程里的 proguard 规则。" +
+                    "可用 aarPackage.proguardFiles.set([...]) 显式声明。",
+            )
+            emptyList()
+        }
     }
 
     /**
