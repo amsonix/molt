@@ -157,9 +157,9 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     abstract val linkCheckEnabled: Property<Boolean>
 
     /** aapt2 可执行文件；解析不到时 link 检查自动跳过。 */
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val aapt2Classpath: ConfigurableFileCollection
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.ABSOLUTE)
+    abstract val aapt2Binary: RegularFileProperty
 
     @get:Inject
     abstract val execOperations: org.gradle.process.ExecOperations
@@ -432,10 +432,8 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
             stageDir = stageDir,
             namespace = namespace.get(),
             androidJar = androidBootClasspath.files.firstOrNull { it.name == "android.jar" },
-            // aapt2 拉不到（离线/仓库不可达）时不让构建失败，只是跳过这项检查
-            aapt2 = runCatching {
-                extractAapt2(aapt2Classpath.files.firstOrNull(), File(outputDir, "work"))
-            }.getOrNull(),
+            // aapt2 拿不到（旧 AGP + 没装 build-tools）时不让构建失败，只是跳过这项检查
+            aapt2 = runCatching { aapt2Binary.orNull?.asFile }.getOrNull(),
             workDir = File(outputDir, "work"),
             exec = execOperations,
         )
@@ -448,27 +446,6 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         return result
     }
 
-    /**
-     * aapt2 的 Maven 制品是一个装着原生二进制的 jar（`aapt2` 条目）。
-     * 这里解出来、加可执行位；解析不到就返回 null，link 检查自动跳过。
-     */
-    private fun extractAapt2(jar: File?, workDir: File): File? {
-        if (jar == null || !jar.isFile) return null
-        val target = File(workDir, "aapt2-bin/aapt2")
-        runCatching {
-            target.parentFile.mkdirs()
-            java.util.zip.ZipFile(jar).use { zip ->
-                val entry = zip.getEntry("aapt2")
-                    ?: zip.entries().asSequence().firstOrNull { !it.isDirectory && it.name.endsWith("aapt2") }
-                    ?: return null
-                zip.getInputStream(entry).use { input ->
-                    target.outputStream().use { output -> input.copyTo(output) }
-                }
-            }
-            target.setExecutable(true)
-        }.onFailure { return null }
-        return target.takeIf { it.isFile }
-    }
 
     private fun runR8(aar: File, workDir: File, outputDir: File, aaptKeepRules: String = "") {
         if (!r8Enabled.get()) return
