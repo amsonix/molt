@@ -255,6 +255,126 @@ class AgpCompatibilityTest {
     }
 
     
+    /**
+     * single 模式必须拦下跨模块引用。
+     *
+     * 与 merge 用例同一个夹具（:library 引用 :resources 的 @color/dep_color），只把 mode 换成 single：
+     * 该失败的必须**失败**，而且要点名到具体资源——否则用户拿到的是"能构建但宿主 link 失败"的包。
+     * 这条补的是"single 模式跨版本"的空白。
+     */
+    @Test
+    fun smoke_librarySingleModeFailsOnCrossModuleReference() {
+        val config = AgpTestFixture.configFromEnvironment()
+        val sdk = AgpTestFixture.androidSdk()
+        assumeTrue("Android SDK is required (AGP ${config.agpVersion})", sdk.isDirectory)
+
+        val context = AgpTestFixture.newRunContext(config)
+        try {
+            AgpTestFixture.writeFixture(context, sdk)
+            val root = context.projectDir
+            val compileSdk = AgpTestFixture.maxCompileSdkForAgp(config.agpVersion)
+
+            File(root, "settings.gradle").writeText(
+                File(root, "settings.gradle").readText()
+                    .replace("include ':app', ':library'", "include ':app', ':library', ':resources'"),
+            )
+
+            AgpTestFixture.write(
+                root,
+                "resources/build.gradle",
+                """
+                plugins {
+                    id 'com.android.library'
+                    id 'io.github.amsonix.molt'
+                }
+                android {
+                    namespace 'fixture.res'
+                    compileSdk $compileSdk
+                    defaultConfig { minSdk 24 }
+                    buildTypes { release { minifyEnabled false } }
+                }
+                molt {
+                    seed.set(7)
+                }
+                """.trimIndent(),
+            )
+            AgpTestFixture.write(
+                root,
+                "resources/src/main/AndroidManifest.xml",
+                """<manifest xmlns:android="http://schemas.android.com/apk/res/android" />""",
+            )
+            AgpTestFixture.write(
+                root,
+                "resources/src/main/res/values/colors.xml",
+                """<resources><color name="dep_color">#2E79B8</color></resources>""",
+            )
+
+            File(root, "library/build.gradle").writeText(
+                """
+                plugins {
+                    id 'com.android.library'
+                    id 'io.github.amsonix.molt'
+                }
+                android {
+                    namespace 'fixture.lib'
+                    compileSdk $compileSdk
+                    defaultConfig { minSdk 23 }
+                    buildTypes { release { minifyEnabled false } }
+                }
+                dependencies {
+                    implementation project(':resources')
+                }
+                group = 'com.acme.sdk'
+                version = '1.0.0'
+
+                molt {
+                    seed.set(7)
+                    aarPackage {
+                        mode.set('single')
+                    }
+                }
+                """.trimIndent(),
+            )
+            AgpTestFixture.write(
+                root,
+                "library/src/main/AndroidManifest.xml",
+                """<manifest xmlns:android="http://schemas.android.com/apk/res/android" />""",
+            )
+            AgpTestFixture.write(
+                root,
+                "library/src/main/res/layout/sdk_screen.xml",
+                """
+                <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@color/dep_color" />
+                """.trimIndent(),
+            )
+
+            val failure = runCatching {
+                AgpTestFixture.build(
+                    AgpTestFixture.createRunner(context).withArguments(
+                        *AgpTestFixture.defaultProbeBuildArgs(":library:moltAarPackageRelease"),
+                    ),
+                    config,
+                )
+            }.exceptionOrNull()
+
+            assertNotNull("single 模式下引用未合并模块的资源必须构建失败", failure)
+            val message = failure?.message.orEmpty()
+            assertTrue(
+                "错误信息必须点名到具体资源 dep_color，而不是只给一句泛泛的失败：$message",
+                message.contains("dep_color"),
+            )
+            assertTrue(
+                "错误信息应说明是 single 模式不会打包该资源：$message",
+                message.contains("single") || message.contains("未合并"),
+            )
+        } finally {
+            AgpTestFixture.cleanup(context)
+        }
+    }
+
     /** app 产物期已做资源名混淆时，不应再生成编译期改名副本（避免资源重复）。 */
     @Test
     fun smoke_appSkipsCompileTimeRenameWhenArscObfuscationEnabled() {

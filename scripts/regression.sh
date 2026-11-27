@@ -180,14 +180,16 @@ if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \
         #   1) 整包合并（aarPackage mode=merge）
         #   2) library 与 app 都能应用插件（装配路径）
         #   3) arsc 混淆开启时 app 侧跳过编译期改名的边界
+        #   4) single 模式必须拦下跨模块引用（该失败时失败，并点名资源）
         # 只跑一条时，跨版本只能证明"能合并"，证明不了另外两条路径。
         if RUN_SHELL_TRANSFORM_E2E=1 "$GRADLEW" :plugin:test \
             --tests "*AgpCompatibilityTest.smoke_libraryAarPackageMergesEmbeddedModule*" \
             --tests "*AgpCompatibilityTest.smoke_libraryAndAppBothApplyMoltPlugin*" \
             --tests "*AgpCompatibilityTest.smoke_appSkipsCompileTimeRenameWhenArscObfuscationEnabled*" \
+            --tests "*AgpCompatibilityTest.smoke_librarySingleModeFailsOnCrossModuleReference*" \
             -PtestAgp="$agp" -PtestGradle="$gr" --rerun-tasks --console=plain \
             > "/tmp/molt-regression-agp-$agp.log" 2>&1; then
-          ok "AAR 通道 @ AGP $agp / Gradle $gr（合并 + 装配 + arsc 边界）"
+          ok "AAR 通道 @ AGP $agp / Gradle $gr（合并 + 装配 + arsc 边界 + single 拦截）"
         else
           bad "AAR 通道 @ AGP $agp 失败 → /tmp/molt-regression-agp-$agp.log"
         fi
