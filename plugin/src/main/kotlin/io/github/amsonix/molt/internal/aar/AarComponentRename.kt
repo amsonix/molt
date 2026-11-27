@@ -33,30 +33,53 @@ internal object AarComponentRename {
         componentExcludePatterns: List<String> = emptyList(),
         viewExcludePatterns: List<String> = emptyList(),
         targetPackagePrefix: String? = null,
+        /**
+         * 非空时改用 R8 给的名字（来自 r8-mapping.txt），不再自己派生。
+         * 只有真的被 R8 改名（old != new）的候选才进映射；被 keep 的原样跳过。
+         */
+        r8Mapping: Map<String, String> = emptyMap(),
     ): Plan? {
         if (!renameComponents && !renameViews) return null
         val protected = protectedPrefixes.map { it.trim().trimEnd('.') }.filter { it.isNotEmpty() }
         fun allowed(name: String) = protected.none { name == it || name.startsWith("$it.") }
 
-        val components = if (renameComponents) {
-            RenameMapping.build(
-                candidates = AarR8Rules.manifestComponentClasses(aar).filter(::allowed).toSet(),
+        fun planFor(
+            candidates: Set<String>,
+            excludePatterns: List<String>,
+            salt: String,
+        ): RenameMapping? {
+            if (r8Mapping.isNotEmpty()) {
+                val fromR8 = linkedMapOf<String, String>()
+                candidates.forEach { original ->
+                    val renamed = r8Mapping[original] ?: return@forEach
+                    if (renamed != original) fromR8[original] = renamed
+                }
+                return RenameMapping.fromForward(fromR8).takeIf { fromR8.isNotEmpty() }
+            }
+            return RenameMapping.build(
+                candidates = candidates,
                 seed = seed,
-                excludePatterns = componentExcludePatterns,
-                salt = "sdk-component-rename",
+                excludePatterns = excludePatterns,
+                salt = salt,
                 targetPackagePrefix = targetPackagePrefix,
             ).takeIf { it.entries().isNotEmpty() }
+        }
+
+        val components = if (renameComponents) {
+            planFor(
+                AarR8Rules.manifestComponentClasses(aar).filter(::allowed).toSet(),
+                componentExcludePatterns,
+                "sdk-component-rename",
+            )
         } else {
             null
         }
         val views = if (renameViews) {
-            RenameMapping.build(
-                candidates = AarR8Rules.xmlViewClasses(aar).filter(::allowed).toSet(),
-                seed = seed,
-                excludePatterns = viewExcludePatterns,
-                salt = "sdk-view-rename",
-                targetPackagePrefix = targetPackagePrefix,
-            ).takeIf { it.entries().isNotEmpty() }
+            planFor(
+                AarR8Rules.xmlViewClasses(aar).filter(::allowed).toSet(),
+                viewExcludePatterns,
+                "sdk-view-rename",
+            )
         } else {
             null
         }

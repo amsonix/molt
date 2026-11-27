@@ -17,6 +17,7 @@ import io.github.amsonix.molt.internal.keep.AarResourceKeepVerifier
 import io.github.amsonix.molt.internal.keep.KeepXmlParser
 import io.github.amsonix.molt.internal.rename.RenameMapping
 import io.github.amsonix.molt.internal.aar.AarPackageMerger
+import io.github.amsonix.molt.internal.aar.AarR8Mapping
 import io.github.amsonix.molt.internal.aar.AarPackageSelfCheck
 import io.github.amsonix.molt.internal.aar.AarPackageSource
 import io.github.amsonix.molt.internal.aar.AarAapt2LinkCheck
@@ -280,6 +281,13 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         runR8(outputAar, workDir, outputDir, linkResult.keepRules)
 
         // 1) 收集改名计划（都在"名字还是原样"的时候算）
+        // r8Enabled 时就沿用 R8 给的名字（同一次混淆、同一个 __molt 前缀），
+        // 否则用 seed 派生（组件改名可以独立于 R8 开启）。
+        val r8ClassMapping = if (r8Enabled.get()) {
+            AarR8Mapping.parse(File(outputDir, "r8-mapping.txt"))
+        } else {
+            emptyMap()
+        }
         val componentPlan = AarComponentRename.plan(
             aar = outputAar,
             seed = seed.get(),
@@ -288,7 +296,8 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
             renameViews = viewRenameEnabled.get(),
             componentExcludePatterns = componentExcludePatterns.get(),
             viewExcludePatterns = viewExcludePatterns.get(),
-            targetPackagePrefix = "${namespace.get()}.__molt",
+            targetPackagePrefix = if (r8ClassMapping.isEmpty()) "${namespace.get()}.__molt" else null,
+            r8Mapping = r8ClassMapping,
         )
         val resourceResult = if (resourceNameObfuscateEnabled.get()) {
             applyResourceNameObfuscation(outputAar, outputDir)
@@ -467,6 +476,29 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     }
 
 
+    /**
+     * aapt2 的 `--proguard` 会给「layout 里出现的 View」生成 `-keep class X { <init>(...); }`，
+     * 这条比我们的 `-keep,allowobfuscation` 更严，会把 R8 改名挡掉。
+     * 决定让 R8 改名 View 时，把这几个类的 `-keep` 放宽成 `-keep,allowobfuscation`。
+     */
+    private fun relaxAaptKeepForRenamedViews(
+        aar: File,
+        aaptKeepRules: String,
+        allowR8RenameViews: Boolean,
+    ): String {
+        if (!allowR8RenameViews) return aaptKeepRules
+        val views = AarR8Rules.xmlViewClasses(aar)
+        if (views.isEmpty()) return aaptKeepRules
+        return aaptKeepRules.lineSequence().joinToString("\n") { line ->
+            val trimmed = line.trim()
+            if (trimmed.startsWith("-keep class ") && views.any { trimmed.contains(" $it ") }) {
+                line.replaceFirst("-keep class ", "-keep,allowobfuscation class ")
+            } else {
+                line
+            }
+        }
+    }
+
     private fun runR8(aar: File, workDir: File, outputDir: File, aaptKeepRules: String = "") {
         if (!r8Enabled.get()) return
         workDir.mkdirs()
@@ -478,6 +510,11 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         // 我们自己生成的公开 API 规则。它也喂给整包自己的 R8——
         // 否则用户按 AGP 标准通道声明的 keep（反射 / ServiceLoader 入口）在整包里不生效。
         val consumerRules = readEntryText(aar, "proguard.txt")
+        // 组件/View 改名如果走 R8 的名字，就先让 R8 允许给它们改名（但别删掉）。
+        // R8 没开时只能自己派生名字，此时保持严格 keep。
+        val renameViaR8 = r8Enabled.get()
+        val allowR8RenameComponents = componentRenameEnabled.get() && renameViaR8
+        val allowR8RenameViews = viewRenameEnabled.get() && renameViaR8
         rules.writeText(
             buildString {
                 append(AarR8Rules.build(
@@ -485,6 +522,8 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
                     namespace = namespace.get(),
                     publicApiPackages = publicApiPackages.get(),
                     junkPackagePrefix = junkPackagePrefix.getOrElse(""),
+                    allowObfuscateComponents = allowR8RenameComponents,
+                    allowObfuscateViews = allowR8RenameViews,
                 ))
                 val moduleRules = moduleProguardFiles.files
                     .filter { it.isFile }
@@ -504,7 +543,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
                 if (aaptKeepRules.isNotBlank()) {
                     appendLine()
                     appendLine("# --- aapt2 link --proguard ---")
-                    appendLine(aaptKeepRules.trim())
+                    appendLine(relaxAaptKeepForRenamedViews(aar, aaptKeepRules, allowR8RenameViews).trim())
                 }
             },
             Charsets.UTF_8,
