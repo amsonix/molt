@@ -110,8 +110,8 @@ internal object MoltObfuscateAarPackageWiring {
             // 「声明了公开面」有三种方式：publicApiPackages，或组件 / View 各自的 excludePatterns。
             // 三者都为空又要改名类时才拦——有人就是靠 excludePatterns 精确保护的，不该被挡。
             val declaresPublicApi = extension.aarPackage.publicApiPackages.get().any { it.isNotBlank() } ||
-                extension.componentRename.excludePatterns.get().any { it.isNotBlank() } ||
-                extension.viewRename.excludePatterns.get().any { it.isNotBlank() }
+                extension.componentRename.excludePatterns.get() != DEFAULT_RENAME_EXCLUDE_PATTERNS ||
+                extension.viewRename.excludePatterns.get() != DEFAULT_RENAME_EXCLUDE_PATTERNS
             val renamesClasses = settings.componentRenameEnabled ||
                 settings.viewRenameEnabled ||
                 extension.aarPackage.r8Enabled.getOrElse(false)
