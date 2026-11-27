@@ -33,7 +33,7 @@ internal object MoltObfuscateAarPackageWiring {
         val capitalized = variantCapitalizedName(variant.name)
         val mode = resolveMode(project, extension)
         // 自动搜集工程依赖的传递闭包：工程依赖在 POM 里没有坐标，不合并消费方就会缺类和资源。
-        val shouldMerge = extension.aarPackage.enabled.getOrElse(false) && mode == AarPackageMode.MERGE
+        val shouldMerge = mode == AarPackageMode.MERGE
         val embedPaths = if (shouldMerge) {
             resolveProjectDependencies(project, variant, extension.aarPackage.excludeDeps.get())
         } else {
@@ -276,10 +276,10 @@ internal object MoltObfuscateAarPackageWiring {
     }
 
     /** 解析 `aarPackage.mode`；写错值直接失败，避免静默退化成默认模式。 */
-    private fun resolveMode(project: Project, extension: MoltObfuscateExtension): AarPackageMode {
-        val raw = extension.aarPackage.mode.getOrElse("merge")
+    internal fun resolveMode(project: Project, extension: MoltObfuscateExtension): AarPackageMode {
+        val raw = extension.aarPackage.mode.getOrElse("off")
         return AarPackageMode.from(raw) ?: throw GradleException(
-            "molt: ${project.path} 的 aarPackage.mode 无法识别：\"$raw\"。可选值是 single / merge。",
+            "molt: ${project.path} 的 aarPackage.mode 无法识别：\"$raw\"。可选值是 off / single / merge。",
         )
     }
 
