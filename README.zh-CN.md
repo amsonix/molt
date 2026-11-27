@@ -4,7 +4,9 @@
 
 为 Android **代码与资源**提供构建期混淆保护：在常规 `assemble` / `bundle` 流程中自动注入 Junk Code、改写资源与 DEX，并输出完整 mapping。**无需额外 Gradle 任务**。
 
-适用场景：提升逆向 / 重打包成本、防止资源被自动化提取、多渠道与白标（white-label）构建隔离。
+可应用到 **application**（保护 APK/AAB）或 **library**（保护要独立交付的 AAR），同一套 `molt { }` 配置。
+
+适用场景：提升逆向 / 重打包成本、防止资源被自动化提取、多渠道与白标（white-label）构建隔离、SDK 独立交付。
 
 | 项 | 值 |
 |----|-----|
@@ -31,6 +33,12 @@
 | Keep 验包 | 可选校验 keep 资源未被误混淆 |
 
 > **执行顺序**：编译期 Junk / 资源 Overlay → R8 代码混淆 → R8 完成后改类名与资源表混淆 → 合成 mapping。
+
+**编译期改名已彻底移除**：资源名只在产物上改（app 走 `resources.arsc`，library 走合并后的整包），因此产物里永远不会出现「原名 + 副本」两份。`res/raw/keep.xml` 的文件名与资源名原样保留。
+
+**资源名混淆只在产物阶段做，但 AAR 也能做**：AAR 的 `res/` 保存的是符号名，逐模块改名会破坏跨模块引用（library 的 layout 引用依赖模块的 `@color/...`，依赖侧改名后引用就悬空）。所以单模块 AAR 不改名，而是在 `aarPackage` 合并出整包之后再改——那时全图可见，名字、`R.txt`、XML 引用可以一起换。app 侧仍然走 `resources.arsc`。
+
+**app 与 library 的差别**：多数能力在 library 上都有对应实现（改类名/字符串加密/扰动走 class 文件 ASM 改写）。library 侧的 `componentRename` / `viewRename` / `stringEncrypt` / `assetsEncrypt` **默认关闭**，需显式开启；Baseline Profile 与签名仍只属于 app 层。mapping 只写入构建输出目录，**不进入 AAR**，避免泄露原名与 seed。
 
 ## 威胁模型（安全边界）
 
@@ -79,7 +87,9 @@ plugins {
 
 > 本地开发插件本身时，可用 Composite build：`pluginManagement { includeBuild("path/to/molt") }`，app 侧 `molt { }` 配置不变。
 
-**2. 应用到 app 模块**
+**2. 应用到模块**
+
+插件应用到哪个模块，哪个模块就启用（无需额外开关）。identity：app 用 `applicationId`，library 用 `namespace`。
 
 `app/build.gradle.kts`：
 
@@ -103,6 +113,39 @@ molt {
 }
 ```
 
+> **为什么需要它**：混淆把符号移出外部契约——被混淆的名字对外不可见、跨版本也可能变。app 是终点，边界天然存在；AAR 外面还有宿主，**边界必须显式声明**。`aarPackage` 做的就是在一个半成品产物上重建这条边界，详见[文档第 1 节](docs/LIBRARY.zh-CN.md#1-核心概念包可见性与包隔离)。
+
+library 模块（SDK 独立交付）用 `aarPackage` 产出受保护的 AAR：
+
+```kotlin
+// library/build.gradle.kts
+plugins {
+    id("com.android.library")
+    id("io.github.amsonix.molt")
+}
+
+group = "com.example.sdk"        // 发布坐标（groupId）
+version = "1.2.0"                // 必填，发布时校验
+
+molt {
+    seed.set(7)                                   // 默认 namespace.hashCode()
+
+    componentRename.enabled.set(true)
+    componentRename.excludePatterns.set(listOf("com.example.sdk.PublicActivity"))
+    viewRename.enabled.set(true)
+    viewRename.excludePatterns.set(listOf("com.example.sdk.PublicView"))
+
+    aarPackage {
+        mode.set("merge")
+        minifyEnabled.set(true)                   // 在合并后的全图上跑 R8
+    }
+}
+```
+
+产物落在 `build/molt-aar/<variant>/`，含 AAR、POM、`r8-mapping.txt`、`resource-mapping.txt`。
+
+**包可见性为什么是理解这一切的前提、八个选项、公开面怎么写、注意事项与排错，见 [Library / SDK 独立交付](docs/LIBRARY.zh-CN.md)。**
+
 更多配置见 [配置模板](#配置模板) 或 [完整配置参考](docs/CONFIG.zh-CN.md)。
 
 **3. 正常构建**
@@ -111,7 +154,12 @@ molt {
 ./gradlew :app:assembleRelease
 # 或
 ./gradlew :app:bundleRelease
+# library / SDK：合并成一个受保护的 AAR + POM，落在 build/molt-aar/
+./gradlew :library:moltAarPackageRelease
+./gradlew :library:moltPublishAarPackageReleaseToMavenLocal
 ```
+
+> app 的 `assemble` / `bundle` 不会触发 library 的 AAR 变换（library 的编译期任务仍会执行）。library 的产物保护只在显式构建/发布 library AAR 时发生。
 
 ## 常用配置
 
@@ -226,11 +274,12 @@ molt {
 - **精确条目**（`@layout/foo`）：制品中存在时保留原名
 - **通配前缀**（`@drawable/ad_`*）：仅作白名单，不要求制品必含
 
-插件会自动合并 app 与依赖 library 中的 keep 文件。
+插件会自动合并 app 与依赖 library 中的 keep 文件：`res/raw/keep.xml`，以及 res/raw 目录下任意含 `tools:keep` / `tools:discard` 的 XML（与 aapt2 一致，按内容识别）。
 
 ## 产物路径
 
-默认输出根目录：`<rootProject>/build/shell-obfuscate/<variant>/`（不在 `app/build` 下）。
+app 默认输出根目录：`<rootProject>/build/shell-obfuscate/<variant>/`（不在 `app/build` 下）。
+library 的输出根目录：`<library>/build/shell-obfuscate/<variant>/`（避免与 app 同名 variant 撞路径）。mapping 只写入构建输出，**不打包进 AAR**。
 
 | 路径 | 说明 |
 |------|------|
@@ -242,6 +291,10 @@ molt {
 | `build/shell-obfuscate/<variant>/bundle-resource/resources-mapping.txt` | AAB 资源表混淆 mapping |
 | `app/build/outputs/mapping/<variant>/shell-obfuscate-mapping.txt` | **合成 mapping**（R8 + 改类名）；Crashlytics 上传目标 |
 | `app/build/shell-obfuscate/molt-junk-keep.pro` | Junk 类自动 ProGuard keep |
+| `library/build/molt-aar/<variant>/<artifactId>-<version>.aar` | 受保护的 AAR |
+| `library/build/molt-aar/<variant>/<artifactId>-<version>.pom` | 坐标 + 外部依赖 |
+| `library/build/molt-aar/<variant>/r8-mapping.txt` / `resource-mapping.txt` | 类名 / 资源名 mapping（发布时作为 classifier 附件） |
+| `library/build/molt-aar/<variant>/merge-report.txt` | 合并范围与冲突覆盖记录（通过也保留） |
 
 执行 `./gradlew :app:moltPrintVariantPlan` 可打印各 variant 开关与路径。
 
@@ -256,6 +309,8 @@ molt {
 7. **Configuration Cache**：兼容 Gradle Configuration Cache；可在 `gradle.properties` 开启 `org.gradle.configuration-cache=true`（见 [COMPATIBILITY.zh-CN.md](docs/COMPATIBILITY.zh-CN.md)）。
 8. **Crashlytics 与可复现构建**：Crashlytics Gradle 插件每次构建都会重新生成 `mapping_file_id` 资源，导致 R8（资源收缩）每次重跑、增量构建失效、产物不可字节级复现。这是预期行为，每个构建自带匹配的 mapping 上传；如需字节级复现，可固定/缓存 mapping file id（如提交 `mappingFileId.txt`）或在该构建去掉 Crashlytics 插件。
 9. **mapping 对输入敏感**：改类名 mapping 由扫描的源码（app + library 模块）重新生成，**任意源码文件变化都会整体重 roll 所有改名**。不要依赖跨构建稳定的类名；始终上传同一构建产出的合成 mapping。
+10. **library 保护独立交付场景**：library 侧改类名 / 资源名 / 字符串加密 / assets 加密默认关闭，需显式开启；`seed` 默认 `namespace.hashCode()`。SDK 公共 API 请用 `keep.xml` 或排除规则保护。
+11. **mapping 不进 AAR，但可以随产物发布**：mapping 与 seed 不写入 AAR 内部，而是留在 `build/molt-aar/<variant>/`；`moltPublishAarPackage<Variant>ToMavenLocal` 会把它作为 classifier 附件一起发（`<artifact>-<version>-r8-mapping.txt`）。消费方解崩溃栈需要它。
 
 ## 升级 AGP
 
@@ -279,6 +334,8 @@ molt {
 
 ```bash
 ./gradlew -p sample :app:assembleGoogleRelease
+# library 独立交付（需在 sample/library/build.gradle 应用 molt 插件）
+./gradlew -p sample :library:moltAarPackageRelease
 ```
 
 详见 [sample/README.md](sample/README.md)。

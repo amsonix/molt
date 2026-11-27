@@ -12,9 +12,9 @@
 |------|------|--------|------|
 | `enabled` | `Boolean` | `true` | 插件总开关 |
 | `enabledBuildTypes` | `List<String>` | `release` | 仅对列出的 buildType 生效；需要时可加入 `debug`、`alpha` 等自定义 buildType |
-| `seed` | `Int` | `applicationId.hashCode()` | 混淆随机种子；同包名保持一致 |
+| `seed` | `Int` | app：`applicationId.hashCode()`；library：`namespace.hashCode()` | 混淆随机种子；同 identity 保持一致 |
 | `keepXmlFiles` | `FileCollection` | 空 | 额外 keep.xml 文件，与自动发现合并 |
-| `autoDiscoverKeepXml` | `Boolean` | `true` | 自动扫描 app 与 library 的 `res/raw/keep.xml` |
+| `autoDiscoverKeepXml` | `Boolean` | `true` | 自动扫描 app 与 library 的 keep 文件：`res/raw/keep.xml` 及 res/raw 下含 `tools:keep` / `tools:discard` 的 XML |
 | `mergeShrinkKeepXml` | `Boolean` | `false` | 合并外部 shrink-resources 插件产出的 keep |
 | `shrinkKeepRelativePath` | `String` | `generated/shrink-resources/{variant}/res/raw/keep.xml` | shrink keep 路径模板 |
 | `shrinkKeepGenerateTaskName` | `String` | `generateShrinkKeepXml{Variant}` | shrink keep 生成任务名模板 |
@@ -22,6 +22,8 @@
 | `failOnMissingApkKeep` | `Boolean` | `true` | `verifyApkKeep` 发现缺失时 fail build |
 | `verifyBundleKeep` | `Boolean` | `false` | AAB 构建后校验 keep 资源未被混淆 |
 | `failOnMissingBundleKeep` | `Boolean` | `true` | `verifyBundleKeep` 发现缺失时 fail build |
+| `verifyAarKeep` | `Boolean` | `false` | 整包产出后校验 keep 资源未被改名（读 `R.txt` / res 条目）；非 `aarPackage` 模式下无效果 |
+| `failOnMissingAarKeep` | `Boolean` | `true` | `verifyAarKeep` 发现缺失时 fail build |
 | `useFirebaseArtifactVerifyBaseline` | `Boolean` | `false` | 启用 Firebase/google-services 内置验包 baseline |
 | `hookCrashlyticsMappingUpload` | `Boolean` | `true` | hook Crashlytics 上传任务读取合成 mapping |
 | `failOnCrashlyticsHookFailure` | `Boolean` | `false` | Crashlytics upload 接线失败时 fail build |
@@ -70,7 +72,7 @@
 | 选项 | 类型 | 默认值 | 说明 | variant 可覆盖 |
 |------|------|--------|------|----------------|
 | `enabled` | `Boolean` | `true` | 资源 overlay 开关 | ✓ |
-| `renameXmlFiles` | `Boolean` | `false` | 混淆 XML 文件名 | ✓ |
+| `renameResourceNames` | `Boolean` | `false` | **library 通道不提供**。AAR 的 `res/` 保存的是符号名，其有效性要到消费方 `aapt2 link` 时才检验，逐模块改名会破坏跨模块引用；在 library 上该设置被忽略并给出告警。资源名混淆只在最终 app 的 `resources.arsc` 阶段做 | — |
 | `injectXmlJunk` | `Boolean` | `false` | 在 layout 末尾注入注释占位 | ✓ |
 | `imageAntiDetect` | `Boolean` | `true` | 编译期图片 metadata 改写 | ✓ |
 | `imageMicroCompress` | `Boolean` | `true` | 图片微压缩总开关 | — |
@@ -176,6 +178,31 @@ R8 完成后，替换 layout / navigation XML 中**自定义 View** 的类名（
 | `excludePatterns` | `List<String>` | `*.debug.*`, `*Hilt_*`, `*_HiltModules*` | 不参与改名的类名 glob | — |
 | `excludeResXmlEntryPatterns` | `List<String>` | 内置广告 SDK layout 规则 | 跳过改写的 layout 路径 glob | — |
 
+## `aarPackage { }`
+
+library 模块的整包（fat AAR）模式：把模块与运行时闭包里的工程依赖合并成一个受保护的 AAR 并发布。
+**这是 library 唯一的产物保护通道**——不开时 library 只享有编译期能力（Junk / 资源 overlay / keep.xml / Fog）。
+
+完整使用说明见 [Library / SDK 独立交付](LIBRARY.zh-CN.md)。
+
+| 选项 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `mode` | `String` | `off` | `off` = 不启用；`merge` = 合并运行时闭包里的工程依赖（含传递）；`single` = 单模块模式。写错值直接失败 |
+| `excludeDeps` | `List<String>` | `[]` | 不合并的工程模块，如 `[":shared"]` |
+| `artifactId` | `String` | `project.name` | 产物 artifactId；groupId / version 用 Gradle 的 `group` / `version` |
+| `proguardFiles` | `List<String>` | `[]` | 给整包 R8 的规则文件；空则由 `buildTypes.<variant>.proguardFiles` 反射读取 |
+| `mappingFile` | `File` | 未设置 | 上一版 `r8-mapping.txt`，走 `-applymapping` 钉住已分配的名字 |
+| `conflictPolicy` | `String` | `fail` | 合并冲突策略：`fail` / `firstWins`（旧值 `hostWins` 仍接受） |
+| `minifyEnabled` | `Boolean` | `false` | 在合并后的全图上跑 AGP 内嵌的 R8（shrink + 类名混淆）。**不能与 AGP 的 `minifyEnabled` 同时开** |
+| `verifyResources` | `Boolean` | `true` | 用 aapt2 link 校验资源引用闭合，并取其 `--proguard` 规则 |
+
+相关任务：
+
+```bash
+./gradlew :library:moltAarPackageRelease                      # 产出 build/molt-aar/<variant>/
+./gradlew :library:moltPublishAarPackageReleaseToMavenLocal   # 发布 AAR + POM + 两份 mapping
+```
+
 ## `variantConfig { create("<variant>") { } }`
 
 按 variant 名（如 `googleRelease`）覆盖全局配置。variant 名 = flavor + buildType 拼接（全小写）。
@@ -201,7 +228,7 @@ variantConfig {
 |------|----------|
 | （顶层） | `seed` |
 | `junkCode` | `enabled`, `profile`, `packageCount`, `classCount`, `methodsPerClass`, `activityCountPerPackage`, `excludeActivityJavaFile`, `mergeJunkManifest`, `resPrefix` |
-| `resourceObfuscate` | `enabled`, `renameXmlFiles`, `injectXmlJunk`, `imageAntiDetect`, `imagePngMicroCompress`, `imageJpegMicroCompress`, `incrementalOverlay` |
+| `resourceObfuscate` | `enabled`, `injectXmlJunk`, `imageAntiDetect`, `imagePngMicroCompress`, `imageJpegMicroCompress`, `incrementalOverlay` |
 | `bundleResourceObfuscate` | `enabled`, `obfuscateApk` |
 | `componentRename` | `enabled` |
 | `stringEncrypt` | `enabled` |

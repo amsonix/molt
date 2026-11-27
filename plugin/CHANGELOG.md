@@ -1,5 +1,56 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **library 模块支持**：插件可应用到 `com.android.library`，复用 app 侧的编译期能力（Junk Code、资源 overlay、keep 发现、Fog 源码生成）
+- **SDK 整包模式（`aarPackage`）**：把入口模块与 embed 的工程依赖合并成一个 AAR 再统一保护——命名空间归一、依赖 R 引用重映射、按 name 粒度合并 values/R.txt/manifest/assets/libs、合并前后各一次自检、R8 全程序、资源名混淆、组件与 View 改名（public API 自动排除）、consumer `proguard.txt`、POM、`moltPublishSdkPackage<Variant>ToMavenLocal`、keep 验包
+- library AAR keep 验包：`verifyAarKeep` / `failOnMissingAarKeep`（默认关闭 / 默认 fail）
+- library mapping 只写入 `build/shell-obfuscate/<variant>/aar-mapping/`，**不进入 AAR**，避免原名与 seed 泄露
+- AAR transform 标记 `@CacheableTask`，新写入的 zip/jar 条目使用固定时间戳保证字节可复现
+
+### Changed
+
+- **`aarPackage.exclude` 改名 `excludeDeps`**：和 `mergeDeps` 成对，一眼看出它排除的是依赖而不是别的东西
+- **坐标默认值更合理**：新增可选的 `aarPackage.groupId`，默认取本模块 **namespace**（此前取 `project.group`，未显式配置时只是根工程名如 `molt-sample`，作为发布坐标没有意义）；`artifactId` 仍默认 `project.name`，`version` 仍默认 `project.version`。版本解析为 `unspecified` 时不再在配置期失败——本地 assemble 只告警，**发布任务**才失败
+- **`aarPackage.baseMapping` 改名 `mappingFile`**：它就是一个映射文件输入，`File` 类型配 `xxxFile` 比 `xxxMapping` 更符合 Gradle 习惯（同块里已有 `proguardFiles`）
+- **`aarPackage` 的 `enabled` 并入 `mode`**（`off` / `single` / `merge`，默认 `off`）：这两个开关本来就描述同一件事，合并后 aarPackage 只剩 8 个选项
+- **`aarPackage.mergeDeps` 改为 `mode`**（`merge` / `single`）：它决定的是一整套打包行为（合并范围、自检严格度、R8 视野、交付形态），不只是"要不要合并依赖"。写错值直接失败，不会静默退化成默认模式
+- **`aarPackage` 选项重排**：11 → 9 个
+  - 删除 `groupId` / `version`（坐标回归 Gradle 的 `group` / `version`，与 `maven-publish` 一致）；`artifactId` 仍保留（Gradle 没有这个概念）
+  - `applyMapping` → `baseMapping`（与 `proguardFiles` 并列时名词更顺）
+  - `resourceConflictPolicy` → `conflictPolicy`（去掉冗余的 resource）
+  - `r8Enabled` → `minifyEnabled`（与 AGP 的 `minifyEnabled` 同名同义，用户不用再记一套）
+  - `linkCheckEnabled` → `verifyResources`（去黑话，与顶层 `verify*Keep` 家族一致）
+  - 冲突策略值 `hostWins` → `firstWins`（`host` 易与"宿主 app"混；旧值仍接受）
+- **`resourceObfuscate.renameXmlFiles` 改为 deprecated 兼容位**：属性保留（避免旧脚本报 unknown property），但设成 true 只会在构建期告警、不产生任何效果。下个大版本删除
+- **公开面改用标准通道，删除两个 DSL 选项**：`aarPackage.publicApiPackages` 与 `aarPackage.keepResources` 移除。类写 `proguard-rules.pro` + `consumer-rules.pro`，组件/View 写 `excludePatterns`，资源写 `keep.xml`。配套新增构建期检查：工程 proguard 规则里的 `-keep class` 若在 AAR 的 `proguard.txt` 里没有覆盖，逐条告警（漏写 consumer-rules 是本轮之前唯一会静默坏在消费方的路径）。`aarPackage` 现在 10 个选项
+- **mapping 随产物发布**：`moltPublishAarPackage<Variant>ToMavenLocal` 除 AAR/POM 外，还按 Maven classifier 约定把 `r8-mapping.txt` / `resource-mapping.txt` 发成 `<artifact>-<version>-r8-mapping.txt`、`-resource-mapping.txt`。使用方解崩溃栈需要它，留在 build/ 里等于发出去就丢了
+- **新增 `aarPackage.applyMapping`**：把上一版的 `r8-mapping.txt` 交给 R8 的 `-applymapping`，让已分配的名字保持不变。实测手写一份 `LibraryActivity -> __molt.zzz` 后，R8 与 manifest 回写都照它执行
+- **组件/View 改名改用 R8 的 mapping**：`r8Enabled` 时 R8 规则里对被改名的组件/View 用 `-keep,allowobfuscation`（不删、允许改名），改名阶段直接读 `r8-mapping.txt` 取新名字，不再自己派生——两套命名合成一套，都在 `<namespace>.__molt` 下。aapt2 给 View 生成的 `-keep` 会挡住改名，需要时同步放宽成 `-keep,allowobfuscation`。`r8Enabled=false` 时仍用 seed 派生，组件改名可以独立于 R8 开启
+- **publicApiPackages 变成硬前置**：开启 `aarPackage` 又没声明它、同时会改名类（组件/View 默认开启，或 r8Enabled）时直接失败。实测证明 proguard 规则拦不住 molt 自己的组件改名阶段——`-keep class com.example.shell.lib.** { *; }` 写进 proguard-rules.pro 后，`LibraryActivity` / `LibraryView` 仍然被改成 `__molt/cq8/a0/t1`
+- **compileOnly 工程依赖告警**：只出现在编译期的工程模块既不会被合并进 AAR，POM 也表达不了，消费方编译期会缺类。现在用「编译闭包 − 运行时闭包」识别并提示（合法场景是消费方自己提供，所以只 warn）
+- **新增 `aarPackage.proguardFiles`**：显式声明整包 R8 用的规则文件（对齐 DexGuard 的 `configuration`/`defaultConfiguration`）。不声明时自动读 `buildTypes.<variant>.proguardFiles`，声明后只用列出的——想摆脱对 AGP 内部 getter 的依赖时用它
+- **整包 R8 读取工程的 proguard 规则**：`buildTypes.<variant>.proguardFiles`（`proguard-rules.pro` 等）之前完全没被读，作者的反射入口规则对整包 R8 无效。AGP 公开 DSL 只有 setter，改为反射读内部 `BuildType.getProguardFiles()`，读不到就当没有
+- **产物版本未设置时直接失败**：`artifactId` / `version` 默认沿用 Gradle 的 `project.name` / `project.version`，但 `project.version` 没设时是 `unspecified`——之前会静默产出 `library-unspecified.aar` 和 `<version>unspecified</version>` 的 POM。现在构建期报错并给出两种修法
+- **资源名按 namespace 分区**：`AarResourceRenamer` 生成的名字改成以两字母指纹（由 namespace 派生）开头——资源名在宿主里是 `type/name` 平铺，没法像类那样用包隔离，两个各自混淆过的 SDK 撞到同一个短名时宿主合并会报 `DuplicateRelativeFileException`。不同 namespace 现在不可能撞（同指纹概率 1/676，叠加原概率后约 7e-7）
+- **AAR 资源短名加长**：`nextResourceName` 增加 `letters` 参数（`@JvmOverloads`，Java 调用点 `ApkResourceTableRewriter` 不受影响），整包改名走 `3..5` 个字母 → 总长 5..7。单类型名字空间从约 158 万升到约 4100 万，多个混淆包同时被消费时资源撞名概率从 ~1.3% 降到 ~0.05%
+- **合并范围改用运行时闭包**：`compileConfiguration` 看不到上游 `implementation` 声明的传递依赖（样例 `library -> resources -> core -> base` 实测只拿到 `[:library, :resources]`，运行时闭包才是四个全有）。用错会把子模块漏在包外，消费方 `NoClassDefFoundError`
+- **`aarPackage.embed` 换成自动合并**：新增 `mergeDeps`（默认 `true`）——从编译类路径的解析结果里取工程依赖的传递闭包，不再手写路径列表；已单独发布的模块用 `exclude` 排除。同时修掉 POM 收集：原来读 `compileConfiguration.dependencies`（样例实测恒为 0 条），现在读解析结果的直接外部模块，POM 终于会写出 `<dependencies>`
+- **aapt2 link 作为引用分析器**：自检不再只靠正则——编译+链接一遍合并后的 res，用 aapt2 的诊断做权威判定（整包 `fail`、单模块 `WARN`），并把它 `--proguard` 生成的 keep 规则喂给 R8（比正则的整类 keep 更精确）。aapt2 拉不到时自动跳过。新增 `aarPackage.linkCheckEnabled`（默认 `true`）
+- **R8 改为调用 AGP 内嵌的那一份**：`com.android.tools.build:builder` 里带着完整 R8，插件 `compileOnly(AGP)` 之后可直接 `R8.run(R8Command)`。删除 `aarPackage.r8Version` DSL 与 `moltR8` 依赖解析——不再下载 21MB、不再 fork 进程。代价是 R8 版本跟随 AGP（8.0.2 → R8 8.0.46，9.3.x → 9.3.16），同一份 keep 规则在不同 AGP 上产出可能略有差异
+- **移除编译期改名管线（`renameXmlFiles`）**：它只能在 source set 里加副本、改不到 values、也改不了代码引用，且产物阶段早已用 arsc / 整包改名取代。同时删除随之失效的 `dropRenamedOriginals`、`xml-rename.txt` 报告与 overlay 映射增量缓存；sample 里因此少了一份重复的 XML 资源
+- **移除单模块 AAR 变换**：library 模块不再产出「受保护的 AAR」。单模块改名无法与整条依赖图保持一致（资源名混淆根本不能做，类名/字符串加密又受公开契约限制），产物改写统一收敛到 `aarPackage` 整包模式；相关开关在非整包模式下会明确告警
+- **library 通道不再提供 AAR 资源名混淆**：AAR 的 `res/` 保存符号名，其有效性要到消费方 `aapt2 link` 时才检验，逐模块改名会破坏跨模块引用（library 引用依赖模块的颜色/图标后必然悬空）。`resourceObfuscate.renameResourceNames` 在 library 上被忽略并告警；资源名混淆只在最终 app 的 `resources.arsc` 阶段做
+- 共享配置构造抽成 `PostR8ConfigFactory`；wiring 的 `ApplicationVariant` 泛化为 `Variant` + identity（app=`applicationId`，library=`namespace`）
+- library 侧 `componentRename` / `viewRename` / `stringEncrypt` / `assetsEncrypt` / `verifyAarKeep` 默认关闭；保护 SDK 公共 API 优先
+- 无 res 目录的 library 不再因空 `inputResDirs` 构建失败，改为写空报告跳过 overlay
+
+### Fixed
+
+- AAR 资源名改名引擎：`<style>` 块内的 `<item name="android:background">` 是样式属性赋值，之前被当成资源声明改名，产出 link 时报 `style attribute 'attr/xxx' not found` 的坏 AAR；`<item name="x" type="id"/>` 带显式 `type` 才是资源声明，之前被错误归到 `item/` 类型，导致 `R.txt` 与 `values.xml` 名字不一致
+
 ## 1.2.0 — 2026-08-12
 
 ### Fixed
