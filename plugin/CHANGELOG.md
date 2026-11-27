@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.3.0
+
+发布前新增：`scripts/upgrade-continuity.sh`——用上一版产出的 `r8-mapping.txt` 走
+`aarPackage.mappingFile` 重新构建，验证 `-applymapping` 真的把已分配的名字钉住
+（哨兵成员名必须出现、对照构建必须消失）。注意该脚本只证伪"接线是否生效"；
+sample 里所有类都被 keep，R8 不分配类名，因此**真实类名漂移未被覆盖**。
+
 
 ### Added
 
