@@ -72,6 +72,10 @@ class MoltObfuscatePlugin : Plugin<Project> {
                 if (extension.assetsProtect.enabled.getOrElse(false)) add("assetsProtect")
                 if (extension.dexPerturb.enabled.getOrElse(false)) add("dexPerturb")
                 if (extension.verifyAarKeep.getOrElse(false)) add("verifyAarKeep")
+                if (extension.verifyApkKeep.getOrElse(false)) add("verifyApkKeep")
+                if (extension.verifyBundleKeep.getOrElse(false)) add("verifyBundleKeep")
+                if (extension.syncBaselineProfile.getOrElse(false)) add("syncBaselineProfile")
+                if (extension.hookCrashlyticsMappingUpload.getOrElse(false)) add("hookCrashlyticsMappingUpload")
             }
             if (unused.isNotEmpty()) {
                 project.logger.warn(
@@ -174,6 +178,15 @@ class MoltObfuscatePlugin : Plugin<Project> {
     }
 
     private fun configureApplication(project: Project, extension: MoltObfuscateExtension) {
+        // DSL 块在 apply 之后才执行，必须延后到 afterEvaluate 才能读到用户设置
+        project.afterEvaluate {
+            if (extension.aarPackage.enabled.getOrElse(false)) {
+                project.logger.warn(
+                    "molt: ${project.path} 是 application 模块，aarPackage 在这里不生效（它只产出 AAR）。" +
+                        "该配置被忽略——app 的产物保护由 app 通道自身完成。",
+                )
+            }
+        }
         val androidComponents = project.extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
         // AGP 9 移除了旧 com.android.build.gradle.AppExtension 注册；统一走稳定新 DSL。
         val android = project.extensions.getByType(ApplicationExtension::class.java)
