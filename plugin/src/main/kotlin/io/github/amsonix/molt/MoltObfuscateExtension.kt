@@ -668,7 +668,7 @@ abstract class AarPackageExtension @Inject constructor(
      * 作用：让已经分配过的名字保持不变——同一个版本重新构建、或小版本迭代时，
      * 已发布产物里的类名不会漂移。没出现在这份 mapping 里的类仍由 R8 正常分配。
      */
-    val baseMapping: org.gradle.api.file.RegularFileProperty =
+    val mappingFile: org.gradle.api.file.RegularFileProperty =
         project.objects.fileProperty()
 
     /**

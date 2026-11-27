@@ -174,7 +174,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     @get:InputFile
     @get:Optional
     @get:PathSensitive(PathSensitivity.ABSOLUTE)
-    abstract val baseMapping: RegularFileProperty
+    abstract val mappingFile: RegularFileProperty
 
     /** 工程自己在 buildType 里声明的 proguard 规则（`proguard-rules.pro` 等）。 */
     @get:InputFiles
@@ -492,7 +492,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         val allowR8RenameViews = viewRenameEnabled.get() && renameViaR8
         rules.writeText(
             buildString {
-                baseMapping.orNull?.asFile?.takeIf { it.isFile }?.let { mapping ->
+                mappingFile.orNull?.asFile?.takeIf { it.isFile }?.let { mapping ->
                     appendLine("-applymapping ${mapping.absolutePath}")
                 }
                 append(AarR8Rules.build(
