@@ -35,23 +35,47 @@ echo "== AAB 往返验证（bundletool build-apks）=="
 AAPT2=$(ls -d "$SDK_HOME"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1)
 [ -n "$AAPT2" ] && [ -x "$AAPT2" ] || skip "找不到 aapt2（需要 Android SDK build-tools）"
 
-# 用 Gradle 解析 bundletool 的完整 classpath（缓存里的 jar 是 thin jar）
-cat > "$WORK/settings.gradle.kts" <<'EOF'
+# 用 Gradle 解析 bundletool 的完整 classpath（缓存里的 jar 是 thin jar）。
+# 版本要试多个：AGP 8.0.2 拉的是 1.13.2，8.13 拉的是 1.17.2，CI 上先命中的是哪个取决于缓存。
+CP=""
+for version in ${MOLT_BUNDLETOOL_VERSIONS:-1.17.2 1.13.2}; do
+  cat > "$WORK/settings.gradle.kts" <<'EOF'
 rootProject.name = "molt-bundletool"
 EOF
-cat > "$WORK/build.gradle.kts" <<'EOF'
+  cat > "$WORK/build.gradle.kts" <<EOF
 repositories { google(); mavenCentral() }
 val bt: Configuration by configurations.creating
-dependencies { bt("com.android.tools.build:bundletool:1.17.2") }
+dependencies { bt("com.android.tools.build:bundletool:$version") }
 tasks.register("printClasspath") {
     doLast { println(bt.files.joinToString(":") { it.absolutePath }) }
 }
 EOF
-if ! "$GRADLEW" -p "$WORK" printClasspath --console=plain --offline -q > "$WORK/cp.txt" 2>"$WORK/cp.err"; then
-  skip "解析 bundletool 失败（离线缓存里没有）：$(tail -1 "$WORK/cp.err")"
+  if "$GRADLEW" -p "$WORK" printClasspath --console=plain --offline -q > "$WORK/cp.txt" 2>"$WORK/cp.err"; then
+    CP=$(tail -1 "$WORK/cp.txt")
+    [ -n "$CP" ] && { echo "  bundletool ${version}（离线缓存）"; break; }
+  fi
+  printf '  （bundletool %s 离线不可用）\n' "$version"
+done
+# 离线都没有时再走一次在线解析：CI 的 Gradle 缓存是冷的，
+# 只认离线会让这条检查在 CI 上永远跳过（跳过不等于通过）
+if [ -z "$CP" ]; then
+  for version in ${MOLT_BUNDLETOOL_VERSIONS:-1.17.2 1.13.2}; do
+    cat > "$WORK/build.gradle.kts" <<EOF
+repositories { google(); mavenCentral() }
+val bt: Configuration by configurations.creating
+dependencies { bt("com.android.tools.build:bundletool:$version") }
+tasks.register("printClasspath") {
+    doLast { println(bt.files.joinToString(":") { it.absolutePath }) }
+}
+EOF
+    if "$GRADLEW" -p "$WORK" printClasspath --console=plain -q > "$WORK/cp.txt" 2>"$WORK/cp.err"; then
+      CP=$(tail -1 "$WORK/cp.txt")
+      [ -n "$CP" ] && { echo "  bundletool ${version}（在线下载）"; break; }
+    fi
+    printf '  （bundletool %s 在线解析也失败：%s）\n' "$version" "$(tail -1 "$WORK/cp.err")"
+  done
 fi
-CP=$(tail -1 "$WORK/cp.txt")
-[ -n "$CP" ] || skip "bundletool classpath 为空"
+[ -n "$CP" ] || skip "解析 bundletool 失败（离线与在线都不可用）"
 ok "bundletool classpath：$(echo "$CP" | tr ':' '\n' | wc -l | tr -d ' ') 个 jar"
 
 if ! java -cp "$CP" com.android.tools.build.bundletool.BundleToolMain version > "$WORK/version.txt" 2>&1; then
