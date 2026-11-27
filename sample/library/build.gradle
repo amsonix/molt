@@ -57,7 +57,7 @@ molt {
     verifyAarKeep.set(true)
 
     aarPackage {
-        enabled.set(true)
+        mode.set('merge')
         minifyEnabled.set(true)
     }
 }
