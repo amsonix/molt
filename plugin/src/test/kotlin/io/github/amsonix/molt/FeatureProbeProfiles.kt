@@ -162,6 +162,34 @@ object FeatureProbeProfiles {
 
     private fun applyStringFogAssets(root: File) {
         // 标记字符串：非标识符形态才会被加密。
+        // 同时读一个被加密的 asset，并注册第二个 Activity——
+        // 前者验证"加密 asset 在运行时能解密读出"，后者验证"非 launcher 的改名组件能实例化"。
+        AgpTestFixture.write(
+            root,
+            "app/src/main/assets/probe_secret.txt",
+            "molt-asset-plain:asset-probe-ok",
+        )
+        AgpTestFixture.write(
+            root,
+            "app/src/main/java/fixture/app/SecondActivity.java",
+            """
+            package fixture.app;
+            public class SecondActivity extends android.app.Activity {
+                @Override
+                protected void onCreate(android.os.Bundle savedInstanceState) {
+                    super.onCreate(savedInstanceState);
+                    android.util.Log.i("MoltProbe", "molt second activity marker");
+                }
+            }
+            """.trimIndent(),
+        )
+        val manifest = File(root, "app/src/main/AndroidManifest.xml")
+        manifest.writeText(
+            manifest.readText().replace(
+                "</application>",
+                "    <activity android:name=\".SecondActivity\" android:exported=\"true\" />\n    </application>",
+            ),
+        )
         AgpTestFixture.write(
             root,
             "app/src/main/java/fixture/app/MainActivity.java",
@@ -175,7 +203,26 @@ object FeatureProbeProfiles {
                 protected void onCreate(android.os.Bundle savedInstanceState) {
                     super.onCreate(savedInstanceState);
                     android.util.Log.i("MoltProbe", marker());
+                    try (java.io.InputStream in = getAssets().open("probe_secret.txt")) {
+                        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                        byte[] buffer = new byte[512];
+                        int read;
+                        while ((read = in.read(buffer)) > 0) { out.write(buffer, 0, read); }
+                        android.util.Log.i("MoltProbe", "asset=" + out.toString("UTF-8"));
+                    } catch (Throwable error) {
+                        android.util.Log.e("MoltProbe", "asset-read-failed", error);
+                    }
                 }
+            }
+            """.trimIndent(),
+        )
+        // 打开 assets 加密，让 probe_secret.txt 在 APK 里是密文、运行时由生成的解密器读出。
+        appendMoltBlock(
+            root,
+            """
+            assetsEncrypt {
+                enabled.set(true)
+                filePatterns.set(["probe_secret.txt"])
             }
             """.trimIndent(),
         )
