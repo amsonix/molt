@@ -104,6 +104,23 @@ internal object MoltObfuscateAarPackageWiring {
                         "也不会混淆内部类名（资源名混淆不受影响）。",
                 )
             }
+            // 组件/View 改名默认开启，而且**proguard 规则管不住它**（那是 molt 自己的 ASM 阶段，
+            // 只看 publicApiPackages）。不声明公开面就产出 AAR，等于把宿主要按名引用的
+            // Activity/View 改掉——实测 proguard-rules.pro 里写 -keep 也拦不住。
+            val declaresPublicApi = extension.aarPackage.publicApiPackages.get()
+                .any { it.isNotBlank() }
+            val renamesClasses = settings.componentRenameEnabled ||
+                settings.viewRenameEnabled ||
+                extension.aarPackage.r8Enabled.getOrElse(false)
+            if (!declaresPublicApi && renamesClasses) {
+                throw GradleException(
+                    "molt: ${project.path} 开启了 aarPackage 但没声明 publicApiPackages。" +
+                        "组件/View 改名默认开启且 proguard 规则拦不住，宿主要按名引用的" +
+                        " Activity / View 会被改掉。" +
+                        "请声明公开 API 的包前缀（如 publicApiPackages.set(['com.example.sdk.api'])），" +
+                        "或显式关闭 componentRename / viewRename 并保持 r8Enabled = false。",
+                )
+            }
             publicApiPackages.set(extension.aarPackage.publicApiPackages)
             keepResources.set(extension.aarPackage.keepResources)
             val declaredProguardFiles = extension.aarPackage.proguardFiles.get()
