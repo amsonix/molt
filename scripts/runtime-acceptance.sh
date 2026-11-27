@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# library 整包通道的真机验收（B 通道）：装宿主 APK，启动它，看它有没有按预期落地。
+#
+# 验什么（宿主 MainActivity 由 scripts/regression.sh --consumer 生成）：
+#   1. keep-resource  → AAR 里 keep.xml 保住的资源名，运行时按名仍能查到
+#   2. sdk-component  → AAR 声明的组件（名字可能已被改）能被找到并启动
+#   3. provider       → AAR 里的 ContentProvider（加密 asset 解密入口）在进程启动时
+#                       被系统自动实例化；它挂了就是"一启动就崩"，这里会看到 FATAL
+#
+# 用法：
+#   scripts/runtime-acceptance.sh                     # 用回归生成的宿主 debug 包
+#   scripts/runtime-acceptance.sh --release           # 用宿主 release 包（开 R8，验 consumer rules）
+#   scripts/runtime-acceptance.sh --apk <path>        # 指定 APK
+#   scripts/runtime-acceptance.sh --keep              # 不卸载
+#
+# 无设备时**明确跳过**（退出 0），打印原因，不假装通过。
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HOST="${TMPDIR:-/tmp}/molt-consumer"
+PKG="com.host.app"
+APK=""
+KEEP=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --release) APK="$HOST/app/build/outputs/apk/release/app-release-unsigned.apk"; shift ;;
+    --apk) APK="$2"; shift 2 ;;
+    --keep) KEEP=1; shift ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    *) echo "unknown arg: $1"; exit 2 ;;
+  esac
+done
+
+fail() { printf '  \033[31m✗\033[0m %s\n' "$1"; exit 1; }
+ok()   { printf '  \033[32m✓\033[0m %s\n' "$1"; }
+skip() { printf '  \033[33m-\033[0m %s\n' "$1"; exit 0; }
+
+SDK_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+ADB="$SDK_HOME/platform-tools/adb"
+[ -x "$ADB" ] || ADB=$(command -v adb 2>/dev/null || true)
+[ -n "$ADB" ] || skip "找不到 adb（设置 ANDROID_HOME 或把 platform-tools 放进 PATH）"
+
+online=$("$ADB" devices | awk -F'\t' '$2 == "device" {print $1}' | head -1)
+[ -n "$online" ] || skip "没有已连接的设备/模拟器（adb devices 为空）"
+ok "设备：$online"
+
+if [ -z "$APK" ]; then
+  for candidate in \
+    "$HOST/app/build/outputs/apk/debug/app-debug.apk" \
+    "$HOST/app/build/outputs/apk/release/app-release-unsigned.apk"; do
+    [ -f "$candidate" ] && APK="$candidate" && break
+  done
+fi
+[ -n "$APK" ] && [ -f "$APK" ] || skip "找不到宿主 APK（先跑 scripts/regression.sh --consumer）"
+ok "APK：$(basename "$APK")（$(wc -c < "$APK" | tr -d ' ') bytes）"
+
+echo "== library 整包通道真机验收 =="
+
+"$ADB" logcat -c >/dev/null 2>&1
+install_out=$("$ADB" install -r "$APK" 2>&1)
+case "$install_out" in
+  *Success*) ok "安装成功" ;;
+  *) printf '%s\n' "$install_out" | sed 's/^/    /'; fail "安装失败" ;;
+esac
+
+# 清掉旧进程，确保这次看到的是新启动
+"$ADB" shell am force-stop "$PKG" >/dev/null 2>&1
+start_out=$("$ADB" shell am start -W -n "$PKG/.MainActivity" 2>&1)
+
+log=""
+for _ in $(seq 1 15); do
+  sleep 1
+  log=$("$ADB" logcat -d -s molt-acceptance 2>/dev/null)
+  case "$log" in
+    *keep-resource=*sdk-*) break ;;
+  esac
+done
+
+crash=$("$ADB" logcat -d -b crash 2>/dev/null)
+pid=$("$ADB" shell pidof "$PKG" 2>/dev/null | tr -d '\r')
+
+diagnostic() {
+  echo "    start >>>"
+  printf '%s\n' "$start_out" | sed 's/^/      /'
+  echo "    molt-acceptance >>>"
+  printf '%s\n' "$log" | sed 's/^/      /'
+  echo "    crash >>>"
+  printf '%s\n' "$crash" | sed 's/^/      /'
+  echo "    pid=$pid"
+}
+
+case "$log" in
+  *keep-resource=ok*) ok "keep 资源在运行时按名可查（keep-resource=ok）" ;;
+  *keep-resource=*)   diagnostic; fail "keep 资源查到了但读不出来（keep-resource=not-found）" ;;
+  *)                  diagnostic; fail "宿主没有输出 keep-resource，可能启动即崩（见 crash）" ;;
+esac
+
+case "$log" in
+  *sdk-start=ok*) ok "AAR 里改名后的组件可被实例化（sdk-start=ok）" ;;
+  *sdk-component=not-found*) diagnostic; fail "合并后的 manifest 里找不到 AAR 组件" ;;
+  *) diagnostic; fail "AAR 组件启动失败（见 crash）" ;;
+esac
+
+if printf '%s' "$crash" | grep -q "FATAL"; then
+  diagnostic
+  fail "启动过程出现 FATAL（ContentProvider 或组件实例化失败）"
+fi
+ok "无 FATAL 崩溃"
+
+[ -n "$pid" ] || { diagnostic; fail "进程已退出"; }
+ok "进程存活（pid=${pid}）"
+
+if [ "$KEEP" = "1" ]; then
+  printf '  （--keep：保留已安装的包）\n'
+else
+  "$ADB" uninstall "$PKG" >/dev/null 2>&1
+fi
+
+echo
+echo "  通过：AAR 通道在真机上的三段（keep 资源 / 改名组件 / provider 初始化）都成立。"

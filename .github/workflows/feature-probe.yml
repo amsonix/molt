@@ -208,7 +208,17 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
-            MOLT_FEATURE_PROBE=F19-runtime-smoke RUN_SHELL_TRANSFORM_E2E=1 ./gradlew :plugin:moltObfuscateFeatureProbeTest --no-daemon
+            set -e
+            # 1) app 通道运行时：临时工程 -> 构建 -> 装包 -> 日志断言
+            MOLT_FEATURE_PROBE=F19-runtime-smoke RUN_SHELL_TRANSFORM_E2E=1 \
+              ./gradlew :plugin:moltObfuscateFeatureProbeTest --no-daemon
+            # 2) library 整包通道运行时：生成宿主工程 -> 发布 AAR -> 宿主构建 -> 装包 -> 断言
+            #    宿主 MainActivity 验证 keep 资源按名可查、改名组件可实例化，
+            #    以及 AAR 里的 ContentProvider 在进程启动时被系统正常初始化
+            ./scripts/regression.sh --consumer > /tmp/consumer-build.log 2>&1 || {
+              tail -60 /tmp/consumer-build.log; exit 1;
+            }
+            ./scripts/runtime-acceptance.sh
 
       - name: Runtime smoke diagnostics
         if: always() && steps.probe.outcome == 'failure'

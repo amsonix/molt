@@ -17,12 +17,14 @@ FAST=0
 CONSUMER=0
 AGP_MATRIX=0
 AAB_CHECK=0
+RUNTIME=0
 for arg in "$@"; do
   case "$arg" in
     --fast) FAST=1 ;;
     --consumer) CONSUMER=1 ;;
     --agp-matrix) AGP_MATRIX=1 ;;
     --aab) AAB_CHECK=1 ;;
+    --runtime) RUNTIME=1 ;;
     -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
     *) echo "unknown arg: $arg"; exit 2 ;;
   esac
@@ -132,7 +134,7 @@ if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \
         if [ "$first" = "$second" ]; then
           ok "可复现：两次构建的 APK 字节一致"
         else
-          bad "APK 不可复现（$first != $second）"
+          bad "APK 不可复现（$first != ${second}）"
         fi
       else
         bad "可复现性验证的第二次构建失败 → /tmp/molt-regression-repro.log"
@@ -323,11 +325,11 @@ public class MainActivity extends Activity {
             } else {
                 String keepValue = getString(keepId);
                 report.append("keep-resource=ok(").append(keepValue).append(")\n");
-                Log.i(TAG, "keep-resource ok: " + keepValue);
+                Log.i(TAG, "keep-resource=ok:" + keepValue);
             }
         } catch (Throwable error) {
             report.append("keep-resource=FAILED\n");
-            Log.e(TAG, "keep-resource broken", error);
+            Log.e(TAG, "keep-resource=error", error);
         }
 
         try {
@@ -344,16 +346,16 @@ public class MainActivity extends Activity {
             }
             if (sdkComponent == null) {
                 report.append("sdk-component=not-found\n");
-                Log.w(TAG, "sdk-component not found in merged manifest");
+                Log.w(TAG, "sdk-component=not-found");
             } else {
                 report.append("sdk-component=").append(sdkComponent).append("\n");
-                Log.i(TAG, "starting sdk component " + sdkComponent);
+                Log.i(TAG, "sdk-component=" + sdkComponent);
                 try {
                     startActivity(new Intent().setClassName(getPackageName(), sdkComponent));
                     report.append("sdk-start=ok\n");
                 } catch (Throwable error) {
                     report.append("sdk-start=FAILED\n");
-                    Log.e(TAG, "sdk component failed to start", error);
+                    Log.e(TAG, "sdk-start=FAILED", error);
                 }
             }
         } catch (Throwable error) {
@@ -432,6 +434,20 @@ EOF
   fi
 else
   printf '  （--consumer：跳过；这是唯一能证明 AAR 真能被宿主使用的检查）\n'
+fi
+
+# ---------------------------------------------------------------- AAR 真机验收
+if [ "$RUNTIME" = "1" ]; then
+  step "7/7 AAR 通道真机验收（--runtime）"
+  if "$ROOT/scripts/runtime-acceptance.sh" > /tmp/molt-regression-runtime.log 2>&1; then
+    if grep -q "通过：AAR 通道" /tmp/molt-regression-runtime.log; then
+      ok "AAR 真机验收通过（keep 资源 / 改名组件 / provider 初始化）"
+    else
+      printf '  （%s）\n' "$(grep -m1 -E "没有已连接的设备|找不到宿主 APK" /tmp/molt-regression-runtime.log)"
+    fi
+  else
+    bad "AAR 真机验收失败 → /tmp/molt-regression-runtime.log"
+  fi
 fi
 
 # ---------------------------------------------------------------- 汇总

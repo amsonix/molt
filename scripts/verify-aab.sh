@@ -30,7 +30,7 @@ skip() { printf '  \033[33m-\033[0m %s\n' "$1"; exit 0; }
 
 echo "== AAB 往返验证（bundletool build-apks）=="
 
-[ -f "$AAB" ] || fail "缺少 AAB：$AAB（先跑 :app:bundleGoogleRelease）"
+[ -f "$AAB" ] || fail "缺少 AAB：${AAB}（先跑 :app:bundleGoogleRelease）"
 
 AAPT2=$(ls -d "$SDK_HOME"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1)
 [ -n "$AAPT2" ] && [ -x "$AAPT2" ] || skip "找不到 aapt2（需要 Android SDK build-tools）"
