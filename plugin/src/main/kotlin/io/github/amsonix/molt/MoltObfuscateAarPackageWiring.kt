@@ -98,6 +98,9 @@ internal object MoltObfuscateAarPackageWiring {
                 )
             }
             r8Enabled.set(extension.aarPackage.r8Enabled)
+            if (extension.aarPackage.applyMapping.isPresent) {
+                applyMapping.set(extension.aarPackage.applyMapping)
+            }
             if (!singleModule && !extension.aarPackage.r8Enabled.getOrElse(false)) {
                 logger.info(
                     "molt: 整包模式未开启 aarPackage.r8Enabled——代码不会被 shrink，" +
