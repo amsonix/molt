@@ -166,11 +166,12 @@ internal object MoltObfuscateAarPackageWiring {
         extension: MoltObfuscateExtension,
         variant: Variant,
         sdkTask: TaskProvider<MoltObfuscateAarPackageTask>,
+        namespace: String,
     ): TaskProvider<org.gradle.api.tasks.Copy> {
         val capitalized = variantCapitalizedName(variant.name)
         val artifactId = extension.aarPackage.artifactId.getOrElse(project.name)
         val version = extension.aarPackage.version.getOrElse(project.version.toString())
-        val publicationGroup = resolveGroupId(extension, extension.resolveVariantSettings(variant.name).toString())
+        val publicationGroup = resolveGroupId(extension, namespace)
         val repoRoot = File(
             System.getProperty("maven.repo.local")
                 ?: File(System.getProperty("user.home"), ".m2/repository").path,
