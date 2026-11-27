@@ -259,6 +259,21 @@ internal object AarPackageMerger {
 
     // ----------------------------------------------------------- metadata
 
+    /** 按点分数字段比较版本号（`8.0` vs `8.5.1`）；非数字段按字典序兜底。 */
+    private fun compareVersions(a: String, b: String): Int {
+        val left = a.split('.')
+        val right = b.split('.')
+        for (index in 0 until maxOf(left.size, right.size)) {
+            val l = left.getOrNull(index) ?: "0"
+            val r = right.getOrNull(index) ?: "0"
+            val ln = l.toIntOrNull()
+            val rn = r.toIntOrNull()
+            val result = if (ln != null && rn != null) ln.compareTo(rn) else l.compareTo(r)
+            if (result != 0) return result
+        }
+        return 0
+    }
+
     private fun mergeMetadata(target: LinkedHashMap<String, String>, bytes: ByteArray) {
         bytes.toString(Charsets.UTF_8).lineSequence().forEach { line ->
             val trimmed = line.trim()
@@ -269,8 +284,13 @@ internal object AarPackageMerger {
             val existing = target[key]
             target[key] = when {
                 existing == null -> value
-                key == "minCompileSdk" ->
+                // 合并后的包必须满足**所有**被合并模块的要求：只取第一个会出现
+                // "入口模块写 8.0、依赖要求 8.5，产物按 8.0 交付"——消费方在旧 AGP 上
+                // 撞出一堆难懂的错，而不是一句"需要 AGP 8.5"。
+                key == "minCompileSdk" || key == "aarFormatVersion" || key == "aarMetadataVersion" ->
                     maxOf(existing.toIntOrNull() ?: 0, value.toIntOrNull() ?: 0).toString()
+                key == "minAndroidGradlePluginVersion" ->
+                    if (compareVersions(existing, value) >= 0) existing else value
                 else -> existing
             }
         }
