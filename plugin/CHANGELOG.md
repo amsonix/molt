@@ -14,6 +14,9 @@
 
 - **`aarPackage.exclude` 改名 `excludeDeps`**：和 `mergeDeps` 成对，一眼看出它排除的是依赖而不是别的东西
 - **坐标默认值更合理**：新增可选的 `aarPackage.groupId`，默认取本模块 **namespace**（此前取 `project.group`，未显式配置时只是根工程名如 `molt-sample`，作为发布坐标没有意义）；`artifactId` 仍默认 `project.name`，`version` 仍默认 `project.version`。版本解析为 `unspecified` 时不再在配置期失败——本地 assemble 只告警，**发布任务**才失败
+- **POM 依赖解析失败不再静默变空**：`collectPomDependencies` 原来 `runCatching { … }.getOrElse { emptyList() }`，解析一失败就写出**没有 `<dependencies>` 的 POM**，消费方运行时才 ClassNotFound。现在直接失败并说明原因
+- **manifest 解析失败不再静默产出"零 keep"的 AAR**：`AarR8Rules.manifestComponentClasses` 解析失败会返回空集，结果是构建成功、但 AAR 里没有任何组件 keep——消费方按名找不到任何 Activity。现在明确报错（并说明二进制 AXML 不支持）
+- **`readEntryText` 不再吞异常**：读取失败会静默变空串，导致 consumer-rules 覆盖检查把全部条目报成"未覆盖"
 - **单模块模式的"未合并依赖类引用"检测补齐引用形态**：原来只看方法调用 / 字段访问 / 类型指令的 owner。现在也算上**字段与方法描述符**（参数类型、返回类型、数组元素）、**父类与接口**、**注解**（类 / 方法 / 参数）、`Foo.class` 字面量、`invokedynamic` 句柄。这些都是"消费方一样会缺类"的引用
 - **整包合并的"模块标签 ↔ AAR 文件"不再靠隐式顺序**：原来 `embedLabels` 用路径列表、`embedAars` 用每个任务一次 `from(...)`，依赖"文件集合保持插入顺序"和"每个任务只产出一个 AAR"两个隐含假设；一旦不成立，报告里模块名会错、冲突时还会选错赢家。现在两者都从 `embedAarTasks` 的同一顺序派生，且每个任务只取它的 `.aar`（不是 `.aar` 直接报错并列出实际产物）
 - **单模块模式不再因纯 Java 依赖失败**：`mode = single` 会解析工程依赖的 AAR 做引用归因，而 `java-library` 模块没有 `bundle<Variant>Aar` 任务，之前会直接抛错。现在单模块模式跳过这类模块（只影响归因精度，不影响产物）；整包模式仍然失败，但错误信息说明了"整包只能合并 com.android.library"

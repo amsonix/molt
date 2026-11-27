@@ -652,14 +652,13 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         return classes
     }
 
-    /** 读 AAR 里某个文本条目；不存在返回空串。 */
-    private fun readEntryText(aar: File, name: String): String =
-        runCatching {
-            java.util.zip.ZipFile(aar).use { zip ->
-                val entry = zip.getEntry(name) ?: return ""
-                zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
-            }
-        }.getOrElse { "" }
+    /** 读 AAR 里某个文本条目；条目不存在返回空串，读取失败则抛出（不静默当成空）。 */
+    private fun readEntryText(aar: File, name: String): String {
+        java.util.zip.ZipFile(aar).use { zip ->
+            val entry = zip.getEntry(name) ?: return ""
+            return zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
+        }
+    }
 
     private fun replaceEntry(aar: File, name: String, bytes: ByteArray) {
         val temp = File(aar.parentFile, aar.name + ".tmp")

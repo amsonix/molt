@@ -58,10 +58,17 @@ internal object AarR8Rules {
     /** manifest 里按名实例化的类（`application` 与四大组件，相对名按 package 展开）。 */
     fun manifestComponentClasses(aar: File): Set<String> {
         val bytes = ZipFile(aar).use { zip ->
-            val entry = zip.getEntry("AndroidManifest.xml") ?: return emptySet()
+            val entry = zip.getEntry("AndroidManifest.xml")
+                ?: throw AarPackageBuildException("${aar.name}: 缺少 AndroidManifest.xml，无法生成组件 keep 规则")
             zip.getInputStream(entry).use { it.readBytes() }
         }
-        val document = runCatching { AarXml.parse(bytes) }.getOrNull() ?: return emptySet()
+        // 解析失败必须炸：静默返回空集会产出"没有任何组件 keep"的 AAR——
+        // 构建成功，但消费方按名找不到任何 Activity / Service。
+        val document = runCatching { AarXml.parse(bytes) }.getOrElse { error ->
+            throw AarPackageBuildException(
+                "${aar.name}: AndroidManifest.xml 解析失败（应为文本 XML，二进制 AXML 不支持）：${error.message}",
+            )
+        }
         val packageName = document.documentElement?.getAttribute("package").orEmpty()
         val classes = linkedSetOf<String>()
         fun add(raw: String) {
