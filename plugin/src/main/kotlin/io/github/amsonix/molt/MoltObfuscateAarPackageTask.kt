@@ -995,7 +995,8 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         ZipOutputStream(outputAar.outputStream().buffered()).use { zip ->
             for ((path, file) in files) {
                 zip.putNextEntry(AarZipEntries.entry(path))
-                zip.write(file.readBytes())
+                // 流式拷贝：大 asset（几百 MB）整块 readBytes 会让峰值内存翻倍
+                file.inputStream().buffered().use { it.copyTo(zip) }
                 zip.closeEntry()
             }
         }

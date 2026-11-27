@@ -473,6 +473,18 @@ mapping 不在 POM 里（classifier 本来就不进 POM），消费方要显式�
 
 ---
 
+## 9. 规模与内存
+
+实测（2026-11-27，AGP 8.0.2 / Gradle 8.13）：
+
+| 场景 | 结果 |
+|------|------|
+| 2321 个资源（1500 drawable + 800 string + 原有） | 整包 15 秒，R.txt 覆盖 2321 条、缺失 0，宿主工程消费通过 |
+| 200 MB 单个 asset | `-Xmx512m` 失败；`-Xmx768m` 起通过 |
+
+**建议**：峰值内存约为**最大单条目体积的 3 倍**。几百 MB 的 asset（模型、视频）请把
+Gradle 堆调到 `-Dorg.gradle.jvmargs=-Xmx2g` 以上；资源数量本身不敏感（几千个资源仍然是秒级）。
+
 ## 9. 已知限制
 
 1. **mapping 需要消费方自行合并**：SDK 的 mapping 与宿主自己的 mapping 是两份，retrace 时都要提供。

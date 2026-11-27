@@ -14,6 +14,8 @@
 
 - **`aarPackage.exclude` 改名 `excludeDeps`**：和 `mergeDeps` 成对，一眼看出它排除的是依赖而不是别的东西
 - **坐标默认值更合理**：新增可选的 `aarPackage.groupId`，默认取本模块 **namespace**（此前取 `project.group`，未显式配置时只是根工程名如 `molt-sample`，作为发布坐标没有意义）；`artifactId` 仍默认 `project.name`，`version` 仍默认 `project.version`。版本解析为 `unspecified` 时不再在配置期失败——本地 assemble 只告警，**发布任务**才失败
+- **大条目改为流式搬运**：`zipStage`、`AarResourceRenamer.patchZipInPlace`、`AarPackageMerger` 对不需要改写内容的条目（asset / 资源文件 / native 库）改成流式拷贝，不再整块 `readBytes`。200 MB asset 的堆需求从"必须 1G"降到"768m 起"，`-Xmx512m` 仍会 OOM（峰值约 3× 最大条目）
+- **文档补"规模与内存"**：实测 2321 个资源 15 秒完成、R.txt 零缺失；200 MB 单 asset 需 `-Xmx768m` 起
 - **修复：资源名混淆在规模的量级下会死循环**。重试循环里的 `SeedRandom.create(...)` 建在循环体内，每次重试都得到同一个候选名——一旦这个名字撞上已用名（同一 type 下几千个资源时几乎必然），循环永远出不来：构建挂在 100% CPU、没有任何输出。现在 RNG 建在循环外，并加 10000 次上限（耗尽时给出明确错误而不是挂死）
 - **修复：`aarPackage` 在 AGP 8.0.2 / 8.5.1 / 9.3.1 上无法配置**（本轮真正修掉）。原来配置期解析 `variant.runtimeConfiguration` 会打断 AGP 变体创建；现在依赖发现全部推迟到执行期，配置期只读"声明级"依赖（不触发解析）。E2E 矩阵 8.0.2 / 8.5.1 / 8.13.2 / 9.3.1 **全绿**
 - **修复（历史记录）**。插件在配置期解析 `variant.runtimeConfiguration`，会打断 AGP 自己的变体创建（8.0/8.5 报 `Cannot create variant 'android-renderscript' after ... resolved`，9.3 报 `Cannot mutate the hierarchy of ... after resolved`）；8.13 上恰好容忍。已在 COMPATIBILITY 文档标注真实范围（仅 8.13.x），修复方向是把依赖发现推迟到执行期

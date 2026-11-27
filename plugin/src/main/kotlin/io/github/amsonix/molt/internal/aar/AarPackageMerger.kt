@@ -69,7 +69,9 @@ internal object AarPackageMerger {
                 for (zipEntry in zip.entries()) {
                     val name = zipEntry.name
                     if (zipEntry.isDirectory) continue
-                    val bytes = zip.getInputStream(zipEntry).use { it.readBytes() }
+                    // 懒读：资源 / asset / native 库走流式搬运，只有需要内容分析的分支才整体读入
+                    val bytes: ByteArray by lazy { zip.getInputStream(zipEntry).use { it.readBytes() } }
+                    val open: () -> java.io.InputStream = { zip.getInputStream(zipEntry) }
                     when {
                         name == "AndroidManifest.xml" ->
                             if (isEntry) entryManifest = bytes
@@ -94,15 +96,15 @@ internal object AarPackageMerger {
                             valuesMerger.add(source.label, name, bytes)
 
                         name.startsWith("res/") -> {
-                            stageOrConflict(stage, name, bytes, source.label, policy, report, "资源文件")
+                            stageOrConflict(stage, name, open, source.label, policy, report, "资源文件")
                             AarXml.fileResourceKey(name)?.let { resourceKeys += it }
                         }
 
                         name.startsWith("assets/") ->
-                            stageOrConflict(stage, name, bytes, source.label, policy, report, "asset")
+                            stageOrConflict(stage, name, open, source.label, policy, report, "asset")
 
                         name.startsWith("jni/") ->
-                            stageOrConflict(stage, name, bytes, source.label, policy, report, "native 库")
+                            stageOrConflict(stage, name, open, source.label, policy, report, "native 库")
 
                         name == "META-INF/com/android/build/gradle/aar-metadata.properties" ->
                             mergeMetadata(metadata, bytes)
@@ -187,7 +189,7 @@ internal object AarPackageMerger {
                 }
                 val raw = jar.readCurrentEntry()
                 val bytes = AarRClassRemapper.remap(raw, rRenames)
-                stageOrConflict(classDir, name, bytes, sourceLabel, policy, report, "class")
+                stageOrConflict(classDir, name, { java.io.ByteArrayInputStream(bytes) }, sourceLabel, policy, report, "class")
             }
         }
     }
@@ -285,7 +287,7 @@ internal object AarPackageMerger {
     private fun stageOrConflict(
         root: File,
         key: String,
-        bytes: ByteArray,
+        open: () -> java.io.InputStream,
         sourceLabel: String,
         policy: AarResourceConflictPolicy,
         report: AarMergeReport,
@@ -294,11 +296,16 @@ internal object AarPackageMerger {
         val target = safeChild(root, key)
         if (!target.isFile) {
             target.parentFile?.mkdirs()
-            target.writeBytes(bytes)
+            open().use { input -> target.outputStream().use { input.copyTo(it) } }
             return
         }
-        val existing = target.readBytes()
-        if (existing.contentEquals(bytes)) return
+        // 冲突才比较内容；流式比较，避免把大 asset 整个读进内存
+        val same = runCatching {
+            open().use { incoming -> target.inputStream().use { exists -> streamsEqual(incoming, exists) } }
+        }.getOrElse { error ->
+            throw AarPackageBuildException("$what 读取失败：$key（$sourceLabel）：${error.message}")
+        }
+        if (same) return
         if (policy == AarResourceConflictPolicy.FIRST_WINS) {
             report.overridden("$what $key：$sourceLabel 的版本被更高优先级条目覆盖")
             return
@@ -308,6 +315,19 @@ internal object AarPackageMerger {
                 "可在 molt { aarPackage { conflictPolicy.set(\"firstWins\") } } 下按优先级取其一，" +
                 "或先消除重复定义。",
         )
+    }
+
+    /** 两路流逐块比较。 */
+    private fun streamsEqual(a: java.io.InputStream, b: java.io.InputStream): Boolean {
+        val bufferA = ByteArray(64 * 1024)
+        val bufferB = ByteArray(64 * 1024)
+        while (true) {
+            val readA = a.readNBytes(bufferA, 0, bufferA.size)
+            val readB = b.readNBytes(bufferB, 0, bufferB.size)
+            if (readA != readB) return false
+            if (readA == 0) return true
+            if (!bufferA.copyOf(readA).contentEquals(bufferB.copyOf(readB))) return false
+        }
     }
 
     /**

@@ -206,23 +206,35 @@ internal object AarResourceRenamer {
                         val originalPath = normalizePath(entry.name)
                         // 输入 zip 里若本来就有重名条目，只保留第一个，避免产出重复条目
                         if (!written.add(originalPath)) return@forEach
-                        val bytes = zipIn.getInputStream(entry).use { it.readBytes() }
                         if (entry.isDirectory) {
                             zipOut.putNextEntry(AarZipEntries.entry(entry.name))
                             zipOut.closeEntry()
                             return@forEach
                         }
                         val newPath = renamedPath(originalPath, byKey)
+                        val needsRewrite = originalPath == "R.txt" || newPath.endsWith(".xml")
+                        val outEntry = AarZipEntries.entry(newPath)
+                        outEntry.method = if (entry.method == ZipEntry.STORED) ZipEntry.STORED else ZipEntry.DEFLATED
+                        if (!needsRewrite) {
+                            // 不改写内容：直接流式搬运，避免把大 asset 整个读进内存
+                            if (outEntry.method == ZipEntry.STORED) {
+                                outEntry.size = entry.size
+                                outEntry.compressedSize = entry.size
+                                outEntry.crc = entry.crc
+                            }
+                            zipOut.putNextEntry(outEntry)
+                            zipIn.getInputStream(entry).use { it.copyTo(zipOut) }
+                            zipOut.closeEntry()
+                            return@forEach
+                        }
+                        val bytes = zipIn.getInputStream(entry).use { it.readBytes() }
                         val newBytes = when {
                             originalPath == "R.txt" -> rewriteRTxt(bytes, result)
                             // 文本往返只在 UTF-8 无损时做：非 UTF-8 的 XML 直接原样保留，
                             // 宁可漏改引用，也不要写坏文件
-                            newPath.endsWith(".xml") && isLosslessUtf8(bytes) ->
-                                rewriteXmlReferences(bytes, result).toByteArray(Charsets.UTF_8)
+                            isLosslessUtf8(bytes) -> rewriteXmlReferences(bytes, result).toByteArray(Charsets.UTF_8)
                             else -> bytes
                         }
-                        val outEntry = AarZipEntries.entry(newPath)
-                        outEntry.method = if (entry.method == ZipEntry.STORED) ZipEntry.STORED else ZipEntry.DEFLATED
                         if (outEntry.method == ZipEntry.STORED) {
                             outEntry.size = newBytes.size.toLong()
                             outEntry.compressedSize = newBytes.size.toLong()

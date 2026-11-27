@@ -475,6 +475,19 @@ Setting it has no effect and only warns. Resource name obfuscation now happens a
 
 ---
 
+## 9. Scale and memory
+
+Measured 2026-11-27 (AGP 8.0.2 / Gradle 8.13):
+
+| Scenario | Result |
+|----------|--------|
+| 2321 resources (1500 drawables + 800 strings + existing) | 15 s for the whole package; R.txt covers all 2321 entries, 0 missing; host consumer compiles |
+| A single 200 MB asset | fails with `-Xmx512m`; passes from `-Xmx768m` |
+
+**Guidance**: peak memory is about **3× the largest single entry**. For assets of hundreds of MB
+(models, video), set `-Dorg.gradle.jvmargs=-Xmx2g` or more. Resource *count* is not a factor
+(thousands of resources still finish in seconds).
+
 ## 9. Known limitations
 
 1. **Mappings must be merged by the consumer**: the SDK mapping and the host's own mapping are separate files; retrace needs both.
