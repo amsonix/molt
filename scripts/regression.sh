@@ -108,6 +108,18 @@ if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \
     file_exists "$SAMPLE/library/build/molt-aar/release/r8-mapping.txt"      "类名 mapping 产出"
     file_exists "$SAMPLE/library/build/molt-aar/release/resource-mapping.txt" "资源 mapping 产出"
     file_exists "$SAMPLE/library/build/molt-aar/release/merge-report.txt"     "合并报告产出"
+    # 增量正确性：输入没变时第二次必须是 UP-TO-DATE（输入声明漏了会退化成每次重跑）
+    if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \
+        --console=plain -Dorg.gradle.jvmargs=-Xmx3g \
+        > /tmp/molt-regression-uptodate.log 2>&1; then
+      if grep -q "Task :library:moltAarPackageRelease UP-TO-DATE" /tmp/molt-regression-uptodate.log; then
+        ok "增量正确：输入未变时 UP-TO-DATE"
+      else
+        bad "第二次构建不是 UP-TO-DATE（任务输入可能声明不全）"
+      fi
+    else
+      bad "增量验证的第二次构建失败 → /tmp/molt-regression-uptodate.log"
+    fi
     [ -s /tmp/molt-fat-proguard.txt ] && ok "consumer rules 已写入 proguard.txt" \
       || bad "proguard.txt 为空"
   else
