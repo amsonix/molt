@@ -4,6 +4,8 @@
 
 ### 验证
 
+- **运行时探针补两项断言**（F19，需模拟器）：① 加密 asset 在运行时能读出明文（读不到就是解密链路断了）；② 从**产物 manifest** 取改名后的非 launcher 组件，逐个 `am start` 并断言被实例化——launcher 能起不代表其它组件没问题。预设生成物本身由新增单测 `FeatureProbeProfilesTest` 守住（写错路径会先在单测红，不用等模拟器）
+
 - **AAB 往返验证（新脚本 `scripts/verify-aab.sh`）**：用 bundletool 把转换后的 AAB 还原成
   universal APK，再检查还原出的 arsc 里没有原始资源名。这一步以前只有打包成功，
   "混淆会不会把 bundle 改坏"要等 Play 端生成 APK 才发现；现在本地就能重放。
