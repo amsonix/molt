@@ -13,27 +13,14 @@ import java.util.zip.ZipFile
  */
 internal object ApkResourceKeepVerifier {
 
-    data class Result(
-        val present: List<ResourceKeepResource>,
-        val missing: List<ResourceKeepResource>,
-    ) {
-        val success: Boolean get() = missing.isEmpty()
-    }
-
     fun verify(
         apkFile: File,
         aapt2Executable: File,
         required: List<ResourceKeepResource> = ResourceKeepStaticBaseline.artifactVerifyRequired,
-    ): Result {
+    ): ResourceTableKeepVerifier.Result {
         require(apkFile.isFile) { "APK not found: ${apkFile.path}" }
         require(aapt2Executable.isFile) { "aapt2 not found: ${aapt2Executable.path}" }
-        if (required.isEmpty()) return Result(emptyList(), emptyList())
-
-        val validation = ResourceTableQualifierValidator.validate(
-            table = readResourceTable(apkFile, aapt2Executable),
-            required = required,
-        )
-        return Result(present = validation.present, missing = validation.missing)
+        return ResourceTableKeepVerifier.verify(required) { readResourceTable(apkFile, aapt2Executable) }
     }
 
     fun readResourceTable(
