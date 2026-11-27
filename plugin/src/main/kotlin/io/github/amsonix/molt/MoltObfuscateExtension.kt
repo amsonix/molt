@@ -660,6 +660,14 @@ abstract class AarPackageExtension @Inject constructor(
     val proguardFiles: ListProperty<String> =
         project.objects.listProperty(String::class.java).convention(emptyList())
 
+    /**
+     * 产物 / POM 的 groupId，默认取**本模块的 namespace**（如 `com.example.sdk`）。
+     *
+     * 不看 `project.group`：没显式配置时它是根工程名（如 `molt-sample`），
+     * 作为发布坐标没有意义。
+     */
+    val groupId: Property<String> = project.objects.property(String::class.java)
+
     /** 产物 AAR 的 artifactId，默认取 `project.name`。 */
     val artifactId: Property<String> = project.objects.property(String::class.java)
 

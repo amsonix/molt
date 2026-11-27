@@ -42,12 +42,13 @@ internal object MoltObfuscateAarPackageWiring {
         val settings = extension.resolveVariantSettings(variant.name)
         val artifactId = extension.aarPackage.artifactId.getOrElse(project.name)
         val version = extension.aarPackage.version.getOrElse(project.version.toString())
-        // 坐标默认沿用 Gradle 的 project.group / project.name / project.version；
-        // 但 project.version 没设时是 "unspecified"，发布出去会污染本地仓库且没人会注意到。
-        if (version.isBlank() || version == "unspecified") {
-            throw GradleException(
-                "molt: aarPackage 的产物版本未设置（当前解析为 \"$version\"）。" +
-                    "请设置 aarPackage.version.set(\"1.0.0\") 或工程的 version = \"1.0.0\"。",
+        // 版本没设时 Gradle 给 "unspecified"：本地 assemble 允许（产物名难看但能看），
+        // 只有真正发布时才拦——那里才会污染仓库。
+        if (isUnspecifiedVersion(version)) {
+            project.logger.warn(
+                "molt: aarPackage 的产物版本未设置（当前为 \"$version\"），产物会叫 " +
+                    "$artifactId-$version.aar。本地构建允许；发布到 Maven 时会失败。" +
+                    "设置 aarPackage.version 或工程的 version 可消除本提示。",
             )
         }
         val embedAarTasks = resolveEmbedAarTasks(project, embedPaths, variant.name)
@@ -63,7 +64,7 @@ internal object MoltObfuscateAarPackageWiring {
             entryLabel.set(project.path)
             conflictPolicy.set(extension.aarPackage.resourceConflictPolicy)
             artifactFileName.set("$artifactId-$version.aar")
-            pomGroupId.set(project.group.toString().ifBlank { namespace })
+            pomGroupId.set(resolveGroupId(extension, namespace))
             pomArtifactId.set(artifactId)
             pomVersion.set(version)
             pomDependencies.set(collectPomDependencies(variant))
@@ -169,7 +170,7 @@ internal object MoltObfuscateAarPackageWiring {
         val capitalized = variantCapitalizedName(variant.name)
         val artifactId = extension.aarPackage.artifactId.getOrElse(project.name)
         val version = extension.aarPackage.version.getOrElse(project.version.toString())
-        val publicationGroup = project.group.toString().ifBlank { extension.resolveVariantSettings(variant.name).toString() }
+        val publicationGroup = resolveGroupId(extension, extension.resolveVariantSettings(variant.name).toString())
         val repoRoot = File(
             System.getProperty("maven.repo.local")
                 ?: File(System.getProperty("user.home"), ".m2/repository").path,
@@ -179,6 +180,12 @@ internal object MoltObfuscateAarPackageWiring {
         ) {
             group = "molt"
             description = "Copy the SDK package AAR, POM and mappings into the local Maven repository"
+            if (isUnspecifiedVersion(version)) {
+                throw GradleException(
+                    "molt: 发布需要明确版本，当前是 \"$version\"。" +
+                        "请设置 aarPackage.version.set(\"1.0.0\") 或工程的 version = \"1.0.0\"。",
+                )
+            }
             val source = sdkTask.map { it.outputDirectory }
             from(source) {
                 include("*.aar", "*.pom")
@@ -258,6 +265,14 @@ internal object MoltObfuscateAarPackageWiring {
             emptyList()
         }
     }
+
+    /** 版本是否还是 Gradle 的占位值。 */
+    private fun isUnspecifiedVersion(version: String): Boolean =
+        version.isBlank() || version == "unspecified"
+
+    /** groupId 默认取 namespace（`project.group` 未显式配置时只是根工程名，没有坐标意义）。 */
+    private fun resolveGroupId(extension: MoltObfuscateExtension, namespace: String): String =
+        extension.aarPackage.groupId.getOrElse(namespace.trim().trimEnd('.'))
 
     /**
      * 参与合并的模块不能开 AGP 的 `minifyEnabled`：
