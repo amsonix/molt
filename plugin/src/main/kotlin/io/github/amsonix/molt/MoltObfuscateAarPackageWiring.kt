@@ -92,6 +92,17 @@ internal object MoltObfuscateAarPackageWiring {
             val singleModule = mode == AarPackageMode.SINGLE || embedPaths.isEmpty()
             this.singleModuleMode.set(singleModule)
             verifyNoAgpMinify(project, variant, embedPaths, embedAarTasks.map { it.first })
+            if (mode == AarPackageMode.SINGLE) {
+                // 单模块模式不合并依赖，但要知道它们有什么——引用命中它们就是确定断裂。
+                val unmerged = resolveEmbedAarTasks(
+                    project,
+                    projectDependencyPaths(project, variant),
+                    variant.name,
+                )
+                if (unmerged.isNotEmpty()) {
+                    unmergedAars.from(unmerged.map { it.second })
+                }
+            }
             if (mode == AarPackageMode.SINGLE && extension.aarPackage.excludeDeps.get().isNotEmpty()) {
                 project.logger.warn(
                     "molt: ${project.path} 的 aarPackage.mode 是 single，excludeDeps 不生效（本来就不合并依赖）。",
@@ -412,6 +423,18 @@ internal object MoltObfuscateAarPackageWiring {
         }.getOrElse { emptyList() }
 
 
+
+    /** 运行时闭包里的工程依赖路径（不含自己）。 */
+    private fun projectDependencyPaths(project: Project, variant: Variant): List<String> =
+        runCatching {
+            variant.runtimeConfiguration.incoming.resolutionResult.allComponents
+                .mapNotNull { component ->
+                    (component.id as? org.gradle.api.artifacts.component.ProjectComponentIdentifier)?.projectPath
+                }
+                .filter { it != project.path }
+                .distinct()
+                .sorted()
+        }.getOrElse { emptyList() }
 
     private fun resolveEmbedAarTasks(
         project: Project,
