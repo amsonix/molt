@@ -42,6 +42,14 @@ internal object MoltObfuscateAarPackageWiring {
         val settings = extension.resolveVariantSettings(variant.name)
         val artifactId = extension.aarPackage.artifactId.getOrElse(project.name)
         val version = extension.aarPackage.version.getOrElse(project.version.toString())
+        // 坐标默认沿用 Gradle 的 project.group / project.name / project.version；
+        // 但 project.version 没设时是 "unspecified"，发布出去会污染本地仓库且没人会注意到。
+        if (version.isBlank() || version == "unspecified") {
+            throw GradleException(
+                "molt: aarPackage 的产物版本未设置（当前解析为 \"$version\"）。" +
+                    "请设置 aarPackage.version.set(\"1.0.0\") 或工程的 version = \"1.0.0\"。",
+            )
+        }
         val embedAarTasks = resolveEmbedAarTasks(project, embedPaths, variant.name)
 
         return project.tasks.register<MoltObfuscateAarPackageTask>("moltAarPackage$capitalized") {
