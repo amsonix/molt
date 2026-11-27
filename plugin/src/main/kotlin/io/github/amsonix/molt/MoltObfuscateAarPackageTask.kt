@@ -269,6 +269,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
             protectedPrefixes = publicApiPackages.get(),
             renameComponents = componentRenameEnabled.get(),
             renameViews = viewRenameEnabled.get(),
+            targetPackagePrefix = "${namespace.get()}.__molt",
         )
         val resourceResult = if (resourceNameObfuscateEnabled.get()) {
             applyResourceNameObfuscation(outputAar, outputDir)

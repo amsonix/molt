@@ -22,6 +22,9 @@ internal object AarR8Rules {
         appendLine("-dontwarn")
         appendLine("-dontoptimize")
         appendLine("-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,MethodParameters")
+        // 被改名的类统一收进本包专属的前缀：R8 默认的短名（a / a.a / b.c）空间极小，
+        // 两个各自混淆过的 AAR 同时被消费时几乎必然撞名（Type a.a is defined multiple times）。
+        appendLine("-repackageclasses '${namespace}.__molt'")
         // 生成的运行时解密类：由字节码直接引用，但入口来自 ContentProvider/静态调用
         appendLine("-keep class $namespace.shell.fog.** { *; }")
         appendLine("-keep class $namespace.shell.fogassets.** { *; }")
