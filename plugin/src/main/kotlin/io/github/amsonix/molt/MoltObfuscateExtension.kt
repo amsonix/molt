@@ -633,13 +633,13 @@ abstract class AarPackageExtension @Inject constructor(
      * - `false`：只处理本模块（单模块模式）
      *
      * 工程依赖在 POM 里没有坐标，不合并的话消费方会缺类和资源。
-     * 已经单独发布的模块用 [exclude] 排除；外部 Maven 依赖从不合并（保持 POM 声明）。
+     * 已经单独发布的模块用 [excludeDeps] 排除；外部 Maven 依赖从不合并（保持 POM 声明）。
      */
     val mergeDeps: Property<Boolean> =
         project.objects.property(Boolean::class.java).convention(true)
 
     /** 不参与合并的工程依赖路径，例如 `[":shared"]`（该模块已单独发布）。 */
-    val exclude: ListProperty<String> =
+    val excludeDeps: ListProperty<String> =
         project.objects.listProperty(String::class.java).convention(emptyList())
 
     /**
