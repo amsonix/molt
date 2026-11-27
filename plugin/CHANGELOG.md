@@ -4,6 +4,12 @@
 
 ### 验证
 
+- **AGP 矩阵从 1 条扩到 3 条**：每档跑「整包合并 + library/app 装配 + arsc 改名边界」。
+  只跑合并那条时，跨版本只能证明"能合并"；扩完当场抓到一处测试缺陷——
+  `smoke_appSkipsCompileTimeRenameWhenArscObfuscationEnabled` 硬编码 `app/build/outputs/apk`，
+  而 AGP 8.0.2 的产物落在 `intermediates` 下，于是 8.0.2 上一直会红
+  （改成夹具的版本感知查找器 `findReleaseApk` 后四档全绿）
+
 - **三项"只有本地脚本"的验收接进 CI**：
   - 新增 `extra-checks` job（定时 / 手动 / `v*` tag）：`publishToMavenLocal` + AAB 往返（G10）
     + 升级连续性（G21），并纳入 `release-gate` 的 needs

@@ -78,7 +78,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 
 | ID | Item | Pass condition | How | Entry point |
 |---|---|---|---|---|
-| **V1** | AGP matrix | AAR E2E passes on 8.0.2 / 8.5.1 / 8.13.2 / 9.3.1 | **auto** | `regression.sh --agp-matrix` |
+| **V1** | AGP matrix | per version (8.0.2 / 8.5.1 / 8.13.2 / 9.3.1) three probes: AAR merge + library/app apply + arsc-rename boundary | **auto** | `regression.sh --agp-matrix` |
 | **V2** | Release gate | `release-gate` green (unit + feature-probe-gate + runtime-smoke + mutation-check) | **auto** (CI) | push `v*` tag |
 | **V3** | Version consistency | `moltVersion` / sample plugin version / CHANGELOG agree | **auto** (manual check today) | `grep moltVersion gradle.properties` |
 
