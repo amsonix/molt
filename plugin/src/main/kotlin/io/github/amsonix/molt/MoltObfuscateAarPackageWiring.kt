@@ -172,10 +172,26 @@ internal object MoltObfuscateAarPackageWiring {
             }
             outputDirectory.set(project.layout.buildDirectory.dir("molt-aar/${variant.name}"))
             entryAar.set(variant.artifacts.get(SingleArtifact.AAR))
-            embedLabels.set(embedPaths)
+            // labels 与 files 必须来自**同一个有序源**（都用 embedAarTasks 的顺序），
+            // 并且每个任务只取它的 .aar 产物——之前直接 from(provider { outputs.files })，
+            // 一旦某个任务的 outputs 里多出别的文件，标签就会错位：
+            // 报告里模块名错、冲突时选错赢家。
+            embedLabels.set(embedAarTasks.map { it.first.path })
             embedAarTasks.forEach { (embedProject, bundleTask) ->
                 dependsOn(bundleTask)
-                this.embedAars.from(embedProject.provider { bundleTask.get().outputs.files })
+                embedAars.from(
+                    bundleTask.map { task ->
+                        val aars = task.outputs.files.files.filter {
+                            it.isFile && it.extension.equals("aar", ignoreCase = true)
+                        }
+                        require(aars.size == 1) {
+                            "molt: ${embedProject.path} 的 ${task.name} 应恰好产出一个 .aar，" +
+                                "实际 ${aars.size} 个（${task.outputs.files.files.joinToString { it.name }}）。" +
+                                "请确认该模块是 com.android.library 且变体名与入口一致。"
+                        }
+                        aars.single()
+                    },
+                )
             }
         }
     }
