@@ -2,6 +2,16 @@
 
 ## 1.3.0
 
+### 验证
+
+- **AAB 往返验证（新脚本 `scripts/verify-aab.sh`）**：用 bundletool 把转换后的 AAB 还原成
+  universal APK，再检查还原出的 arsc 里没有原始资源名。这一步以前只有打包成功，
+  "混淆会不会把 bundle 改坏"要等 Play 端生成 APK 才发现；现在本地就能重放。
+  回归里用 `--aab` 开启（约 20 秒，需 SDK 的 aapt2 与 Gradle 缓存里的 bundletool，
+  缺任一则**明确跳过**而不是假装通过）
+- **回归补 APK 签名校验（apksigner）与 4 字节对齐（zipalign -c）**：转换后重写过的 APK
+  如果签名/对齐坏了，很多设备与商店会直接拒装
+
 ### CI
 
 - **打 `v*` tag 会真的跑运行时探针**。之前 `runtime-smoke`（模拟器上装包启动 + 日志断言）
