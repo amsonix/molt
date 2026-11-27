@@ -291,7 +291,7 @@ internal object AarPackageMerger {
         report: AarMergeReport,
         what: String,
     ) {
-        val target = File(root, key)
+        val target = safeChild(root, key)
         if (!target.isFile) {
             target.parentFile?.mkdirs()
             target.writeBytes(bytes)
@@ -308,6 +308,25 @@ internal object AarPackageMerger {
                 "可在 molt { aarPackage { conflictPolicy.set(\"firstWins\") } } 下按优先级取其一，" +
                 "或先消除重复定义。",
         )
+    }
+
+    /**
+     * 只允许把条目写到 root 之内。
+     *
+     * AAR 的条目名来自被合并的产物，理论上可能带 `../` 或绝对路径（zip slip）。
+     * 越界直接拒绝——否则合并会把文件写到 work 目录外面。
+     */
+    private fun safeChild(root: File, key: String): File {
+        val normalized = key.replace('\\', '/').trimStart('/')
+        if (normalized.split('/').any { it == ".." }) {
+            throw AarPackageBuildException("AAR 条目路径越界（zip slip）：$key")
+        }
+        val target = File(root, normalized)
+        val rootPath = root.canonicalFile.toPath()
+        if (!target.canonicalFile.toPath().startsWith(rootPath)) {
+            throw AarPackageBuildException("AAR 条目路径越界（zip slip）：$key")
+        }
+        return target
     }
 
     private fun stageFile(root: File, path: String, bytes: ByteArray) {

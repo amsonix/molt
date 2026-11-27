@@ -98,6 +98,7 @@ internal object MoltObfuscateAarPackageWiring {
                     project,
                     projectDependencyPaths(project, variant),
                     variant.name,
+                    skipNonAndroidProjects = true,
                 )
                 if (unmerged.isNotEmpty()) {
                     unmergedAars.from(unmerged.map { it.second })
@@ -436,23 +437,36 @@ internal object MoltObfuscateAarPackageWiring {
                 .sorted()
         }.getOrElse { emptyList() }
 
+    /**
+     * @param skipNonAndroidProjects 纯 java-library 模块没有 `bundle<Variant>Aar`。
+     *   整包模式要合并它们，只能失败；单模块模式根本不合并，跳过即可（只是拿不到它们的
+     *   资源/类名做引用归因，不影响产物）。
+     */
     private fun resolveEmbedAarTasks(
         project: Project,
         paths: List<String>,
         variantName: String,
+        skipNonAndroidProjects: Boolean = false,
     ): List<Pair<Project, TaskProvider<Task>>> {
         if (paths.isEmpty()) return emptyList()
         val taskName = "bundle${variantCapitalizedName(variantName)}Aar"
-        return paths.map { path ->
+        return paths.mapNotNull { path ->
             val embedProject = project.project(path)
             project.evaluationDependsOn(path)
             if (embedProject.tasks.findByName(taskName) == null) {
+                if (skipNonAndroidProjects) {
+                    project.logger.info(
+                        "molt: $path 没有 $taskName 任务（纯 Java 模块？），单模块模式下跳过依赖归因。",
+                    )
+                    return@mapNotNull null
+                }
                 val available = embedProject.tasks.names
                     .filter { it.startsWith("bundle") && it.endsWith("Aar") }
                     .sorted()
                 throw GradleException(
                     "molt: 合并范围内的 $path 没有 $taskName 任务。" +
-                        "该模块可能不是 com.android.library，或变体名与入口模块（$variantName）不一致。" +
+                        "整包模式只能合并 com.android.library 模块；纯 Java 模块（java-library / kotlin-jvm）" +
+                        "目前不能合并进去。变体名同样要与入口模块（$variantName）一致。" +
                         "可用的 AAR 任务：${available.ifEmpty { listOf("（无，检查是否应用了 com.android.library）") }}",
                 )
             }

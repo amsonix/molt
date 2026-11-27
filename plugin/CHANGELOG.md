@@ -14,6 +14,8 @@
 
 - **`aarPackage.exclude` 改名 `excludeDeps`**：和 `mergeDeps` 成对，一眼看出它排除的是依赖而不是别的东西
 - **坐标默认值更合理**：新增可选的 `aarPackage.groupId`，默认取本模块 **namespace**（此前取 `project.group`，未显式配置时只是根工程名如 `molt-sample`，作为发布坐标没有意义）；`artifactId` 仍默认 `project.name`，`version` 仍默认 `project.version`。版本解析为 `unspecified` 时不再在配置期失败——本地 assemble 只告警，**发布任务**才失败
+- **单模块模式不再因纯 Java 依赖失败**：`mode = single` 会解析工程依赖的 AAR 做引用归因，而 `java-library` 模块没有 `bundle<Variant>Aar` 任务，之前会直接抛错。现在单模块模式跳过这类模块（只影响归因精度，不影响产物）；整包模式仍然失败，但错误信息说明了"整包只能合并 com.android.library"
+- **合并拒绝 zip slip**：AAR 条目名里的 `../` 或绝对路径会被拒绝，避免把文件写到 work 目录外面
 - **自检补上 R.txt 反向覆盖**：原来只查"res 里有但 R.txt 没有"，现在也查"R.txt 声明了文件型资源但包里没有对应文件"（消费方 link 会失败）。只查文件型资源——values / styleable / attr / id 本来就没有独立文件，查它们会误报
 - **修复 nine-patch 的资源名归一**：`res/drawable/foo.9.png` 之前被解析成 `drawable/foo.9`，与 R.txt 里的 `drawable/foo` 对不上，会让自检误报
 - **AAR 改写时不再写坏非 UTF-8 的 XML**：文本往返前先做 `decode → encode` 无损校验，不无损就原样保留（宁可漏改引用）
