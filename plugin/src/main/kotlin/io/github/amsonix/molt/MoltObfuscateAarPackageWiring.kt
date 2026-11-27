@@ -19,11 +19,6 @@ import org.gradle.kotlin.dsl.register
  */
 internal object MoltObfuscateAarPackageWiring {
 
-    private const val AAPT2_CONFIGURATION = "moltAapt2"
-
-    /** 与 plugin/build.gradle.kts 里的 aapt2-proto 版本保持一致（AGP 会按 `<agp>-<build>` 发同名二进制）。 */
-    private const val AAPT2_VERSION = "8.13.2-14304508"
-
     fun wire(
         project: Project,
         extension: MoltObfuscateExtension,
@@ -32,6 +27,7 @@ internal object MoltObfuscateAarPackageWiring {
         seed: Int,
         resourceKeepFiles: org.gradle.api.file.ConfigurableFileCollection,
         androidBootClasspath: org.gradle.api.provider.Provider<List<org.gradle.api.file.RegularFile>>,
+        sdkComponents: com.android.build.api.dsl.SdkComponents,
     ): TaskProvider<MoltObfuscateAarPackageTask> {
         val capitalized = variantCapitalizedName(variant.name)
         val embedPaths = extension.aarPackage.embed.get()
@@ -79,7 +75,10 @@ internal object MoltObfuscateAarPackageWiring {
             if (singleModule) warnUndeclaredProjectDependencies(project, variant, namespace)
             linkCheckEnabled.set(extension.aarPackage.linkCheckEnabled)
             if (extension.aarPackage.linkCheckEnabled.getOrElse(true)) {
-                this.aapt2Classpath.from(resolveAapt2(project))
+                // 复用 app 通道那套解析：AGP 8.10.1+ 用 sdkComponents.aapt2，更早的退回 SDK build-tools
+                this.aapt2Binary.set(
+                    io.github.amsonix.molt.internal.util.Aapt2ExecutableResolver.resolve(project, sdkComponents),
+                )
             }
             r8Enabled.set(extension.aarPackage.r8Enabled)
             if (!singleModule && !extension.aarPackage.r8Enabled.getOrElse(false)) {
@@ -141,35 +140,6 @@ internal object MoltObfuscateAarPackageWiring {
      * POM 的 `<dependencies>`：只保留**未内联**的外部模块依赖。
      * 工程依赖（embed 的那些）已经被合并进整包，不能再出现在 POM 里，否则消费方会重复引入。
      */
-    /**
-     * aapt2 二进制：AGP 从 Google Maven 按 `<agp>-<build>` 版本 + 平台 classifier 拉取，
-     * 制品是个装着原生二进制的 jar。这里用与 [aapt2-proto 同一版本] 的坐标解析，
-     * `lenient` 视图保证拉不到时只是跳过 link 检查，而不是让构建失败。
-     */
-    private fun resolveAapt2(project: Project): org.gradle.api.file.FileCollection {
-        val configuration = project.configurations.findByName(AAPT2_CONFIGURATION)
-            ?: project.configurations.create(AAPT2_CONFIGURATION) {
-                isCanBeConsumed = false
-                isCanBeResolved = true
-                isVisible = false
-            }
-        if (configuration.dependencies.isEmpty()) {
-            project.dependencies.add(
-                AAPT2_CONFIGURATION,
-                "com.android.tools.build:aapt2:$AAPT2_VERSION:${aapt2Classifier()}",
-            )
-        }
-        return configuration
-    }
-
-    private fun aapt2Classifier(): String {
-        val os = System.getProperty("os.name").orEmpty().lowercase()
-        return when {
-            os.contains("mac") || os.contains("darwin") -> "osx"
-            os.contains("win") -> "windows"
-            else -> "linux"
-        }
-    }
 
     /**
      * 参与合并的模块不能开 AGP 的 `minifyEnabled`：

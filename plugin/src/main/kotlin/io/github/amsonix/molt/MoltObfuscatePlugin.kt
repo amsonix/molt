@@ -155,6 +155,7 @@ class MoltObfuscatePlugin : Plugin<Project> {
                     seed = seed,
                     resourceKeepFiles = resourceKeepFiles,
                     androidBootClasspath = androidComponents.sdkComponents.bootClasspath,
+                    sdkComponents = androidComponents.sdkComponents,
                 )
                 MoltObfuscateAarPackageWiring.registerPublishToMavenLocal(
                     project, extension, variant, sdkTask,
