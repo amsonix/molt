@@ -292,6 +292,11 @@ abstract class ResourceObfuscateVariantOverrideExtension @Inject constructor(
     private val project: org.gradle.api.Project,
 ) {
     val enabled: Property<Boolean> = project.objects.property(Boolean::class.java)
+
+    /** **已废弃，设置无效**（见 [ResourceObfuscateExtension.renameXmlFiles]）。 */
+    @Deprecated("编译期改名已移除；资源名混淆改由产物阶段完成")
+    val renameXmlFiles: Property<Boolean> = project.objects.property(Boolean::class.java)
+
     val injectXmlJunk: Property<Boolean> = project.objects.property(Boolean::class.java)
     val imageAntiDetect: Property<Boolean> = project.objects.property(Boolean::class.java)
     val imagePngMicroCompress: Property<Boolean> = project.objects.property(Boolean::class.java)
@@ -424,6 +429,21 @@ abstract class ResourceObfuscateExtension @Inject constructor(
     private val project: org.gradle.api.Project,
 ) {
     val enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(true)
+    /**
+     * **已废弃，设置无效**。
+     *
+     * 编译期只能往 source set 里加副本（删不掉原作者的文件），而且改不到 values 资源名、
+     * 也改不到代码里的 `R.xxx` 引用——它从来没能真正完成"资源名混淆"。
+     * 资源名混淆现在在产物阶段做：app 走 `resources.arsc`，library 走 `aarPackage` 的合并包。
+     *
+     * 保留这个属性只为让旧构建脚本不报 "unknown property"；设成 true 会在构建期告警。
+     */
+    @Deprecated(
+        "编译期改名已移除；资源名混淆改由产物阶段完成（app: resources.arsc，library: aarPackage）",
+    )
+    val renameXmlFiles: Property<Boolean> =
+        project.objects.property(Boolean::class.java).convention(false)
+
     /**
      * AAR 资源名混淆：改 res 条目名 + XML 引用 + R.txt + R 类字段。
      * 作用在 library 的最终 AAR 上；默认关闭。

@@ -63,6 +63,7 @@ class MoltObfuscatePlugin : Plugin<Project> {
         // library 通道不再产出受保护的 AAR：产物改写只发生在 aarPackage 整包模式下。
         // 这里把"设了但不会生效"的开关逐个告警，避免用户以为保护已经生效。
         project.afterEvaluate {
+            warnDeprecatedRenameXmlFiles(project, extension)
             if (extension.aarPackage.enabled.getOrElse(false)) return@afterEvaluate
             val unused = buildList {
                 if (extension.componentRename.enabled.getOrElse(false)) add("componentRename")
@@ -180,6 +181,7 @@ class MoltObfuscatePlugin : Plugin<Project> {
     private fun configureApplication(project: Project, extension: MoltObfuscateExtension) {
         // DSL 块在 apply 之后才执行，必须延后到 afterEvaluate 才能读到用户设置
         project.afterEvaluate {
+            warnDeprecatedRenameXmlFiles(project, extension)
             if (extension.aarPackage.enabled.getOrElse(false)) {
                 project.logger.warn(
                     "molt: ${project.path} 是 application 模块，aarPackage 在这里不生效（它只产出 AAR）。" +
@@ -263,6 +265,18 @@ class MoltObfuscatePlugin : Plugin<Project> {
                 },
             )
         }
+    }
+
+    /** `resourceObfuscate.renameXmlFiles` 已废弃：留着只为不炸旧脚本，设了就提示一次。 */
+    @Suppress("DEPRECATION")
+    private fun warnDeprecatedRenameXmlFiles(project: Project, extension: MoltObfuscateExtension) {
+        if (!extension.resourceObfuscate.renameXmlFiles.getOrElse(false)) return
+        project.logger.warn(
+            "molt: ${project.path} 的 resourceObfuscate.renameXmlFiles 已废弃且不生效。" +
+                "编译期改名只能加副本（改名文件与原文件同时进入产物），也改不到 values 资源名与" +
+                "代码里的 R 引用。资源名混淆现在在产物阶段完成：app 走 resources.arsc，" +
+                "library 走 molt { aarPackage } 的合并包。请删除该配置。",
+        )
     }
 
     private fun shouldRegister(extension: MoltObfuscateExtension, buildType: String?): Boolean {
