@@ -14,6 +14,8 @@
 
 - **`aarPackage.exclude` 改名 `excludeDeps`**：和 `mergeDeps` 成对，一眼看出它排除的是依赖而不是别的东西
 - **坐标默认值更合理**：新增可选的 `aarPackage.groupId`，默认取本模块 **namespace**（此前取 `project.group`，未显式配置时只是根工程名如 `molt-sample`，作为发布坐标没有意义）；`artifactId` 仍默认 `project.name`，`version` 仍默认 `project.version`。版本解析为 `unspecified` 时不再在配置期失败——本地 assemble 只告警，**发布任务**才失败
+- **keep 规则优先于旧的增量 mapping**：此前把资源加进 `keep.xml` 后，若 `resources-mapping.txt` 里已有它的改名记录，旧名字仍会生效，必须手动删 mapping 才能恢复原名。现在种子阶段就把"被 keep 覆盖"的条目丢弃（`ApkResourceTableRewriter.dropSeededRenamesForKeptEntries`），并补了单测 + 端到端验证
+- **`single` 模式现在会拦下跨模块引用**：读未合并的工程依赖 AAR（R.txt + classes.jar），引用命中它们的资源或类时直接失败并指名文件，不再一律降级成提示。既不在包里也不在依赖里的引用仍是告警（可能是外部 Maven 资源，也可能是拼写错误，构建期无法归因）
 - **`aarPackage.baseMapping` 改名 `mappingFile`**：它就是一个映射文件输入，`File` 类型配 `xxxFile` 比 `xxxMapping` 更符合 Gradle 习惯（同块里已有 `proguardFiles`）
 - **`aarPackage` 的 `enabled` 并入 `mode`**（`off` / `single` / `merge`，默认 `off`）：这两个开关本来就描述同一件事，合并后 aarPackage 只剩 8 个选项
 - **`aarPackage.mergeDeps` 改为 `mode`**（`merge` / `single`）：它决定的是一整套打包行为（合并范围、自检严格度、R8 视野、交付形态），不只是"要不要合并依赖"。写错值直接失败，不会静默退化成默认模式

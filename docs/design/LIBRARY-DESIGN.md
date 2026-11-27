@@ -244,7 +244,7 @@ Merge `assets`; fold `libs/*.jar` into `classes.jar`; merge `jni/<abi>` per ABI;
 |---|---|
 | No `resources.arsc` | Structural: an AAR's resource table is synthesised when the consumer links, so only name-level obfuscation is possible |
 | External dependencies are outside the whole-package R8 | Intentional: the consumer's R8 handles them, `-dontwarn` masks the missing classes |
-| `single`'s reference check can only warn | Out-of-package references are legitimate there; the build cannot distinguish "dependency resource" from "typo" |
+| `single` cannot attribute external dependencies' resources | References hitting unmerged project deps fail; ones in neither the package nor a dependency may be an external resource or a typo, so they only warn |
 | Project deps cannot go into the POM | They have no Maven coordinates, so with project deps only `merge` works |
 | Coordinate de-duplication is impossible | Structural: merging folds several coordinates into one |
 | The fingerprint is two letters | Same-fingerprint odds 1/676, combined ≈ 7e-7 |
