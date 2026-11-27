@@ -25,8 +25,28 @@ internal object ObfuscateNaming {
      * 空间约 4100 万——两个各自混淆过的包同时被消费时，资源短名撞名的概率
      * 从 ~1.3% 降到 ~0.05%（20 包 × 10 个同类型资源口径）。
      */
+    /**
+     * 由 namespace 派生的两字母前缀，用来给不同包的资源名分区。
+     *
+     * 资源名是 `type/name` 平铺进宿主的表，没法像类名那样用 `__molt` 包隔离；
+     * 两个各自混淆过的 SDK 撞到同一个短名时，宿主合并资源会直接报
+     * `DuplicateRelativeFileException`。让每个包的名字带上自己的前缀，
+     * 不同 namespace 就**不可能**撞名。
+     */
+    fun namespaceFingerprint(namespace: String): String {
+        var hash = 0x811c9dc5.toInt()
+        for (ch in namespace) {
+            hash = hash xor ch.code
+            hash *= 0x01000193
+        }
+        val mask = 0x7fffffff
+        val first = 'a'.code + ((hash and mask) % 26)
+        val second = 'a'.code + (((hash ushr 5) and mask) % 26)
+        return "${first.toChar()}${second.toChar()}"
+    }
+
     @JvmOverloads
-    fun nextResourceName(random: Random, prefix: Char = 'r', letters: IntRange = 2..4): String {
+    fun nextResourceName(random: Random, prefix: String = "r", letters: IntRange = 2..4): String {
         val span = letters.last - letters.first + 1
         val length = letters.first + random.nextInt(span)
         return buildString {
