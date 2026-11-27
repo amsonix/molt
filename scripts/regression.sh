@@ -221,11 +221,103 @@ android {
 }
 dependencies { implementation("com.example.shell.lib:library:1.0.0") }
 EOF
+  # 宿主带一个可启动的 Activity：这样这份工程不仅能验证编译期，
+  # 还能装到设备上验证"整包 AAR 的改名组件与 keep 资源在运行时是否成立"。
   cat > "$CONSUMER_DIR/app/src/main/AndroidManifest.xml" <<'EOF'
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="@string/host_ref" />
+    <application android:label="@string/host_ref">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
 </manifest>
+EOF
+  mkdir -p "$CONSUMER_DIR/app/src/main/java/com/host/app"
+  cat > "$CONSUMER_DIR/app/src/main/java/com/host/app/MainActivity.java" <<'EOF'
+package com.host.app;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.os.Bundle;
+import android.util.Log;
+import android.widget.TextView;
+
+/**
+ * 验收用的宿主 Activity。
+ *
+ * 它做两件只有"真的跑起来"才能验证的事：
+ *   1. 读被 keep 的资源（@string/lib_name）——混淆后仍能解析
+ *   2. 通过 PackageManager 找到 AAR 声明的组件（名字已被改名），并启动它
+ */
+public class MainActivity extends Activity {
+
+    private static final String TAG = "molt-acceptance";
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        StringBuilder report = new StringBuilder();
+
+        // 注意：AGP 8 起 R 类不传递，宿主拿不到 library 的 R 字段；
+        // 而 keep.xml 保住的是**资源名**，所以这里按名字在运行时查 id——
+        // 这恰好就是 keep 规则要保证的那条契约。
+        try {
+            int keepId = getResources().getIdentifier("lib_name", "string", getPackageName());
+            if (keepId == 0) {
+                report.append("keep-resource=not-found\n");
+                Log.e(TAG, "keep-resource lib_name not found at runtime");
+            } else {
+                String keepValue = getString(keepId);
+                report.append("keep-resource=ok(").append(keepValue).append(")\n");
+                Log.i(TAG, "keep-resource ok: " + keepValue);
+            }
+        } catch (Throwable error) {
+            report.append("keep-resource=FAILED\n");
+            Log.e(TAG, "keep-resource broken", error);
+        }
+
+        try {
+            PackageInfo info = getPackageManager()
+                    .getPackageInfo(getPackageName(), android.content.pm.PackageManager.GET_ACTIVITIES);
+            String sdkComponent = null;
+            if (info.activities != null) {
+                for (android.content.pm.ActivityInfo activity : info.activities) {
+                    if (activity.name.startsWith("com.example.shell.lib.")) {
+                        sdkComponent = activity.name;
+                        break;
+                    }
+                }
+            }
+            if (sdkComponent == null) {
+                report.append("sdk-component=not-found\n");
+                Log.w(TAG, "sdk-component not found in merged manifest");
+            } else {
+                report.append("sdk-component=").append(sdkComponent).append("\n");
+                Log.i(TAG, "starting sdk component " + sdkComponent);
+                try {
+                    startActivity(new Intent().setClassName(getPackageName(), sdkComponent));
+                    report.append("sdk-start=ok\n");
+                } catch (Throwable error) {
+                    report.append("sdk-start=FAILED\n");
+                    Log.e(TAG, "sdk component failed to start", error);
+                }
+            }
+        } catch (Throwable error) {
+            report.append("sdk-component=FAILED\n");
+            Log.e(TAG, "package query failed", error);
+        }
+
+        TextView view = new TextView(this);
+        view.setText(report.toString());
+        view.setTextSize(14f);
+        setContentView(view);
+    }
+}
 EOF
   # 宿主引用 SDK 的 keep 资源（lib_name 在 keep.xml 里，必须能解析）
   cat > "$CONSUMER_DIR/app/src/main/res/values/strings.xml" <<'EOF'
