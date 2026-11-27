@@ -9,7 +9,7 @@ android {
 
     defaultConfig {
         consumerProguardFiles 'consumer-rules.pro'
-        minSdk 23
+        minSdk 24
     }
 
     buildTypes {
