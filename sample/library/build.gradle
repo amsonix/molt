@@ -50,7 +50,6 @@ molt {
 
     aarPackage {
         enabled.set(true)
-        embed.set([':resources'])
         version.set('1.0.0')
         r8Enabled.set(true)
         publicApiPackages.set(['com.example.shell.lib'])
