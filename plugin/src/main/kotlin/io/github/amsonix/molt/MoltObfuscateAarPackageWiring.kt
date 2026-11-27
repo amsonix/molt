@@ -180,9 +180,21 @@ internal object MoltObfuscateAarPackageWiring {
             "moltPublishAarPackage${capitalized}ToMavenLocal",
         ) {
             group = "molt"
-            description = "Copy the SDK package AAR and POM into the local Maven repository"
-            from(sdkTask.map { it.outputDirectory })
-            include("*.aar", "*.pom")
+            description = "Copy the SDK package AAR, POM and mappings into the local Maven repository"
+            val source = sdkTask.map { it.outputDirectory }
+            from(source) {
+                include("*.aar", "*.pom")
+            }
+            // mapping 作为 classifier 附件发布：使用方解崩溃栈时需要它，
+            // 留在 build/ 里等于发出去就丢了。
+            from(source) {
+                include("r8-mapping.txt")
+                rename { "$artifactId-$version-r8-mapping.txt" }
+            }
+            from(source) {
+                include("resource-mapping.txt")
+                rename { "$artifactId-$version-resource-mapping.txt" }
+            }
             into(File(repoRoot, publicationGroup.replace('.', '/') + "/" + artifactId + "/" + version))
         }
     }
