@@ -386,6 +386,7 @@ link-check.txt                        aapt2 reference check result
 self-check.txt                        post-merge self check
 self-check-after-rename.txt           post-rename self check
 keep-verify.txt                       keep verification
+work/                                 intermediates (the generated R8 rules etc.); kept on failure for debugging
 ```
 
 ### 6.2 Publishing
@@ -423,7 +424,7 @@ Ordered as symptom → cause → fix.
 | Your build is green but the consumer's app crashes | Only `proguard-rules.pro` was written, `consumer-rules.pro` was not | Write both; see 5.1 / 5.2 |
 | The host cannot find your Activity / View | It was renamed and the host references it by name | Add it to `excludePatterns` |
 | `资源冲突：string/xxx 在 A 与 B 中定义不同` | Two merged modules define the same resource name | Remove the duplicate, or `conflictPolicy.set("firstWins")` |
-| `参与了 aarPackage 合并，但开启了 AGP 的 minifyEnabled` | Double R8 | Turn off AGP's `minifyEnabled` |
+| `开启了 isMinifyEnabled，但它参与 aarPackage 合并` | Double R8 | Turn off AGP's `minifyEnabled` |
 | `开启了 aarPackage 但没声明任何组件/View 排除项` | Public surface undeclared | Configure `excludePatterns`, or disable `componentRename`/`viewRename` |
 | `这些 -keep class 只写在了工程的 proguard 规则里` | `consumer-rules.pro` missing | Mirror them into `consumer-rules.pro` |
 | `产物版本未设置（当前为 "unspecified"）` | `version` not set | Add `version = '1.0.0'` in build.gradle |

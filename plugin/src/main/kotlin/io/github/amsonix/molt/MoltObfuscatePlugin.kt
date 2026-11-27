@@ -75,6 +75,13 @@ class MoltObfuscatePlugin : Plugin<Project> {
                 if (extension.dexPerturb.enabled.getOrElse(false)) add("dexPerturb")
                 if (extension.verifyAarKeep.getOrElse(false)) add("verifyAarKeep")
                 if (extension.aarPackage.minifyEnabled.getOrElse(false)) add("aarPackage.minifyEnabled")
+                // aarPackage 的其它选项在 mode = off 时同样不生效；不点名的话用户会以为已经配上。
+                if (extension.aarPackage.artifactId.isPresent) add("aarPackage.artifactId")
+                if (extension.aarPackage.excludeDeps.get().isNotEmpty()) add("aarPackage.excludeDeps")
+                if (extension.aarPackage.proguardFiles.get().isNotEmpty()) add("aarPackage.proguardFiles")
+                if (extension.aarPackage.mappingFile.isPresent) add("aarPackage.mappingFile")
+                if (extension.aarPackage.conflictPolicy.getOrElse("fail") != "fail") add("aarPackage.conflictPolicy")
+                if (!extension.aarPackage.verifyResources.getOrElse(true)) add("aarPackage.verifyResources")
                 if (extension.verifyApkKeep.getOrElse(false)) add("verifyApkKeep")
                 if (extension.verifyBundleKeep.getOrElse(false)) add("verifyBundleKeep")
                 if (extension.syncBaselineProfile.getOrElse(false)) add("syncBaselineProfile")
