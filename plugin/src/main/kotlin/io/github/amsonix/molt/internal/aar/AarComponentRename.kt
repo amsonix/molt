@@ -30,6 +30,7 @@ internal object AarComponentRename {
         protectedPrefixes: List<String>,
         renameComponents: Boolean,
         renameViews: Boolean,
+        targetPackagePrefix: String? = null,
     ): Plan? {
         if (!renameComponents && !renameViews) return null
         val protected = protectedPrefixes.map { it.trim().trimEnd('.') }.filter { it.isNotEmpty() }
@@ -41,6 +42,7 @@ internal object AarComponentRename {
                 seed = seed,
                 excludePatterns = emptyList(),
                 salt = "sdk-component-rename",
+                targetPackagePrefix = targetPackagePrefix,
             ).takeIf { it.entries().isNotEmpty() }
         } else {
             null
@@ -51,6 +53,7 @@ internal object AarComponentRename {
                 seed = seed,
                 excludePatterns = emptyList(),
                 salt = "sdk-view-rename",
+                targetPackagePrefix = targetPackagePrefix,
             ).takeIf { it.entries().isNotEmpty() }
         } else {
             null
