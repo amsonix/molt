@@ -344,9 +344,15 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     private fun collectSources(): List<AarPackageSource> {
         val entryFile = entryAar.get().asFile
         val labels = embedLabels.get()
-        val embedFiles = embedAars.files.toList()
+        // 这里才把"任务输出集合"变成具体文件：执行期文件已就位，可以安全过滤与校验。
+        // 顺序必须与 embedLabels 一致：文件集合按 provider 给出的模块顺序插入，
+        // 这里只过滤、不排序（排序会按绝对路径重排，标签就错位了）。
+        val embedFiles = embedAars.files
+            .filter { it.isFile && it.extension.equals("aar", ignoreCase = true) }
         require(labels.size == embedFiles.size) {
-            "embedLabels(${labels.size}) 与 embedAars(${embedFiles.size}) 数量不一致"
+            "molt: 待合并模块与 AAR 数量不一致：标签 ${labels.size} 个（${labels.joinToString()}），" +
+                "AAR ${embedFiles.size} 个（${embedFiles.joinToString { it.name }}）。" +
+                "每个被合并的模块应恰好产出一个 .aar；请确认它们是 com.android.library 且变体名一致。"
         }
         val sources = mutableListOf(
             AarPackageSource(
