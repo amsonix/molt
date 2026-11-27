@@ -2,6 +2,8 @@
 
 Chinese: [COMPATIBILITY.zh-CN.md](COMPATIBILITY.zh-CN.md)
 
+Acceptance criteria (automatic vs manual per item): [ACCEPTANCE.md](ACCEPTANCE.md)
+
 Supported **AGP range is probed**, not assumed. Run `./tools/agp-compat.sh` and read `build/reports/agp-compat/report.md`.
 
 ## Verified range
