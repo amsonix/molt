@@ -64,17 +64,27 @@ internal object AarR8Rules {
         val document = runCatching { AarXml.parse(bytes) }.getOrNull() ?: return emptySet()
         val packageName = document.documentElement?.getAttribute("package").orEmpty()
         val classes = linkedSetOf<String>()
+        fun add(raw: String) {
+            if (raw.isBlank()) return
+            val expanded = if (raw.startsWith(".")) packageName + raw else raw
+            if (expanded.contains('.')) classes += expanded
+        }
         fun visit(parent: org.w3c.dom.Element) {
             AarXml.childElements(parent).forEach { child ->
-                val name = child.getAttribute("android:name")
-                if (name.isNotBlank() && name != "android.app.Application") {
-                    classes += if (name.startsWith(".")) packageName + name else name
+                // 只有这些元素上的 android:name 才是"Android 会按名实例化的类"。
+                // 其余 android:name（permission / meta-data / intent category / activity-alias 别名）
+                // 不是类名，keep 它们只会造出无效规则。
+                when (child.tagName) {
+                    "application", "activity", "service", "receiver", "provider", "instrumentation" ->
+                        add(child.getAttribute("android:name"))
+                    // alias 的 android:name 是别名标识，真正要实例化的是 targetActivity
+                    "activity-alias" -> add(child.getAttribute("android:targetActivity"))
                 }
                 visit(child)
             }
         }
         document.documentElement?.let(::visit)
-        return classes.filter { it.contains('.') }.toSet()
+        return classes.toSet()
     }
 
     /** res XML 里以全类名出现的标签（自定义 View）。 */
