@@ -384,6 +384,7 @@ link-check.txt                        aapt2 引用检查结果
 self-check.txt                        合并后自检
 self-check-after-rename.txt           改名后自检
 keep-verify.txt                       keep 验证
+work/                                 中间文件（生成的 R8 规则等）；失败时保留，用于排查
 ```
 
 ### 6.2 发布
@@ -421,7 +422,7 @@ mapping 不在 POM 里（classifier 本来就不进 POM），消费方要显式�
 | 你的构建全绿，消费方打包后崩溃 | 只写了 `proguard-rules.pro`，没写 `consumer-rules.pro` | 两份都写；见 5.1 / 5.2 |
 | 宿主找不到你的 Activity / View | 组件改名了，宿主按名引用断了 | 把组件 / View 加进 `excludePatterns` |
 | `资源冲突：string/xxx 在 A 与 B 中定义不同` | 两个被合并模块定义了同一个资源名 | 消除重复定义，或 `conflictPolicy.set("firstWins")` |
-| `参与了 aarPackage 合并，但开启了 AGP 的 minifyEnabled` | 双重 R8 | 关掉 AGP 的 `minifyEnabled` |
+| `开启了 isMinifyEnabled，但它参与 aarPackage 合并` | 双重 R8 | 关掉 AGP 的 `minifyEnabled` |
 | `开启了 aarPackage 但没声明任何组件/View 排除项` | 公开面未声明 | 配 `excludePatterns`，或关闭 `componentRename`/`viewRename` |
 | `这些 -keep class 只写在了工程的 proguard 规则里` | 漏写 consumer-rules | 同步写进 `consumer-rules.pro` |
 | `产物版本未设置（当前为 "unspecified"）` | 没设 `version` | 在 build.gradle 里写 `version = '1.0.0'` |
