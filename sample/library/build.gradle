@@ -53,5 +53,6 @@ molt {
         version.set('1.0.0')
         r8Enabled.set(true)
         publicApiPackages.set(['com.example.shell.lib'])
+        keepResources.set(['@string/lib_name', '@dimen/dp_1'])
     }
 }

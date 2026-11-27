@@ -171,6 +171,10 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     @get:Input
     abstract val publicApiPackages: ListProperty<String>
 
+    /** 必须保持原名的资源（语法同 keep.xml）：`@string/api_key`、`@drawable/logo`。 */
+    @get:Input
+    abstract val keepResources: ListProperty<String>
+
     /** Junk Code 的包前缀；非空时整包 R8 要 keep 住它，否则会被全部收缩掉。 */
     @get:Input
     abstract val junkPackagePrefix: Property<String>
@@ -563,6 +567,14 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     private fun mergedKeepRules(aar: File): List<KeepXmlParser.KeepResource> {
         val rules = linkedSetOf<KeepXmlParser.KeepResource>()
         rules += KeepXmlParser.mergeKeepXmlFiles(resourceKeepFiles.files)
+        // DSL 里显式声明的公开资源，语法同 keep.xml（@string/api_key,@drawable/logo）：
+        // 拼成一份合成 keep.xml 交给同一个解析器，避免出现第二套语法。
+        val declared = keepResources.get().map { it.trim() }.filter { it.isNotEmpty() }
+        if (declared.isNotEmpty()) {
+            rules += KeepXmlParser.parseKeepXml(
+                """<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="${declared.joinToString(",")}" />""",
+            )
+        }
         ZipFile(aar).use { zip ->
             zip.entries().asSequence()
                 .filter { it.name.startsWith("res/raw/") && it.name.endsWith(".xml") }
