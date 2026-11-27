@@ -4,6 +4,13 @@
 
 ### 验证
 
+- **反射 / ServiceLoader 素材改成单一来源**：实现抽到 sample 的 `ProbeRuntime`，
+  sample 的 app 与 feature probe 的临时工程**都调用它**；probe 只从 sample 复制文件，
+  不再自己写一份。配套加矩阵行 `F20-reflection-assets`（build-only，不需要设备）来验证
+  夹具真能把这些素材编译进产物——它当场抓到一个真 bug：F19 预设里用了 `assetsEncrypt { }`
+  闭包写法，而该扩展只支持 `assetsEncrypt.enabled.set(...)` 点号写法，F19 一旦运行
+  就会在配置期失败
+
 - **sample 工程补上反射与 ServiceLoader 入口**（A6）：`ReflectiveEntry`（`Class.forName` +
   `invoke`）、`spi.Plugin` / `PluginImpl`（`META-INF/services` 注册）。app 的
   `MainActivity` 启动时各跑一次并把结果打到 `molt-acceptance` 日志。

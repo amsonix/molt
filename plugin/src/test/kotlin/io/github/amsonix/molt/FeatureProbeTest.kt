@@ -254,6 +254,17 @@ class FeatureProbeTest {
                 logcat.contains("asset=molt-asset-plain:asset-probe-ok"),
             )
 
+            // 反射 / ServiceLoader：与 sample 共用同一份 ProbeRuntime，
+            // 这两条只能靠 keep 规则活下来（全类名写在字符串里，R8 看不见引用）。
+            assertTrue(
+                "reflective entry must survive obfuscation.\n$diagnostic",
+                logcat.contains("reflect=ok:reflective-entry-ok"),
+            )
+            assertTrue(
+                "ServiceLoader must find the registered impl after obfuscation.\n$diagnostic",
+                logcat.contains("spi=ok:service-loader-ok"),
+            )
+
             // 非 launcher 组件：从**产物 manifest** 里取改名后的名字，逐个尝试实例化。
             // launcher 能起不代表其它组件没问题——改名是逐类做的。
             val activities = listActivitiesFromApk(apk)
