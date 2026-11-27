@@ -37,6 +37,7 @@ import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
@@ -171,6 +172,12 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
 
     @get:Input
     abstract val publicApiPackages: ListProperty<String>
+
+    /** 沿用的 r8-mapping（`-applymapping`）；没设置就不写这条。 */
+    @get:InputFile
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.ABSOLUTE)
+    abstract val applyMapping: RegularFileProperty
 
     /** 工程自己在 buildType 里声明的 proguard 规则（`proguard-rules.pro` 等）。 */
     @get:InputFiles
@@ -517,6 +524,9 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         val allowR8RenameViews = viewRenameEnabled.get() && renameViaR8
         rules.writeText(
             buildString {
+                applyMapping.orNull?.asFile?.takeIf { it.isFile }?.let { mapping ->
+                    appendLine("-applymapping ${mapping.absolutePath}")
+                }
                 append(AarR8Rules.build(
                     aar = aar,
                     namespace = namespace.get(),

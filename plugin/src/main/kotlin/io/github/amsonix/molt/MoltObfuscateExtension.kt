@@ -643,6 +643,15 @@ abstract class AarPackageExtension @Inject constructor(
         project.objects.listProperty(String::class.java).convention(emptyList())
 
     /**
+     * 沿用上一次的 `r8-mapping.txt`（R8 的 `-applymapping`）。
+     *
+     * 作用：让已经分配过的名字保持不变——同一个版本重新构建、或小版本迭代时，
+     * 已发布产物里的类名不会漂移。没出现在这份 mapping 里的类仍由 R8 正常分配。
+     */
+    val applyMapping: org.gradle.api.file.RegularFileProperty =
+        project.objects.fileProperty()
+
+    /**
      * 显式声明给整包 R8 用的规则文件（相对工程目录）。
      *
      * 不声明时自动读工程自己的 `buildTypes.<variant>.proguardFiles`；
