@@ -17,9 +17,18 @@ internal object ObfuscateNaming {
         return (0 until segmentCount).joinToString(".") { segment(random) }
     }
 
-    /** layout/drawable 等资源短名 */
-    fun nextResourceName(random: Random, prefix: Char = 'r'): String {
-        val length = 2 + random.nextInt(3)
+    /**
+     * layout/drawable 等资源短名。
+     *
+     * 总长度 = 1(前缀) + letters + 1(数字)。默认 2..4 个字母（总长 4..6），
+     * 单类型空间约 158 万；AAR 交付物要求 [letters] = 3..5（总长 5..7），
+     * 空间约 4100 万——两个各自混淆过的包同时被消费时，资源短名撞名的概率
+     * 从 ~1.3% 降到 ~0.05%（20 包 × 10 个同类型资源口径）。
+     */
+    @JvmOverloads
+    fun nextResourceName(random: Random, prefix: Char = 'r', letters: IntRange = 2..4): String {
+        val span = letters.last - letters.first + 1
+        val length = letters.first + random.nextInt(span)
         return buildString {
             append(prefix)
             repeat(length) { append(('a'.code + random.nextInt(26)).toChar()) }
