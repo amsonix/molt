@@ -69,13 +69,13 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **R7** | AAR keep 资源 | 宿主运行中 `getIdentifier("lib_name")` 非 0 | **自动**（需设备） | `runtime-acceptance.sh` |
 | **R8** | AAR 改名组件 | 宿主能 `startActivity` 到 AAR 里改名后的组件（`sdk-start=ok`） | **自动**（需设备） | `runtime-acceptance.sh` |
 | **R9** | provider 初始化 | AAR 的 `ContentProvider`（解密入口）随进程启动初始化，无 `ClassNotFoundException` | **自动**（需设备） | `runtime-acceptance.sh`（崩溃即失败） |
-| **R10** | 宿主 release 运行时 | 装宿主 **release**（开 R8）包，R7–R9 与 debug 一致 | **人工**（脚本已支持，未接回归） | `./scripts/runtime-acceptance.sh --release` |
+| **R10** | 宿主 release 运行时 | 装宿主 **release**（开 R8）包，R7–R9 与 debug 一致 | **自动**（需设备） | `regression.sh --runtime`（含 debug + release 两段） |
 
 **运行入口**：
 
 ```bash
-./scripts/regression.sh --consumer --runtime   # R1–R9（-–runtime 会跑 F19 之外的两段 adb 验收）
-./scripts/runtime-acceptance.sh --release      # R10（需先 --consumer 构建 release 宿主）
+./scripts/regression.sh --consumer --runtime   # R1–R10（debug 段 + release 段）
+./scripts/runtime-acceptance.sh --release      # 只跑 R10（需先 --consumer 构建 release 宿主）
 ```
 
 > 无设备时这些步骤**跳过**（退出码 3），回归会显示「（…跳过）」，**不算通过**。

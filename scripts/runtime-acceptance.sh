@@ -26,7 +26,7 @@ MODE="aar"
 while [ $# -gt 0 ]; do
   case "$1" in
     --app) MODE="app"; APK="$ROOT/sample/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk"; PKG="com.example.shell.sample"; shift ;;
-    --release) APK="$HOST/app/build/outputs/apk/release/app-release-unsigned.apk"; shift ;;
+    --release) MODE="aar"; APK=$(ls "$HOST"/app/build/outputs/apk/release/*.apk 2>/dev/null | head -1); shift ;;
     --apk) APK="$2"; shift 2 ;;
     --keep) KEEP=1; shift ;;
     -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
@@ -78,7 +78,7 @@ ok "设备：$online"
 if [ -z "$APK" ]; then
   for candidate in \
     "$HOST/app/build/outputs/apk/debug/app-debug.apk" \
-    "$HOST/app/build/outputs/apk/release/app-release-unsigned.apk"; do
+    $(ls "$HOST"/app/build/outputs/apk/release/*.apk 2>/dev/null | head -1); do
     [ -f "$candidate" ] && APK="$candidate" && break
   done
 fi

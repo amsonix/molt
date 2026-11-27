@@ -67,11 +67,11 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **R7** | AAR keep resource | `getIdentifier("lib_name")` non-zero in the host | **auto** (device) | `runtime-acceptance.sh` |
 | **R8** | AAR renamed component | host starts the renamed component (`sdk-start=ok`) | **auto** (device) | `runtime-acceptance.sh` |
 | **R9** | Provider initialization | the AAR's `ContentProvider` initializes on process start | **auto** (device) | `runtime-acceptance.sh` |
-| **R10** | Host **release** runtime | release (R8 on) host behaves like debug for R7–R9 | **manual** (script supports it, not wired) | `runtime-acceptance.sh --release` |
+| **R10** | Host **release** runtime | release (R8 on) host behaves like debug for R7–R9 | **auto** (device) | `regression.sh --runtime` (debug + release passes) |
 
 ```bash
-./scripts/regression.sh --consumer --runtime   # R1–R9
-./scripts/runtime-acceptance.sh --release      # R10
+./scripts/regression.sh --consumer --runtime   # R1–R10 (debug pass + release pass)
+./scripts/runtime-acceptance.sh --release      # R10 only
 ```
 
 ### 1.3 Cross-version and release process

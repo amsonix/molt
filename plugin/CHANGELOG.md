@@ -4,6 +4,12 @@
 
 ### 验证
 
+- **宿主 release 运行时验收（R10）已自动化**：宿主工程的 release 变体补了 debug 签名
+  （之前产出 `app-release-unsigned.apk`，`adb install` 会直接拒装，这条验收根本跑不起来），
+  并把 `runtime-acceptance.sh --release` 接进 `regression.sh --runtime`。
+  现在一次 `--consumer --runtime` 会验三段：app 通道（反射/SPI）、AAR debug、AAR release
+  ——最后一段是唯一同时考验 consumer rules 与运行时的场景
+
 - **设备操作全部走重试 + 轮询到稳定**：`runtime-acceptance.sh` 的 install / am start /
   logcat / pidof 统一走 `adb_retry`（3 次、1s/2s 退避）；等标记改成最长 45 秒轮询，
   且看到 FATAL 立刻停止等待。模拟器刚起来的随机 adb 失败不再直接判红
