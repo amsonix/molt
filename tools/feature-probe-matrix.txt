@@ -10,6 +10,8 @@
 F00-baseline          default         all          8.13.2  8.13  gate       1
 F01-overlay-rename    overlay-rename  smoke        8.13.2  8.13  gate       1
 F05-arsc-apk          default         apk          8.13.2  8.13  gate       1
+# 反射 / ServiceLoader 素材能编译进产物（不需要设备；真机断言在 F19）
+F20-reflection-assets string-fog-assets apk        8.13.2  8.13  gate       1
 F06-arsc-aab          default         aab          8.13.2  8.13  gate       1
 F09-rename-apk        rename-full     apk-rename   8.13.2  8.13  gate       1
 F16-string-fog-assets string-fog-assets apk-rename   8.13.2  8.13  gate       1

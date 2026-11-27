@@ -1,5 +1,6 @@
 package io.github.amsonix.molt
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -12,6 +13,53 @@ import java.nio.file.Files
  * 这样写错路径/漏写字段能在单元测试阶段就暴露，而不是等到模拟器起来才红。
  */
 class FeatureProbeProfilesTest {
+
+    @Test
+    fun stringFogAssetsPresetCopiesSampleProbeMaterial() {
+        // 反射 / SPI 素材只有一份（sample），夹具必须**复制**而不是自己再写一份。
+        // 这里守两件事：文件真的被复制过来了；夹具里没有第二份手写实现（否则会漂）。
+        val root = Files.createTempDirectory("molt-probe-material").toFile()
+        try {
+            File(root, "app").mkdirs()
+            File(root, "app/build.gradle").writeText("android { defaultConfig { } }")
+            File(root, "app/src/main").mkdirs()
+            File(root, "app/src/main/AndroidManifest.xml").writeText(
+                "<manifest><application><activity android:name=\".MainActivity\" /></application></manifest>",
+            )
+
+            FeatureProbeProfiles.apply(root, "string-fog-assets")
+
+            listOf(
+                "java/com/example/shell/res/ReflectiveEntry.java",
+                "java/com/example/shell/res/ProbeRuntime.java",
+                "java/com/example/shell/res/spi/Plugin.java",
+                "java/com/example/shell/res/spi/PluginImpl.java",
+                "resources/META-INF/services/com.example.shell.res.spi.Plugin",
+            ).forEach { relative ->
+                assertTrue("夹具里缺少 $relative", File(root, "library/src/main/$relative").isFile)
+            }
+
+            val main = File(root, "app/src/main/java/fixture/app/MainActivity.java").readText()
+            assertTrue(
+                "夹具 MainActivity 必须调用共用的 ProbeRuntime",
+                main.contains("com.example.shell.res.ProbeRuntime.run(\"MoltProbe\")"),
+            )
+            assertFalse(
+                "夹具里不能有第二份反射实现（素材只有 sample 一份来源）：$main",
+                main.contains("Class.forName("),
+            )
+            assertFalse(
+                "夹具里不能有第二份 ServiceLoader 实现：$main",
+                main.contains("ServiceLoader.load("),
+            )
+
+            val proguard = File(root, "app/proguard-rules.pro").readText()
+            assertTrue("反射入口要 keep 全类名", proguard.contains("-keep class com.example.shell.res.ReflectiveEntry"))
+            assertTrue("SPI 实现要 keep", proguard.contains("-keep class com.example.shell.res.spi.PluginImpl"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 
     @Test
     fun stringFogAssetsPresetWritesAssetAndSecondActivity() {

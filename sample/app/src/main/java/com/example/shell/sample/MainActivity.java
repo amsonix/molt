@@ -4,10 +4,6 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.util.Log;
 
-import java.util.ServiceLoader;
-
-import com.example.shell.res.spi.Plugin;
-
 /**
  * 验收用宿主 Activity。
  *
@@ -30,31 +26,7 @@ public class MainActivity extends Activity {
         String marker = "molt string fog marker";
         System.out.println(marker);
 
-        // 1) 反射入口
-        try {
-            Class<?> entry = Class.forName("com.example.shell.res.ReflectiveEntry");
-            Object value = entry.getMethod("marker").invoke(null);
-            Log.i(TAG, "reflect=ok:" + value);
-        } catch (Throwable error) {
-            Log.e(TAG, "reflect=FAILED", error);
-        }
-
-        // 2) ServiceLoader 入口
-        try {
-            StringBuilder found = new StringBuilder();
-            for (Plugin plugin : ServiceLoader.load(Plugin.class)) {
-                if (found.length() > 0) {
-                    found.append(',');
-                }
-                found.append(plugin.marker());
-            }
-            if (found.length() == 0) {
-                Log.e(TAG, "spi=FAILED:no-provider");
-            } else {
-                Log.i(TAG, "spi=ok:" + found);
-            }
-        } catch (Throwable error) {
-            Log.e(TAG, "spi=FAILED", error);
-        }
+        // 反射 + ServiceLoader：实现见 resources 模块的 ProbeRuntime（与 probe 夹具共用）
+        com.example.shell.res.ProbeRuntime.run(TAG);
     }
 }
