@@ -80,4 +80,23 @@ class AarR8RulesTest {
         }
         return aar
     }
+
+    @Test
+    fun allowObfuscationFlagsOnlyTheRequestedCategory() {
+        val aar = fixture()
+        val strict = AarR8Rules.build(aar, "com.acme.sdk", emptyList())
+        val relaxed = AarR8Rules.build(
+            aar, "com.acme.sdk", emptyList(),
+            allowObfuscateComponents = true, allowObfuscateViews = false,
+        )
+        assertTrue("默认必须严格 keep 组件", strict.contains("-keep class com.acme.sdk.MainActivity"))
+        assertTrue(
+            "允许 R8 改名组件时应放宽",
+            relaxed.contains("-keep,allowobfuscation class com.acme.sdk.MainActivity"),
+        )
+        assertTrue(
+            "未要求改名 View 时仍保持严格 keep",
+            relaxed.contains("-keep class com.acme.sdk.widget.CustomView"),
+        )
+    }
 }
