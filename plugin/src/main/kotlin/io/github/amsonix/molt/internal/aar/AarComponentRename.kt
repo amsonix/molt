@@ -30,6 +30,8 @@ internal object AarComponentRename {
         protectedPrefixes: List<String>,
         renameComponents: Boolean,
         renameViews: Boolean,
+        componentExcludePatterns: List<String> = emptyList(),
+        viewExcludePatterns: List<String> = emptyList(),
         targetPackagePrefix: String? = null,
     ): Plan? {
         if (!renameComponents && !renameViews) return null
@@ -40,7 +42,7 @@ internal object AarComponentRename {
             RenameMapping.build(
                 candidates = AarR8Rules.manifestComponentClasses(aar).filter(::allowed).toSet(),
                 seed = seed,
-                excludePatterns = emptyList(),
+                excludePatterns = componentExcludePatterns,
                 salt = "sdk-component-rename",
                 targetPackagePrefix = targetPackagePrefix,
             ).takeIf { it.entries().isNotEmpty() }
@@ -51,7 +53,7 @@ internal object AarComponentRename {
             RenameMapping.build(
                 candidates = AarR8Rules.xmlViewClasses(aar).filter(::allowed).toSet(),
                 seed = seed,
-                excludePatterns = emptyList(),
+                excludePatterns = viewExcludePatterns,
                 salt = "sdk-view-rename",
                 targetPackagePrefix = targetPackagePrefix,
             ).takeIf { it.entries().isNotEmpty() }
