@@ -102,13 +102,13 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | G2 AGP E2E probes | `regression.sh` (no `--fast`) | `feature-probe-gate`, `feature-probe-gate-agp802` |
 | G3–G16 artifact assertions | `./scripts/regression.sh` | `runtime-smoke` |
 | G17–G19 host consumption | `./scripts/regression.sh --consumer` | `runtime-smoke` |
-| G10 AAB round-trip | `./scripts/regression.sh --aab` | not wired |
+| G10 AAB round-trip | `./scripts/regression.sh --aab` | `extra-checks` |
 | G20 mutation check | `./scripts/mutation-check.sh` | `mutation-check` |
-| G21 upgrade continuity | `./scripts/upgrade-continuity.sh` | not wired |
+| G21 upgrade continuity | `./scripts/upgrade-continuity.sh` | `extra-checks` |
 | R1–R6 app runtime | F19 probe | `runtime-smoke` |
 | R7–R9 AAR runtime | `runtime-acceptance.sh` | `runtime-smoke` |
-| V1 AGP matrix | `regression.sh --agp-matrix` | not wired (local) |
-| V2 release gate | — | `release-gate` (tags only) |
+| V1 AGP matrix | `regression.sh --agp-matrix` | `agp-matrix` (schedule/manual only) |
+| V2 release gate | — | `release-gate` (tags only; includes extra-checks) |
 
 ---
 
@@ -141,7 +141,7 @@ git tag -a v1.3.0 -m "molt 1.3.0" && git push origin v1.3.0
 |---|---|---|
 | **M5 first real execution** | **not done** — F19 and `runtime-acceptance.sh` have never run on any device/emulator | R1–R9 are "unverified code" until this happens |
 | F19 preset had a configuration bug | fixed (`assetsEncrypt` closure vs dotted form), caught by the build-only row `F20` | proves "CI green ≠ runtime works" |
-| AAB round-trip / upgrade continuity / AGP matrix | not wired into CI | depend on a human remembering to run them |
+| AGP matrix runs on schedule/manual only | not in PR, not in the release gate (20–30 min cold) | the release itself is not cross-version verified; rely on the latest scheduled run |
 
 ---
 
