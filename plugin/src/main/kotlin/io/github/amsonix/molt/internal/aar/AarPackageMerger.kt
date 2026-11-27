@@ -40,15 +40,21 @@ internal object AarPackageMerger {
         val entry = ordered.first()
         val report = AarMergeReport()
 
-        val resFiles = LinkedHashMap<String, ByteArray>()
-        val assets = LinkedHashMap<String, ByteArray>()
-        val jniFiles = LinkedHashMap<String, ByteArray>()
-        val classEntries = LinkedHashMap<String, ByteArray>()
+        // 边读边落盘：内容直接写进 stage（资源 / assets / native 库）或临时的 class 目录，
+        // 只在冲突时把已有文件读回来比较。这样峰值内存是"单个条目"，而不是整个 fat AAR。
+        val stage = File(workDir, "stage").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val classDir = File(workDir, "tmp-classes").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val resourceKeys = linkedSetOf<String>()
         val rTxtLines = LinkedHashMap<String, String>()
         // 按**整份文件**去重，不按行：consumer rules 是块结构（-keep class X { ... }），
         // 逐行去重会把各块共用的 `public *;` / `}` 吃掉，留下未闭合的花括号。
         val proguardChunks = LinkedHashSet<String>()
-        val libsJars = mutableListOf<Pair<String, ByteArray>>()
         val metadata = LinkedHashMap<String, String>()
         val valuesMerger = AarResValuesMerger(policy, report)
 
@@ -72,7 +78,7 @@ internal object AarPackageMerger {
                         name == "R.txt" -> mergeRTxt(rTxtLines, source.label, bytes, policy, report)
 
                         name == "classes.jar" -> mergeClassesJar(
-                            classEntries, source.label, bytes, rRenames, allNamespaces, policy, report,
+                            classDir, source.label, bytes, rRenames, allNamespaces, policy, report,
                         )
 
                         name == "proguard.txt" || name == "consumer-rules.txt" -> {
@@ -80,20 +86,23 @@ internal object AarPackageMerger {
                             if (chunk.isNotEmpty()) proguardChunks += chunk
                         }
 
-                        name.startsWith("libs/") && name.endsWith(".jar") ->
-                            libsJars += source.label to bytes
+                        name.startsWith("libs/") && name.endsWith(".jar") -> mergeClassesJar(
+                            classDir, "${source.label}/libs", bytes, rRenames, allNamespaces, policy, report,
+                        )
 
                         name.startsWith("res/") && name.endsWith(".xml") && isValuesPath(name) ->
                             valuesMerger.add(source.label, name, bytes)
 
-                        name.startsWith("res/") ->
-                            putOrConflict(resFiles, name, bytes, source.label, policy, report, "资源文件")
+                        name.startsWith("res/") -> {
+                            stageOrConflict(stage, name, bytes, source.label, policy, report, "资源文件")
+                            AarXml.fileResourceKey(name)?.let { resourceKeys += it }
+                        }
 
                         name.startsWith("assets/") ->
-                            putOrConflict(assets, name, bytes, source.label, policy, report, "asset")
+                            stageOrConflict(stage, name, bytes, source.label, policy, report, "asset")
 
                         name.startsWith("jni/") ->
-                            putOrConflict(jniFiles, name, bytes, source.label, policy, report, "native 库")
+                            stageOrConflict(stage, name, bytes, source.label, policy, report, "native 库")
 
                         name == "META-INF/com/android/build/gradle/aar-metadata.properties" ->
                             mergeMetadata(metadata, bytes)
@@ -110,12 +119,6 @@ internal object AarPackageMerger {
             }
         }
 
-        for ((label, jarBytes) in libsJars) {
-            mergeClassesJar(
-                classEntries, "$label/libs", jarBytes, rRenames, allNamespaces, policy, report,
-            )
-        }
-
         val manifest = entryManifest
             ?: throw AarPackageBuildException("${entry.label}: AAR 内没有 AndroidManifest.xml")
         val mergedManifest = AarManifestMerger.merge(
@@ -126,16 +129,10 @@ internal object AarPackageMerger {
             report = report,
         )
 
-        val stage = File(workDir, "stage").apply {
-            deleteRecursively()
-            mkdirs()
-        }
-        resFiles.forEach { (path, bytes) -> stageFile(stage, path, bytes) }
         valuesMerger.writeTo(File(stage, "res"))
-        assets.forEach { (path, bytes) -> stageFile(stage, path, bytes) }
-        jniFiles.forEach { (path, bytes) -> stageFile(stage, path, bytes) }
         stageFile(stage, "AndroidManifest.xml", mergedManifest)
-        stageFile(stage, "classes.jar", buildClassesJar(classEntries))
+        buildClassesJar(classDir, File(stage, "classes.jar"))
+        classDir.deleteRecursively()
         stageFile(stage, "R.txt", renderRTxt(rTxtLines))
         if (proguardChunks.isNotEmpty()) {
             stageFile(stage, "proguard.txt", proguardChunks.joinToString("\n").toByteArray(Charsets.UTF_8))
@@ -150,7 +147,7 @@ internal object AarPackageMerger {
 
         val resourceNames = linkedSetOf<String>()
         resourceNames += valuesMerger.resourceNames
-        resFiles.keys.forEach { path -> AarXml.fileResourceKey(path)?.let { resourceNames += it } }
+        resourceNames += resourceKeys
 
         return Result(
             namespace = namespace,
@@ -170,7 +167,7 @@ internal object AarPackageMerger {
     // ------------------------------------------------------------ classes
 
     private fun mergeClassesJar(
-        target: LinkedHashMap<String, ByteArray>,
+        classDir: File,
         sourceLabel: String,
         jarBytes: ByteArray,
         rRenames: Map<String, String>,
@@ -190,7 +187,7 @@ internal object AarPackageMerger {
                 }
                 val raw = jar.readCurrentEntry()
                 val bytes = AarRClassRemapper.remap(raw, rRenames)
-                putOrConflict(target, name, bytes, sourceLabel, policy, report, "class")
+                stageOrConflict(classDir, name, bytes, sourceLabel, policy, report, "class")
             }
         }
     }
@@ -209,16 +206,20 @@ internal object AarPackageMerger {
         return output.toByteArray()
     }
 
-    private fun buildClassesJar(entries: Map<String, ByteArray>): ByteArray {
-        val output = java.io.ByteArrayOutputStream()
-        java.util.zip.ZipOutputStream(output).use { zip ->
-            entries.toSortedMap().forEach { (name, bytes) ->
+    /** 把 classDir 里的类流式打成一个 classes.jar（不整体驻留内存）。 */
+    private fun buildClassesJar(classDir: File, target: File) {
+        val entries = classDir.walkTopDown()
+            .filter { it.isFile }
+            .map { it.relativeTo(classDir).invariantSeparatorsPath to it }
+            .sortedBy { it.first }
+            .toList()
+        java.util.zip.ZipOutputStream(target.outputStream().buffered()).use { zip ->
+            entries.forEach { (name, file) ->
                 zip.putNextEntry(AarZipEntries.entry(name))
-                zip.write(bytes)
+                file.inputStream().buffered().use { it.copyTo(zip) }
                 zip.closeEntry()
             }
         }
-        return output.toByteArray()
     }
 
     // -------------------------------------------------------------- R.txt
@@ -275,8 +276,14 @@ internal object AarPackageMerger {
 
     // ------------------------------------------------------------- common
 
-    private fun putOrConflict(
-        target: LinkedHashMap<String, ByteArray>,
+    /**
+     * 落盘 + 冲突判定。
+     *
+     * 内容直接写文件，冲突时把已有文件读回来比较——峰值内存因此是"单个条目"，
+     * 而不是整个 fat AAR（旧实现把所有条目都留在 map 里）。
+     */
+    private fun stageOrConflict(
+        root: File,
         key: String,
         bytes: ByteArray,
         sourceLabel: String,
@@ -284,11 +291,13 @@ internal object AarPackageMerger {
         report: AarMergeReport,
         what: String,
     ) {
-        val existing = target[key]
-        if (existing == null) {
-            target[key] = bytes
+        val target = File(root, key)
+        if (!target.isFile) {
+            target.parentFile?.mkdirs()
+            target.writeBytes(bytes)
             return
         }
+        val existing = target.readBytes()
         if (existing.contentEquals(bytes)) return
         if (policy == AarResourceConflictPolicy.FIRST_WINS) {
             report.overridden("$what $key：$sourceLabel 的版本被更高优先级条目覆盖")
