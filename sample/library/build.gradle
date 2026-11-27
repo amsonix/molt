@@ -58,6 +58,6 @@ molt {
 
     aarPackage {
         enabled.set(true)
-        minify.set(true)
+        minifyEnabled.set(true)
     }
 }

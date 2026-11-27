@@ -697,7 +697,7 @@ abstract class AarPackageExtension @Inject constructor(
      * 默认关闭：它会真正做 shrink/改名，公开 API 需要你在 proguard-rules.pro（自己的 R8）
      * 与 consumer-rules.pro（消费方的 R8）里各声明一次。
      */
-    val minify: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
+    val minifyEnabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
 
     /**
      * 用 aapt2 link 当引用分析器：比正则准（注释里的引用不会误报），
