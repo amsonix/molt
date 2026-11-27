@@ -686,8 +686,9 @@ abstract class AarPackageExtension @Inject constructor(
 
     /**
      * 合并冲突策略：
-     * - `fail`（默认）：同名资源/路径内容不同即构建失败
-     * - `hostWins`：低优先级条目被丢弃，冲突记入 merge-report
+     * - `fail`（默认）：同名资源 / 路径 / class 内容不同即构建失败
+     * - `firstWins`：按优先级保留第一个（入口模块优先），被覆盖的记入 merge-report
+     *   （旧值 `hostWins` 仍接受）
      */
     val conflictPolicy: Property<String> =
         project.objects.property(String::class.java).convention("fail")

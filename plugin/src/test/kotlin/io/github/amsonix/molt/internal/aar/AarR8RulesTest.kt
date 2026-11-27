@@ -51,6 +51,24 @@ class AarR8RulesTest {
         assertFalse("junk 关闭时不应产生这条规则", withoutJunk.contains("shell.junk"))
     }
 
+    @Test
+    fun onlyRealComponentNamesBecomeKeepRules() {
+        val rules = AarR8Rules.build(fixture(), "com.acme.sdk")
+        // 真正的组件类要 keep
+        assertTrue("组件要 keep", rules.contains("com.acme.sdk.MainActivity"))
+        assertTrue("alias 要按 targetActivity keep", rules.contains("com.acme.sdk.RealActivity"))
+        // 非类名不得进规则：permission / meta-data / intent action|category / alias 名
+        listOf(
+            "android.permission.INTERNET",
+            "com.google.android.gms.version",
+            "android.intent.action.MAIN",
+            "android.intent.category.LAUNCHER",
+            "com.acme.sdk.Alias",
+        ).forEach { bogus ->
+            assertFalse("$bogus 不是组件类，不该出现在 keep 规则里", rules.contains(bogus))
+        }
+    }
+
     private fun fixture(): File {
         val dir = Files.createTempDirectory("molt-aar-r8-rules").toFile()
         val aar = File(dir, "pkg.aar")
@@ -64,8 +82,16 @@ class AarR8RulesTest {
                 "AndroidManifest.xml",
                 """
                 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.acme.sdk">
+                    <uses-permission android:name="android.permission.INTERNET"/>
                     <application android:name=".SdkApp">
-                        <activity android:name=".MainActivity"/>
+                        <activity android:name=".MainActivity">
+                            <intent-filter>
+                                <action android:name="android.intent.action.MAIN"/>
+                                <category android:name="android.intent.category.LAUNCHER"/>
+                            </intent-filter>
+                        </activity>
+                        <activity-alias android:name=".Alias" android:targetActivity="com.acme.sdk.RealActivity"/>
+                        <meta-data android:name="com.google.android.gms.version" android:value="1"/>
                         <provider android:name="com.acme.sdk.FogProvider" android:authorities="com.acme.p"/>
                     </application>
                 </manifest>

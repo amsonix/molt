@@ -348,6 +348,52 @@ class AarPackageMergeTest {
         return output.toByteArray()
     }
 
+    @Test
+    fun keepsMultiLineConsumerRulesIntact() {
+        // consumer rules 是块结构：逐行去重会把各块共用的 `public *;` / `}` 吃掉，
+        // 留下未闭合的花括号，R8 直接解析失败。
+        val dir = Files.createTempDirectory("molt-aar-merge-rules").toFile()
+        val entry = aar(
+            dir, "app", manifest("com.example.app", 24),
+            mapOf(
+                "R.txt" to "int string app_name 0x0".toByteArray(),
+                "proguard.txt" to """
+                    -keep class com.example.app.EntryApi {
+                        public <init>(...);
+                        public *;
+                    }
+                """.trimIndent().toByteArray(),
+            ),
+        )
+        val dep = aar(
+            dir, "lib", manifest("com.example.lib", 24),
+            mapOf(
+                "R.txt" to "int string dep_name 0x0".toByteArray(),
+                "proguard.txt" to """
+                    -keep class com.example.lib.DepApi {
+                        public <init>(...);
+                        public *;
+                    }
+                """.trimIndent().toByteArray(),
+            ),
+        )
+        val result = AarPackageMerger.merge(
+            sources = listOf(
+                AarPackageSource(":app", entry, "com.example.app", 0),
+                AarPackageSource(":lib", dep, "com.example.lib", 1),
+            ),
+            namespace = "com.example.app",
+            policy = AarResourceConflictPolicy.FAIL,
+            workDir = dir,
+        )
+        val rules = File(result.stageDir, "proguard.txt").readText()
+        assertEquals("两个块都必须完整保留（花括号成对）", 2, rules.count { it == '{' })
+        assertEquals("两个块都必须完整保留（花括号成对）", 2, rules.count { it == '}' })
+        assertTrue(rules.contains("com.example.app.EntryApi"))
+        assertTrue(rules.contains("com.example.lib.DepApi"))
+        assertTrue(rules.contains("public <init>(...);"))
+    }
+
     private fun aar(dir: File, name: String, manifestXml: String, entries: Map<String, ByteArray>): File {
         val file = File(dir, "$name.aar")
         ZipOutputStream(file.outputStream()).use { zip ->

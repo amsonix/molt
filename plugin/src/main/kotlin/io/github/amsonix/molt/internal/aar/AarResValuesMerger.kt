@@ -57,7 +57,7 @@ internal class AarResValuesMerger(
             throw AarPackageBuildException(
                 "资源冲突：${key.resourceKey}（${qualifierLabel(key.qualifier)}）在" +
                     " ${existing.source} 与 $sourceLabel 中定义不同。\n" +
-                    "可在 molt { aarPackage { resourceConflictPolicy.set(\"hostWins\") } } 下改为" +
+                    "可在 molt { aarPackage { conflictPolicy.set(\"firstWins\") } } 下改为" +
                     "按优先级取其一，或先消除重复定义。",
             )
         }
