@@ -16,15 +16,15 @@ import io.github.amsonix.molt.internal.bundle.AarZipEntries
 import io.github.amsonix.molt.internal.keep.AarResourceKeepVerifier
 import io.github.amsonix.molt.internal.keep.KeepXmlParser
 import io.github.amsonix.molt.internal.rename.RenameMapping
-import io.github.amsonix.molt.internal.sdk.AarPackageMerger
-import io.github.amsonix.molt.internal.sdk.AarPackageSelfCheck
-import io.github.amsonix.molt.internal.sdk.AarPackageSource
-import io.github.amsonix.molt.internal.sdk.SdkAapt2LinkCheck
-import io.github.amsonix.molt.internal.sdk.SdkComponentRename
-import io.github.amsonix.molt.internal.sdk.SdkPackageBuildException
-import io.github.amsonix.molt.internal.sdk.SdkPomWriter
-import io.github.amsonix.molt.internal.sdk.SdkR8Rules
-import io.github.amsonix.molt.internal.sdk.SdkResourceConflictPolicy
+import io.github.amsonix.molt.internal.aar.AarPackageMerger
+import io.github.amsonix.molt.internal.aar.AarPackageSelfCheck
+import io.github.amsonix.molt.internal.aar.AarPackageSource
+import io.github.amsonix.molt.internal.aar.AarAapt2LinkCheck
+import io.github.amsonix.molt.internal.aar.AarComponentRename
+import io.github.amsonix.molt.internal.aar.AarPackageBuildException
+import io.github.amsonix.molt.internal.aar.AarPomWriter
+import io.github.amsonix.molt.internal.aar.AarR8Rules
+import io.github.amsonix.molt.internal.aar.AarResourceConflictPolicy
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
@@ -45,7 +45,7 @@ import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 /**
- * SDK 整包模式（fat AAR）：把入口模块与 embed 的工程依赖合并成一个自包含 AAR。
+ * AAR 整包模式（fat AAR）：把入口模块与 embed 的工程依赖合并成一个自包含 AAR。
  *
  * 整条依赖链合成的一个包。合并之后所有资源名/类名都在同一个 namespace 下，
  * 改名不再有跨模块一致性问题——这也是资源名混淆唯一能安全启用的形态。
@@ -53,7 +53,7 @@ import java.util.zip.ZipOutputStream
  * 产物只写入 library 的 build 输出目录；mapping 等中间文件不进入 AAR。
  */
 @CacheableTask
-abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
+abstract class MoltObfuscateAarPackageTask : DefaultTask() {
 
     /** 资源名混淆产出的 R 字段映射，供 classes.jar 改写复用。 */
     private var resourceFieldMapping: Map<String, String> = emptyMap()
@@ -102,7 +102,7 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
     @get:Input
     abstract val seed: Property<Int>
 
-    /** SDK 整包默认开启资源名混淆——这正是整包模式存在的理由。 */
+    /** AAR 整包默认开启资源名混淆——这正是整包模式存在的理由。 */
     @get:Input
     abstract val resourceNameObfuscateEnabled: Property<Boolean>
 
@@ -217,7 +217,7 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
 
         val stage = File(outputDir, "work/stage")
         val sources = collectSources()
-        val policy = SdkResourceConflictPolicy.from(conflictPolicy.get())
+        val policy = AarResourceConflictPolicy.from(conflictPolicy.get())
         val merged = AarPackageMerger.merge(
             sources = sources,
             namespace = namespace.get(),
@@ -247,10 +247,10 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
                         "详见 ${File(outputDir, "link-check.txt").absolutePath}",
                 )
             } else {
-                throw SdkPackageBuildException(
-                    "SDK 整包 aapt2 link 失败（${linkErrors.size} 条）：\n" +
+                throw AarPackageBuildException(
+                    "AAR 整包 aapt2 link 失败（${linkErrors.size} 条）：\n" +
                         linkErrors.take(20).joinToString("\n") { "  - $it" } +
-                        "\n合并后的包必须自包含：把缺失的资源所属模块加进 sdkPackage.embed。",
+                        "\n合并后的包必须自包含：把缺失的资源所属模块加进 aarPackage.embed。",
                 )
             }
         }
@@ -263,7 +263,7 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
         runR8(outputAar, workDir, outputDir, linkResult.keepRules)
 
         // 1) 收集改名计划（都在"名字还是原样"的时候算）
-        val componentPlan = SdkComponentRename.plan(
+        val componentPlan = AarComponentRename.plan(
             aar = outputAar,
             seed = seed.get(),
             protectedPrefixes = publicApiPackages.get(),
@@ -288,11 +288,11 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
         verifyKeep(outputAar, outputDir)
         reVerify(outputAar, workDir, outputDir)
         logger.lifecycle(
-            "molt: sdk package renamed ${resourceResult?.entries?.size ?: 0} resources, " +
+            "molt: aar package renamed ${resourceResult?.entries?.size ?: 0} resources, " +
                 "${componentPlan?.merged()?.entries()?.size ?: 0} classes",
         )
         logger.lifecycle(
-            "molt: sdk package ${namespace.get()} <- ${sources.joinToString(" + ") { it.label }} " +
+            "molt: aar package ${namespace.get()} <- ${sources.joinToString(" + ") { it.label }} " +
                 "(${merged.resourceNames.size} resources)",
         )
     }
@@ -326,11 +326,11 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
     private fun readNamespace(aar: File): String {
         ZipFile(aar).use { zip ->
             val entry = zip.getEntry("AndroidManifest.xml")
-                ?: throw io.github.amsonix.molt.internal.sdk.SdkPackageBuildException(
+                ?: throw io.github.amsonix.molt.internal.aar.AarPackageBuildException(
                     "$aar 内没有 AndroidManifest.xml",
                 )
             val bytes = zip.getInputStream(entry).use { it.readBytes() }
-            val document = io.github.amsonix.molt.internal.sdk.SdkXml.parse(bytes)
+            val document = io.github.amsonix.molt.internal.aar.AarXml.parse(bytes)
             return document.documentElement?.getAttribute("package").orEmpty()
         }
     }
@@ -339,7 +339,7 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
      * manifest 的 `android:name` 与 res XML 里的全类名标签，跟着类名一起改。
      * 复用 app/AAR 通道同一个 zip XML 改写器。
      */
-    private fun rewriteFqcnReferences(aar: File, plan: SdkComponentRename.Plan) {
+    private fun rewriteFqcnReferences(aar: File, plan: AarComponentRename.Plan) {
         ZipPostR8RenameProcessor.processZipInPlace(
             aar,
             ZipPostR8RenameProcessor.Config(
@@ -371,7 +371,7 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
         }.getOrDefault("")
         val rules = buildString {
             if (existing.isNotBlank()) appendLine(existing.trimEnd())
-            appendLine("# molt sdk package: public API must survive the consumer's R8")
+            appendLine("# molt aar package: public API must survive the consumer's R8")
             prefixes.forEach { prefix ->
                 appendLine("-keep public class $prefix.** { public protected *; }")
             }
@@ -383,7 +383,7 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
      * 在合并后的完整类图上跑一次 R8——这是整包模式的核心价值。
      *
      * AGP 在 AAR 场景做不到：库变体的 R8 看不到消费方，app 的 R8 又看不到独立的 AAR。
-     * keep 规则由 [SdkR8Rules] 生成（对外 API + manifest 组件 + res XML 里的自定义 View + Fog 运行时）。
+     * keep 规则由 [AarR8Rules] 生成（对外 API + manifest 组件 + res XML 里的自定义 View + Fog 运行时）。
      */
     /**
      * 直接调用 **AGP 内嵌的 R8**。
@@ -411,24 +411,24 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
                 .build()
             com.android.tools.r8.R8.run(command)
         } catch (e: com.android.tools.r8.CompilationFailedException) {
-            throw SdkPackageBuildException(
-                "SDK 整包 R8 失败：${e.message}\n" +
+            throw AarPackageBuildException(
+                "AAR 整包 R8 失败：${e.message}\n" +
                     "常见原因：keep 规则漏了被 manifest / res XML / 反射按名引用的类，或缺少 library jar。\n" +
                     "输入 jar 与规则保留在 ${workDir.absolutePath}（r8-input.jar / r8-rules.pro）。",
             )
         } catch (e: NoClassDefFoundError) {
-            throw SdkPackageBuildException(
+            throw AarPackageBuildException(
                 "找不到 AGP 内嵌的 R8（${e.message}）。整包模式依赖 com.android.tools.build:builder " +
                     "自带的 R8；请确认 AGP 在插件的运行时 classpath 上。",
             )
         }
     }
 
-    private fun runLinkCheck(stageDir: File, outputDir: File): SdkAapt2LinkCheck.Result {
+    private fun runLinkCheck(stageDir: File, outputDir: File): AarAapt2LinkCheck.Result {
         if (!linkCheckEnabled.get()) {
-            return SdkAapt2LinkCheck.Result(false, emptyList(), "", "# molt aapt2 link check\ndisabled\n")
+            return AarAapt2LinkCheck.Result(false, emptyList(), "", "# molt aapt2 link check\ndisabled\n")
         }
-        val result = SdkAapt2LinkCheck.analyze(
+        val result = AarAapt2LinkCheck.analyze(
             stageDir = stageDir,
             namespace = namespace.get(),
             androidJar = androidBootClasspath.files.firstOrNull { it.name == "android.jar" },
@@ -443,7 +443,7 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
         if (!result.executed) {
             logger.info("molt: aapt2 link 检查跳过（aapt2 不可用）")
         } else {
-            logger.lifecycle("molt: sdk package aapt2 link check done (${result.errors.size} errors)")
+            logger.lifecycle("molt: aar package aapt2 link check done (${result.errors.size} errors)")
         }
         return result
     }
@@ -478,7 +478,7 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
         val rules = File(workDir, "r8-rules.pro")
         extractEntry(aar, "classes.jar", inputJar)
         rules.writeText(
-            SdkR8Rules.build(
+            AarR8Rules.build(
                 aar = aar,
                 namespace = namespace.get(),
                 publicApiPackages = publicApiPackages.get(),
@@ -491,12 +491,12 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
         replaceEntry(aar, "classes.jar", outputJar.readBytes())
         inputJar.delete()
         outputJar.delete()
-        logger.lifecycle("molt: sdk package R8 shrink+rename done (${mapping.length() / 1024}KB mapping)")
+        logger.lifecycle("molt: aar package R8 shrink+rename done (${mapping.length() / 1024}KB mapping)")
     }
 
     private fun extractEntry(aar: File, name: String, target: File) {
         ZipFile(aar).use { zip ->
-            val entry = zip.getEntry(name) ?: throw SdkPackageBuildException("$aar 内没有 $name")
+            val entry = zip.getEntry(name) ?: throw AarPackageBuildException("$aar 内没有 $name")
             zip.getInputStream(entry).use { stream ->
                 target.outputStream().buffered().use { stream.copyTo(it) }
             }
@@ -705,7 +705,7 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
     private fun writePom(outputDir: File) {
         val artifact = pomArtifactId.get()
         val version = pomVersion.get()
-        val pom = SdkPomWriter.write(
+        val pom = AarPomWriter.write(
             groupId = pomGroupId.get(),
             artifactId = artifact,
             version = version,
@@ -726,16 +726,16 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
             // 单模块模式下，keep 声明的资源很可能全部来自未内联的依赖 → 本包看不到，属正常。
             if (singleModuleMode.get()) {
                 logger.info(
-                    "molt: sdk package 单模块模式下 keep 声明的资源都不在本包内（可能来自未内联的依赖），跳过 keep 验包",
+                    "molt: aar package 单模块模式下 keep 声明的资源都不在本包内（可能来自未内联的依赖），跳过 keep 验包",
                 )
                 File(outputDir, "keep-verify.txt").writeText(
-                    "# molt sdk package keep verification\nrequired: 0\n" +
+                    "# molt aar package keep verification\nrequired: 0\n" +
                         "note: 单模块模式；keep 声明的资源均不在本包内\n",
                     Charsets.UTF_8,
                 )
                 return
             }
-            val message = "molt: sdk package verifyAarKeep enabled but no exact keep resource found in the package"
+            val message = "molt: aar package verifyAarKeep enabled but no exact keep resource found in the package"
             if (failOnMissingAarKeep.get()) error(message)
             logger.warn("$message; skip")
             return
@@ -743,7 +743,7 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
         val result = AarResourceKeepVerifier.verify(aar, keepQualifiers)
         File(outputDir, "keep-verify.txt").writeText(
             buildString {
-                appendLine("# molt sdk package keep verification")
+                appendLine("# molt aar package keep verification")
                 appendLine("required: ${keepQualifiers.size}")
                 appendLine("present: ${result.present.size}")
                 result.missing.forEach { appendLine("missing: $it") }
@@ -752,10 +752,10 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
             Charsets.UTF_8,
         )
         if (result.success) {
-            logger.lifecycle("molt: sdk package keep verification passed (${result.present.size} resources)")
+            logger.lifecycle("molt: aar package keep verification passed (${result.present.size} resources)")
             return
         }
-        val message = "molt: sdk package keep verification failed, kept resources renamed or removed: " +
+        val message = "molt: aar package keep verification failed, kept resources renamed or removed: " +
             result.missing.joinToString()
         if (failOnMissingAarKeep.get()) error(message)
         logger.warn(message)
@@ -819,7 +819,7 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
             .sortedBy { it.first }
             .toList()
         if (files.isEmpty()) {
-            throw io.github.amsonix.molt.internal.sdk.SdkPackageBuildException("合并结果为空，拒绝产出 AAR")
+            throw io.github.amsonix.molt.internal.aar.AarPackageBuildException("合并结果为空，拒绝产出 AAR")
         }
         ZipOutputStream(outputAar.outputStream().buffered()).use { zip ->
             for ((path, file) in files) {

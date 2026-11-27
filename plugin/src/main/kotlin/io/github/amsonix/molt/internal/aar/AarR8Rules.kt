@@ -1,4 +1,4 @@
-package io.github.amsonix.molt.internal.sdk
+package io.github.amsonix.molt.internal.aar
 
 import java.io.File
 import java.util.zip.ZipFile
@@ -10,7 +10,7 @@ import java.util.zip.ZipFile
  * 代价是必须把「Android 会按名字实例化的类」全部 keep 出来：
  * manifest 里的 application/四大组件，以及 res XML 里出现的自定义 View 全类名。
  */
-internal object SdkR8Rules {
+internal object AarR8Rules {
 
     fun build(
         aar: File,
@@ -52,11 +52,11 @@ internal object SdkR8Rules {
             val entry = zip.getEntry("AndroidManifest.xml") ?: return emptySet()
             zip.getInputStream(entry).use { it.readBytes() }
         }
-        val document = runCatching { SdkXml.parse(bytes) }.getOrNull() ?: return emptySet()
+        val document = runCatching { AarXml.parse(bytes) }.getOrNull() ?: return emptySet()
         val packageName = document.documentElement?.getAttribute("package").orEmpty()
         val classes = linkedSetOf<String>()
         fun visit(parent: org.w3c.dom.Element) {
-            SdkXml.childElements(parent).forEach { child ->
+            AarXml.childElements(parent).forEach { child ->
                 val name = child.getAttribute("android:name")
                 if (name.isNotBlank() && name != "android.app.Application") {
                     classes += if (name.startsWith(".")) packageName + name else name
