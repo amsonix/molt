@@ -4,6 +4,13 @@
 
 ### 验证
 
+- **新增 `scripts/runtime-acceptance.sh`：AAR 通道的真机验收**。装宿主 APK、启动它，断言三件事：
+  keep 资源运行时按名可查、AAR 里改名后的组件能被 `am start` 实例化、以及 AAR 声明的
+  `ContentProvider`（加密 asset 解密入口）在进程启动时被系统正常初始化（它挂了就是"一装就崩"）。
+  无设备时**明确跳过**；`--release` 可验证宿主开 R8 后的包。
+  回归加 `--runtime` 调用它；CI 的 runtime-smoke 现在同时跑 app 通道（F19）与
+  library 整包通道（本脚本）
+
 - **运行时探针补两项断言**（F19，需模拟器）：① 加密 asset 在运行时能读出明文（读不到就是解密链路断了）；② 从**产物 manifest** 取改名后的非 launcher 组件，逐个 `am start` 并断言被实例化——launcher 能起不代表其它组件没问题。预设生成物本身由新增单测 `FeatureProbeProfilesTest` 守住（写错路径会先在单测红，不用等模拟器）
 
 - **AAB 往返验证（新脚本 `scripts/verify-aab.sh`）**：用 bundletool 把转换后的 AAB 还原成
