@@ -15,10 +15,12 @@ GRADLEW="$ROOT/gradlew"
 
 FAST=0
 CONSUMER=0
+AGP_MATRIX=0
 for arg in "$@"; do
   case "$arg" in
     --fast) FAST=1 ;;
     --consumer) CONSUMER=1 ;;
+    --agp-matrix) AGP_MATRIX=1 ;;
     -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
     *) echo "unknown arg: $arg"; exit 2 ;;
   esac
@@ -108,6 +110,21 @@ if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \
     file_exists "$SAMPLE/library/build/molt-aar/release/r8-mapping.txt"      "类名 mapping 产出"
     file_exists "$SAMPLE/library/build/molt-aar/release/resource-mapping.txt" "资源 mapping 产出"
     file_exists "$SAMPLE/library/build/molt-aar/release/merge-report.txt"     "合并报告产出"
+    # AGP 兼容矩阵：aarPackage 曾因配置期解析只能跑在 8.13 上，逐档回归防复发。
+    # 代价高（4 档 × 2~3 分钟），只在 --agp-matrix 时开。
+    if [ "$AGP_MATRIX" = "1" ]; then
+      for pair in "8.0.2:8.0" "8.5.1:8.7" "8.13.2:8.13" "9.3.1:9.5.0"; do
+        agp="${pair%%:*}"; gr="${pair##*:}"
+        if RUN_SHELL_TRANSFORM_E2E=1 "$GRADLEW" :plugin:test \
+            --tests "*AgpCompatibilityTest.smoke_libraryAarPackageMergesEmbeddedModule*" \
+            -PtestAgp="$agp" -PtestGradle="$gr" --rerun-tasks --console=plain \
+            > "/tmp/molt-regression-agp-$agp.log" 2>&1; then
+          ok "aarPackage E2E @ AGP $agp / Gradle $gr"
+        else
+          bad "aarPackage E2E @ AGP $agp 失败 → /tmp/molt-regression-agp-$agp.log"
+        fi
+      done
+    fi
     # 增量正确性：输入没变时第二次必须是 UP-TO-DATE（输入声明漏了会退化成每次重跑）
     if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \
         --console=plain -Dorg.gradle.jvmargs=-Xmx3g \
