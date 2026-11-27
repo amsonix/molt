@@ -34,7 +34,7 @@ internal object MoltObfuscateAarPackageWiring {
         val shouldMerge = extension.aarPackage.enabled.getOrElse(false) &&
             extension.aarPackage.mergeDeps.getOrElse(true)
         val embedPaths = if (shouldMerge) {
-            resolveProjectDependencies(project, variant, extension.aarPackage.exclude.get())
+            resolveProjectDependencies(project, variant, extension.aarPackage.excludeDeps.get())
         } else {
             emptyList()
         }
