@@ -22,8 +22,10 @@ PKG="com.host.app"
 APK=""
 KEEP=0
 
+MODE="aar"
 while [ $# -gt 0 ]; do
   case "$1" in
+    --app) MODE="app"; APK="$ROOT/sample/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk"; PKG="com.example.shell.sample"; shift ;;
     --release) APK="$HOST/app/build/outputs/apk/release/app-release-unsigned.apk"; shift ;;
     --apk) APK="$2"; shift 2 ;;
     --keep) KEEP=1; shift ;;
@@ -55,7 +57,7 @@ fi
 [ -n "$APK" ] && [ -f "$APK" ] || skip "找不到宿主 APK（先跑 scripts/regression.sh --consumer）"
 ok "APK：$(basename "$APK")（$(wc -c < "$APK" | tr -d ' ') bytes）"
 
-echo "== library 整包通道真机验收 =="
+echo "== ${MODE} 通道真机验收 =="
 
 "$ADB" logcat -c >/dev/null 2>&1
 install_out=$("$ADB" install -r "$APK" 2>&1)
@@ -90,17 +92,33 @@ diagnostic() {
   echo "    pid=$pid"
 }
 
-case "$log" in
-  *keep-resource=ok*) ok "keep 资源在运行时按名可查（keep-resource=ok）" ;;
-  *keep-resource=*)   diagnostic; fail "keep 资源查到了但读不出来（keep-resource=not-found）" ;;
-  *)                  diagnostic; fail "宿主没有输出 keep-resource，可能启动即崩（见 crash）" ;;
-esac
+if [ "$MODE" = "aar" ]; then
+  case "$log" in
+    *keep-resource=ok*) ok "keep 资源在运行时按名可查（keep-resource=ok）" ;;
+    *keep-resource=*)   diagnostic; fail "keep 资源查到了但读不出来（keep-resource=not-found）" ;;
+    *)                  diagnostic; fail "宿主没有输出 keep-resource，可能启动即崩（见 crash）" ;;
+  esac
+fi
 
-case "$log" in
-  *sdk-start=ok*) ok "AAR 里改名后的组件可被实例化（sdk-start=ok）" ;;
-  *sdk-component=not-found*) diagnostic; fail "合并后的 manifest 里找不到 AAR 组件" ;;
-  *) diagnostic; fail "AAR 组件启动失败（见 crash）" ;;
-esac
+if [ "$MODE" = "aar" ]; then
+  case "$log" in
+    *sdk-start=ok*) ok "AAR 里改名后的组件可被实例化（sdk-start=ok）" ;;
+    *sdk-component=not-found*) diagnostic; fail "合并后的 manifest 里找不到 AAR 组件" ;;
+    *) diagnostic; fail "AAR 组件启动失败（见 crash）" ;;
+  esac
+else
+  # app 通道：反射入口与 ServiceLoader 入口都必须活下来（只能靠 keep 规则）
+  case "$log" in
+    *reflect=ok:reflective-entry-ok*) ok "反射入口可用（Class.forName + invoke）" ;;
+    *reflect=FAILED*) diagnostic; fail "反射入口失效（ClassNotFoundException / 方法找不到）" ;;
+    *) diagnostic; fail "没有反射入口的日志，可能启动即崩" ;;
+  esac
+  case "$log" in
+    *spi=ok:*) ok "ServiceLoader 入口可用" ;;
+    *spi=FAILED*) diagnostic; fail "ServiceLoader 找不到实现（META-INF/services 里的名字被改或实现被删）" ;;
+    *) diagnostic; fail "没有 SPI 的日志" ;;
+  esac
+fi
 
 if printf '%s' "$crash" | grep -q "FATAL"; then
   diagnostic
@@ -118,4 +136,8 @@ else
 fi
 
 echo
-echo "  通过：AAR 通道在真机上的三段（keep 资源 / 改名组件 / provider 初始化）都成立。"
+if [ "$MODE" = "aar" ]; then
+  echo "  通过：AAR 通道在真机上的三段（keep 资源 / 改名组件 / provider 初始化）都成立。"
+else
+  echo "  通过：app 通道在真机上的反射入口 / ServiceLoader 入口都活下来了。"
+fi

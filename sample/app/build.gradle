@@ -32,6 +32,8 @@ android {
 
 dependencies {
     implementation project(':library')
+    // 反射/SPI 验收需要服务接口的编译期可见性（:library 只是 implementation 依赖它）
+    implementation project(':resources')
 }
 
 molt {
