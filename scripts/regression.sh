@@ -189,9 +189,20 @@ EOF
 </resources>
 EOF
   if "$GRADLEW" -p "$SAMPLE" :library:moltPublishAarPackageReleaseToMavenLocal \
-      --console=plain > /tmp/molt-regression-publish.log 2>&1; then
-    if (cd "$CONSUMER_DIR" && ./gradlew :app:assembleDebug --console=plain --refresh-dependencies -Dorg.gradle.jvmargs=-Xmx2g \
-        > /tmp/molt-regression-consumer.log 2>&1); then
+      --console=plain -Dorg.gradle.jvmargs=-Xmx3g > /tmp/molt-regression-publish.log 2>&1; then
+    # --refresh-dependencies 会重新解析 AGP 依赖，网络抖动（TLS handshake）会误报，
+    # 所以失败后重试一次；两次都失败才算真失败。
+    consumer_ok=0
+    for attempt in 1 2; do
+      if (cd "$CONSUMER_DIR" && ./gradlew :app:assembleDebug --console=plain --refresh-dependencies -Dorg.gradle.jvmargs=-Xmx2g \
+          > /tmp/molt-regression-consumer.log 2>&1); then consumer_ok=1; break; fi
+      if grep -q "Could not resolve\|Remote host terminated the handshake" /tmp/molt-regression-consumer.log; then
+        printf '  （第 %s 次因依赖解析/网络失败，重试）\n' "$attempt"
+      else
+        break
+      fi
+    done
+    if [ "$consumer_ok" = "1" ]; then
       ok "宿主工程消费 AAR 编译通过（keep 资源可解析）"
     else
       bad "宿主工程消费 AAR 失败 → /tmp/molt-regression-consumer.log"
