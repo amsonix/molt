@@ -45,7 +45,9 @@ internal object AarPackageMerger {
         val jniFiles = LinkedHashMap<String, ByteArray>()
         val classEntries = LinkedHashMap<String, ByteArray>()
         val rTxtLines = LinkedHashMap<String, String>()
-        val proguardRules = LinkedHashSet<String>()
+        // 按**整份文件**去重，不按行：consumer rules 是块结构（-keep class X { ... }），
+        // 逐行去重会把各块共用的 `public *;` / `}` 吃掉，留下未闭合的花括号。
+        val proguardChunks = LinkedHashSet<String>()
         val libsJars = mutableListOf<Pair<String, ByteArray>>()
         val metadata = LinkedHashMap<String, String>()
         val valuesMerger = AarResValuesMerger(policy, report)
@@ -73,11 +75,10 @@ internal object AarPackageMerger {
                             classEntries, source.label, bytes, rRenames, allNamespaces, policy, report,
                         )
 
-                        name == "proguard.txt" || name == "consumer-rules.txt" ->
-                            bytes.toString(Charsets.UTF_8).lineSequence()
-                                .map { it.trim() }
-                                .filter { it.isNotEmpty() }
-                                .forEach { proguardRules += it }
+                        name == "proguard.txt" || name == "consumer-rules.txt" -> {
+                            val chunk = bytes.toString(Charsets.UTF_8).trim()
+                            if (chunk.isNotEmpty()) proguardChunks += chunk
+                        }
 
                         name.startsWith("libs/") && name.endsWith(".jar") ->
                             libsJars += source.label to bytes
@@ -136,8 +137,8 @@ internal object AarPackageMerger {
         stageFile(stage, "AndroidManifest.xml", mergedManifest)
         stageFile(stage, "classes.jar", buildClassesJar(classEntries))
         stageFile(stage, "R.txt", renderRTxt(rTxtLines))
-        if (proguardRules.isNotEmpty()) {
-            stageFile(stage, "proguard.txt", proguardRules.joinToString("\n").toByteArray(Charsets.UTF_8))
+        if (proguardChunks.isNotEmpty()) {
+            stageFile(stage, "proguard.txt", proguardChunks.joinToString("\n").toByteArray(Charsets.UTF_8))
         }
         if (metadata.isNotEmpty()) {
             stageFile(
@@ -295,7 +296,7 @@ internal object AarPackageMerger {
         }
         throw AarPackageBuildException(
             "$what 冲突：$key 在多个 AAR 中内容不同（最后一次来自 $sourceLabel）。\n" +
-                "可在 molt { aarPackage { resourceConflictPolicy.set(\"firstWins\") } } 下按优先级取其一，" +
+                "可在 molt { aarPackage { conflictPolicy.set(\"firstWins\") } } 下按优先级取其一，" +
                 "或先消除重复定义。",
         )
     }

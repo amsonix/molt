@@ -451,7 +451,7 @@ internal object MoltObfuscateAarPackageWiring {
                     .filter { it.startsWith("bundle") && it.endsWith("Aar") }
                     .sorted()
                 throw GradleException(
-                    "molt: aarPackage.embed 中的 $path 没有 $taskName 任务。" +
+                    "molt: 合并范围内的 $path 没有 $taskName 任务。" +
                         "该模块可能不是 com.android.library，或变体名与入口模块（$variantName）不一致。" +
                         "可用的 AAR 任务：${available.ifEmpty { listOf("（无，检查是否应用了 com.android.library）") }}",
                 )

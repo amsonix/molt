@@ -161,7 +161,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
 
     /** aapt2 可执行文件；解析不到时 link 检查自动跳过。 */
     @get:InputFile
-    @get:PathSensitive(PathSensitivity.ABSOLUTE)
+    @get:PathSensitive(PathSensitivity.NONE)
     abstract val aapt2Binary: RegularFileProperty
 
     @get:Inject
@@ -187,7 +187,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     /** 沿用的 r8-mapping（`-applymapping`）；没设置就不写这条。 */
     @get:InputFile
     @get:Optional
-    @get:PathSensitive(PathSensitivity.ABSOLUTE)
+    @get:PathSensitive(PathSensitivity.NONE)
     abstract val mappingFile: RegularFileProperty
 
     /** 工程自己在 buildType 里声明的 proguard 规则（`proguard-rules.pro` 等）。 */
@@ -285,7 +285,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
                 throw AarPackageBuildException(
                     "AAR 整包 aapt2 link 失败（${linkErrors.size} 条）：\n" +
                         linkErrors.take(20).joinToString("\n") { "  - $it" } +
-                        "\n合并后的包必须自包含：把缺失的资源所属模块加进 aarPackage.embed。",
+                        "\n合并后的包必须自包含：把缺失的资源所属模块放进合并范围（aarPackage.mode = merge，用 excludeDeps 排除已单独发布的模块）。",
                 )
             }
         }
