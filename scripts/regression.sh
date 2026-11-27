@@ -176,13 +176,20 @@ if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \
     if [ "$AGP_MATRIX" = "1" ]; then
       for pair in "8.0.2:8.0" "8.5.1:8.7" "8.13.2:8.13" "9.3.1:9.5.0"; do
         agp="${pair%%:*}"; gr="${pair##*:}"
+        # 每档跑三条，覆盖 library 通道的三个面：
+        #   1) 整包合并（aarPackage mode=merge）
+        #   2) library 与 app 都能应用插件（装配路径）
+        #   3) arsc 混淆开启时 app 侧跳过编译期改名的边界
+        # 只跑一条时，跨版本只能证明"能合并"，证明不了另外两条路径。
         if RUN_SHELL_TRANSFORM_E2E=1 "$GRADLEW" :plugin:test \
             --tests "*AgpCompatibilityTest.smoke_libraryAarPackageMergesEmbeddedModule*" \
+            --tests "*AgpCompatibilityTest.smoke_libraryAndAppBothApplyMoltPlugin*" \
+            --tests "*AgpCompatibilityTest.smoke_appSkipsCompileTimeRenameWhenArscObfuscationEnabled*" \
             -PtestAgp="$agp" -PtestGradle="$gr" --rerun-tasks --console=plain \
             > "/tmp/molt-regression-agp-$agp.log" 2>&1; then
-          ok "aarPackage E2E @ AGP $agp / Gradle $gr"
+          ok "AAR 通道 @ AGP $agp / Gradle $gr（合并 + 装配 + arsc 边界）"
         else
-          bad "aarPackage E2E @ AGP $agp 失败 → /tmp/molt-regression-agp-$agp.log"
+          bad "AAR 通道 @ AGP $agp 失败 → /tmp/molt-regression-agp-$agp.log"
         fi
       done
     fi

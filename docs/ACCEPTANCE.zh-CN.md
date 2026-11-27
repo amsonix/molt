@@ -84,7 +84,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 
 | 编号 | 验收点 | 判定标准 | 方式 | 执行入口 |
 |---|---|---|---|---|
-| **V1** | AGP 兼容矩阵 | 8.0.2 / 8.5.1 / 8.13.2 / 9.3.1 四档 AAR E2E 全过 | **自动**（可本地/CI） | `regression.sh --agp-matrix` |
+| **V1** | AGP 兼容矩阵 | 四档（8.0.2 / 8.5.1 / 8.13.2 / 9.3.1）各跑三条：整包合并 + library/app 装配 + arsc 改名边界 | **自动**（本地/定时 CI） | `regression.sh --agp-matrix` |
 | **V2** | 发版闸门 | `release-gate` 绿（unit + feature-probe-gate + runtime-smoke + mutation-check） | **自动**（CI） | 打 `v*` tag |
 | **V3** | 打包版本号 | `moltVersion` / sample 插件版本 / CHANGELOG 三处一致 | **自动**（人工核对可，脚本未做） | `grep moltVersion gradle.properties` |
 
