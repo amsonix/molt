@@ -642,6 +642,15 @@ abstract class AarPackageExtension @Inject constructor(
     val exclude: ListProperty<String> =
         project.objects.listProperty(String::class.java).convention(emptyList())
 
+    /**
+     * 显式声明给整包 R8 用的规则文件（相对工程目录）。
+     *
+     * 不声明时自动读工程自己的 `buildTypes.<variant>.proguardFiles`；
+     * 声明后**只用这里列的**，便于把规则固定下来、不依赖 AGP 内部实现。
+     */
+    val proguardFiles: ListProperty<String> =
+        project.objects.listProperty(String::class.java).convention(emptyList())
+
     /** 产物 AAR 的 artifactId，默认取 `project.name`。 */
     val artifactId: Property<String> = project.objects.property(String::class.java)
 

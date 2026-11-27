@@ -106,7 +106,14 @@ internal object MoltObfuscateAarPackageWiring {
             }
             publicApiPackages.set(extension.aarPackage.publicApiPackages)
             keepResources.set(extension.aarPackage.keepResources)
-            moduleProguardFiles.from(resolveModuleProguardFiles(project, variant))
+            val declaredProguardFiles = extension.aarPackage.proguardFiles.get()
+            moduleProguardFiles.from(
+                if (declaredProguardFiles.isNotEmpty()) {
+                    declaredProguardFiles.map { project.file(it) }
+                } else {
+                    resolveModuleProguardFiles(project, variant)
+                },
+            )
             val junk = extension.resolveJunkConfig(variant.name, namespace)
             junkPackagePrefix.set(if (junk.enabled) junk.packagePrefix else "")
             verifyAarKeep.set(extension.verifyAarKeep)
