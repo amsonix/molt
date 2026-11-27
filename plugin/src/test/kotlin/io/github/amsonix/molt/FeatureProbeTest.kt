@@ -247,6 +247,38 @@ class FeatureProbeTest {
             )
             assertTrue("no FATAL crash on ${row.featureId}", !crash.contains("FATAL"))
             assertTrue("app process must stay alive (pidof=$pidof)", pidof.isNotEmpty())
+
+            // 加密 asset：运行时必须能读出明文（读不到就是解密链路断了）
+            assertTrue(
+                "encrypted asset must read back plaintext at runtime.\n$diagnostic",
+                logcat.contains("asset=molt-asset-plain:asset-probe-ok"),
+            )
+
+            // 非 launcher 组件：从**产物 manifest** 里取改名后的名字，逐个尝试实例化。
+            // launcher 能起不代表其它组件没问题——改名是逐类做的。
+            val activities = listActivitiesFromApk(apk)
+            assertTrue("packaged manifest must declare activities (got $activities)", activities.isNotEmpty())
+            val launcherSimpleName = activity?.substringAfterLast('.')
+            val secondary = activities.filter { it.substringAfterLast('.') != launcherSimpleName }
+            for (candidate in secondary) {
+                val startOther = exec(adb, "shell", "am", "start", "-W", "-n", "$pkg/$candidate")
+                if (startOther.contains("Error") || startOther.contains("Exception")) {
+                    println("[runtime-probe] start $candidate failed >>>\n$startOther\n<<<")
+                }
+            }
+            Thread.sleep(1500)
+            val afterStart = exec(adb, "logcat", "-d")
+            val crashAfter = exec(adb, "logcat", "-d", "-b", "crash")
+            assertTrue(
+                "non-launcher component must be instantiable; activities=$activities\n" +
+                    "logcatTail=${afterStart.lineSequence().toList().takeLast(20).joinToString("\n")}",
+                secondary.isEmpty() || afterStart.contains("molt second activity marker"),
+            )
+            assertTrue("no FATAL crash after starting secondary components", !crashAfter.contains("FATAL"))
+            assertTrue(
+                "app process must stay alive after secondary components (pidof=${exec(adb, "shell", "pidof", pkg).trim()})",
+                exec(adb, "shell", "pidof", pkg).trim().isNotEmpty(),
+            )
         } finally {
             AgpTestFixture.cleanup(context)
             runCatching { exec(adb, "uninstall", "fixture.app") }
@@ -263,6 +295,48 @@ class FeatureProbeTest {
             ProcessBuilder("adb", "version").start().waitFor() == 0
         }.getOrDefault(false)
         return if (onPath) "adb" else null
+    }
+
+    /**
+     * 从**产物 APK** 的 manifest 里列出所有 activity 的全名。
+     *
+     * 名字可能已被改名，所以不能硬编码；用 aapt2 dump 拿编译后的真实值。
+     */
+    private fun listActivitiesFromApk(apk: File?): List<String> {
+        if (apk == null) return emptyList()
+        val aapt2 = resolveAapt2() ?: return emptyList()
+        val dump = runCatching {
+            val process = ProcessBuilder(
+                aapt2, "dump", "xmltree", "--file", "AndroidManifest.xml", apk.absolutePath,
+            ).redirectErrorStream(true).start()
+            val text = process.inputStream.bufferedReader().readText()
+            process.waitFor()
+            text
+        }.getOrDefault("")
+        val names = mutableListOf<String>()
+        var currentIsActivity = false
+        for (line in dump.lineSequence()) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith("E: activity")) currentIsActivity = true
+            else if (trimmed.startsWith("E: ")) currentIsActivity = false
+            else if (currentIsActivity && trimmed.contains("android:name")) {
+                Regex("""android:name\S*\(""" + "\"" + """([^\"]+)""").find(trimmed)
+                    ?.groupValues?.get(1)
+                    ?.let { names += it }
+            }
+        }
+        return names.distinct()
+    }
+
+    private fun resolveAapt2(): String? {
+        val home = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+        val sdk = home?.let(::File) ?: File(System.getProperty("user.home"), "Library/Android/sdk")
+        val buildTools = File(sdk, "build-tools")
+        return buildTools.listFiles()
+            ?.sortedByDescending { it.name }
+            ?.map { File(it, "aapt2") }
+            ?.firstOrNull { it.isFile }
+            ?.absolutePath
     }
 
     private fun resolveLauncherActivity(adb: String, pkg: String): String? =
