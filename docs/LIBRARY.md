@@ -97,7 +97,7 @@ Same `aarPackage` block; `mode` decides where it actually takes effect:
 | **Resource name obfuscation** | ❌ | ✅ covers itself only | ✅ covers the merged package |
 | **Component / View renaming** | ❌ (warns if enabled) | ✅ | ✅ |
 | **Whole-package R8** (`minifyEnabled`) | ❌ tasks not registered | ✅ sees this module only | ✅ sees the whole graph |
-| **Reference-closure check** (`verifyResources`) | ❌ | ⚠️ out-of-package refs **warn** | ✅ missing refs **fail** |
+| **Reference-closure check** (`verifyResources`) | ❌ | ⚠️ cross-module refs **fail**; unattributable ones warn | ✅ missing refs **fail** |
 | **keep verification** (`verifyAarKeep`) | ❌ | ✅ | ✅ |
 | **Project-internal dependencies** | — | ❌ **neither merged nor in the POM** | ✅ merged into the package |
 | **Produces a protected AAR** | ❌ uses AGP's raw AAR | ✅ `build/molt-aar/<variant>/` | ✅ same |
@@ -136,6 +136,22 @@ So before choosing `single`, you must be able to answer yes to at least one of t
 If none holds, use `merge`.
 
 > Put another way: `single` is not a "simplified merge" — it **moves the cross-module visibility responsibility from the tool to you**. molt warns at build time about project modules you depend on but did not package, but that is only a reminder; whether it is safe depends on the three points above.
+
+### 2.4 Cross-module references are caught at build time
+
+`single` does not merge dependencies, but molt still reads the **AARs of the project modules it did not merge** to learn their resource and class names. Therefore:
+
+- A reference that hits an unmerged dependency's resource or class → **definitely broken, the build fails**, and names it:
+
+  ```
+  res/layout/library_overlay.xml 引用了未合并的工程依赖资源 color/color_fd3a69
+  （mode=single 不会打包它，请改成 merge 或把该模块单独发布）
+  ```
+
+- A reference found neither in the package nor in any unmerged dependency → it might come from an external Maven dependency, or be a typo; the build cannot tell → **warn only**, listed in `link-check.txt`
+
+So `single` is not "warnings only": what is genuinely broken still fails, and only the unattributable cases degrade to a warning.
+
 
 ---
 
