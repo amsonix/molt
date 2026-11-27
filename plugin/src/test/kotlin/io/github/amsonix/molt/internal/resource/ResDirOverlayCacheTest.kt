@@ -129,4 +129,40 @@ class ResDirOverlayCacheTest {
         imageAntiDetect = false,
         metadataScope = "com.test/app",
     )
+    @Test
+    fun overlaySourceOrderSurvivesParallelProcessing() {
+        // Android 的 source set 叠加是**有优先级**的：release 覆盖 main。
+        // 并行处理不能把这个顺序打乱，否则同一个资源可能取到低优先级的版本。
+        val keep = emptyList<KeepXmlParser.KeepResource>()
+        val results = (1..20).map { attempt ->
+            val root = Files.createTempDirectory("overlay-order-$attempt").toFile()
+            val main = File(root, "main").apply { mkdirs() }
+            File(main, "values/strings.xml").apply {
+                parentFile.mkdirs()
+                writeText("""<resources><string name="greeting">main</string></resources>""")
+            }
+            val release = File(root, "release").apply { mkdirs() }
+            File(release, "values/strings.xml").apply {
+                parentFile.mkdirs()
+                writeText("""<resources><string name="release_only">release</string></resources>""")
+            }
+            val output = File(root, "out")
+            val cache = File(root, "cache")
+            ResDirOverlayCache.obfuscateIncremental(
+                inputResDirs = listOf(main, release),   // 顺序即优先级：后者更高
+                outputResDir = output,
+                cacheRoot = cache,
+                keepRules = keep,
+                config = config(),
+            )
+            File(output, "values/strings.xml").readText()
+        }
+        assertEquals(
+            "并行叠加必须保持 source set 顺序（release 覆盖 main）",
+            1,
+            results.toSet().size,
+        )
+        assertTrue("高优先级目录的内容必须留下：${results.first()}", results.first().contains("release_only"))
+    }
+
 }

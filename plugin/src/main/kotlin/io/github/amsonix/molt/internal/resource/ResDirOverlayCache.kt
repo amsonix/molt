@@ -28,9 +28,10 @@ internal object ResDirOverlayCache {
 
         val imageRecords = mutableListOf<ImageProcessRecord>()
         val byExt = mutableMapOf<String, Int>()
-        val stagedResDirs = mutableListOf<File>()
         val parallelism = ResourceObfuscator.resolveOverlayParallelism(config.overlayParallelism)
-        val processDir: (File) -> Unit = { inputDir ->
+        val directories = inputResDirs.filter(File::isDirectory)
+        val stagedResDirs = arrayOfNulls<File>(directories.size)
+        val processDir: (Int, File) -> Unit = { index, inputDir ->
             val dirKey = dirKey(inputDir)
             val entryDir = File(dirsRoot, dirKey)
             val resOut = File(entryDir, "res")
@@ -48,9 +49,7 @@ internal object ResDirOverlayCache {
                 synchronized(imageRecords) {
                     loadImageRecords(File(entryDir, RECORDS_FILE), imageRecords, byExt)
                 }
-                synchronized(stagedResDirs) {
-                    stagedResDirs += resOut
-                }
+                stagedResDirs[index] = resOut
             } else {
                 log("overlay cache miss: ${inputDir.absolutePath}")
                 entryDir.deleteRecursively()
@@ -83,23 +82,24 @@ internal object ResDirOverlayCache {
                         setProperty("sourceDir", inputDir.absolutePath)
                     }.store(stream, "shell-obfuscate overlay cache")
                 }
-                synchronized(stagedResDirs) {
-                    stagedResDirs += resOut
-                }
+                stagedResDirs[index] = resOut
             }
         }
 
-        val directories = inputResDirs.filter(File::isDirectory)
         if (directories.size > 1 && parallelism > 1) {
-            directories.parallelStream().forEach(processDir)
+            java.util.stream.IntStream.range(0, directories.size).parallel()
+                .forEach { index -> processDir(index, directories[index]) }
         } else {
-            directories.forEach(processDir)
+            directories.forEachIndexed { index, dir -> processDir(index, dir) }
         }
 
-        mergeResTrees(stagedResDirs, outputResDir)
+        // 按输入下标顺序合并，与串行路径完全一致
+        mergeResTrees(stagedResDirs.filterNotNull(), outputResDir)
+        // 并行 append 的顺序不确定；报告要可复现，这里按路径排序
+        val orderedRecords = imageRecords.sortedBy { it.relativePath }
         return ResourceObfuscator.Result(
-            imageStats = ResourceObfuscator.summarizeImageStats(imageRecords, byExt),
-            imageRecords = imageRecords,
+            imageStats = ResourceObfuscator.summarizeImageStats(orderedRecords, byExt),
+            imageRecords = orderedRecords,
         )
     }
 
