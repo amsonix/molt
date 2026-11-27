@@ -74,6 +74,7 @@ class MoltObfuscatePlugin : Plugin<Project> {
                 if (extension.assetsProtect.enabled.getOrElse(false)) add("assetsProtect")
                 if (extension.dexPerturb.enabled.getOrElse(false)) add("dexPerturb")
                 if (extension.verifyAarKeep.getOrElse(false)) add("verifyAarKeep")
+                if (extension.aarPackage.minifyEnabled.getOrElse(false)) add("aarPackage.minifyEnabled")
                 if (extension.verifyApkKeep.getOrElse(false)) add("verifyApkKeep")
                 if (extension.verifyBundleKeep.getOrElse(false)) add("verifyBundleKeep")
                 if (extension.syncBaselineProfile.getOrElse(false)) add("syncBaselineProfile")
@@ -82,7 +83,7 @@ class MoltObfuscatePlugin : Plugin<Project> {
             if (unused.isNotEmpty()) {
                 project.logger.warn(
                     "molt: ${project.path} 启用了 ${unused.joinToString()}，但 library 模块不再产出受保护的 AAR；" +
-                        "这些开关只在 molt { aarPackage { enabled.set(true) } } 整包模式下生效。",
+                        "这些开关只在 molt { aarPackage { mode.set(\"single\") 或 mode.set(\"merge\") } } 下生效。",
                 )
             }
             if (extension.resourceObfuscate.renameResourceNames.getOrElse(false)) {
