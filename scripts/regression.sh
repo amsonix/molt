@@ -218,6 +218,14 @@ android {
     namespace = "com.host.app"
     compileSdk = 33
     defaultConfig { applicationId = "com.host.app"; minSdk = 24; targetSdk = 33; versionCode = 1; versionName = "1.0" }
+    buildTypes {
+        // 关键：宿主自己开 R8。AAR 的 consumer rules 只有在这一步才被真正使用，
+        // 也是唯一能自动发现"consumer rules 没写进 AAR / 语法坏了"的地方。
+        getByName("release") {
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+    }
 }
 dependencies { implementation("com.example.shell.lib:library:1.0.0") }
 EOF
@@ -344,6 +352,39 @@ EOF
       ok "宿主工程消费 AAR 编译通过（keep 资源可解析）"
     else
       bad "宿主工程消费 AAR 失败 → /tmp/molt-regression-consumer.log"
+    fi
+
+    # 宿主开 R8 的 release：AAR 的 consumer rules 必须真的被用上。
+    # 判据：SDK 的公开 API 类（宿主代码没引用）在宿主 R8 之后仍然存在——
+    # 它只能靠 AAR 的 proguard.txt 活下来。
+    release_ok=0
+    for attempt in 1 2; do
+      if (cd "$CONSUMER_DIR" && ./gradlew :app:assembleRelease --console=plain --refresh-dependencies \
+          -Dorg.gradle.jvmargs=-Xmx2g > /tmp/molt-regression-consumer-release.log 2>&1); then
+        release_ok=1; break
+      fi
+      if grep -q "Could not resolve\|Remote host terminated the handshake" /tmp/molt-regression-consumer-release.log; then
+        printf '  （release 第 %s 次因依赖解析失败，重试）\n' "$attempt"
+      else
+        break
+      fi
+    done
+    if [ "$release_ok" = "1" ]; then
+      ok "宿主开 R8 的 release 构建通过（consumer rules 语法可用）"
+      release_apk=$(ls "$CONSUMER_DIR"/app/build/outputs/apk/release/*.apk 2>/dev/null | head -1)
+      if [ -n "$release_apk" ]; then
+        rm -rf /tmp/molt-consumer-dex && mkdir -p /tmp/molt-consumer-dex
+        (cd /tmp/molt-consumer-dex && unzip -qo "$release_apk" 'classes*.dex' 2>/dev/null)
+        if strings /tmp/molt-consumer-dex/*.dex 2>/dev/null | grep -q "Lcom/example/shell/lib/SdkApi;"; then
+          ok "consumer rules 生效：SDK 公开 API 类在宿主 R8 后仍然存在"
+        else
+          bad "SDK 公开 API 类被宿主的 R8 删掉了（consumer rules 没进 AAR 或没生效）"
+        fi
+      else
+        bad "找不到宿主 release APK"
+      fi
+    else
+      bad "宿主 release 构建失败 → /tmp/molt-regression-consumer-release.log"
     fi
   else
     bad "发布到 mavenLocal 失败 → /tmp/molt-regression-publish.log"
