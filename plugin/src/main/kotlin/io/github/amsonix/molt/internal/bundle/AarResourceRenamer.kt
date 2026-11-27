@@ -79,6 +79,8 @@ internal object AarResourceRenamer {
         aar: File,
         seed: Int,
         keepRules: List<KeepXmlParser.KeepResource>,
+        /** 由 namespace 派生的两字母前缀：不同包的名字空间分区，避免跨包撞名。 */
+        namePrefix: String = "",
     ): Result {
         val candidates = linkedMapOf<String, Pair<String, String>>() // key -> (type, name)
         ZipFile(aar).use { zip ->
@@ -137,7 +139,7 @@ internal object AarResourceRenamer {
                 // 3..5 个字母：AAR 是交付物，短名要经得起「多个混淆包同时被消费」
                 obfuscated = ObfuscateNaming.nextResourceName(
                     SeedRandom.create(seed, "aar-res-$key"),
-                    type.first(),
+                    namePrefix.ifEmpty { type.first().toString() },
                     letters = 3..5,
                 )
             } while (!used.add("$type/$obfuscated") || keepRules.any {

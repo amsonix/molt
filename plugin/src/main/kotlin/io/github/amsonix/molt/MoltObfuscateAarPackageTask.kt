@@ -643,7 +643,14 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
             .map { "${it.type}/${it.name}" }
             .filter { it in presentBefore }
             .distinct()
-        val result = AarResourceRenamer.buildMapping(aar, seed.get(), keepRules)
+        val result = AarResourceRenamer.buildMapping(
+            aar = aar,
+            seed = seed.get(),
+            keepRules = keepRules,
+            namePrefix = io.github.amsonix.molt.internal.util.ObfuscateNaming.namespaceFingerprint(
+                namespace.get(),
+            ),
+        )
         if (result.entries.isEmpty()) return null
         resourceFieldMapping = result.fieldMapping
         File(outputDir, "resource-mapping.txt").writeText(result.mappingText(), Charsets.UTF_8)

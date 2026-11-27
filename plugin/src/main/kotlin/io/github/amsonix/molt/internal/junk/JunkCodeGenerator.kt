@@ -62,7 +62,7 @@ internal object JunkCodeGenerator {
 
             repeat(utilityPerPackage[packageIndex]) { classIndex ->
                 val className = "Junk${
-                    ObfuscateNaming.nextResourceName(random, 'J').replaceFirstChar { it.uppercaseChar() }
+                    ObfuscateNaming.nextResourceName(random, "J").replaceFirstChar { it.uppercaseChar() }
                 }"
                 File(packageDir, "$className.java").writeText(
                     buildUtilityClassSource(
@@ -77,7 +77,7 @@ internal object JunkCodeGenerator {
             }
 
             repeat(config.activityCountPerPackage) { activityIndex ->
-                val activityStem = ObfuscateNaming.nextResourceName(random, 'a')
+                val activityStem = ObfuscateNaming.nextResourceName(random, "a")
                 val className = "${activityStem.replaceFirstChar { it.uppercaseChar() }}Activity"
                 val layoutName = buildLayoutName(config.resPrefix, packageName, activityStem)
                 val layoutFile = File(layoutDir, "$layoutName.xml")
