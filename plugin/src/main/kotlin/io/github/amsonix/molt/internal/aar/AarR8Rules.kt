@@ -15,7 +15,6 @@ internal object AarR8Rules {
     fun build(
         aar: File,
         namespace: String,
-        publicApiPackages: List<String>,
         junkPackagePrefix: String = "",
         /** 组件交给 R8 改名（`-keep,allowobfuscation`），新名字从 r8-mapping 读。 */
         allowObfuscateComponents: Boolean = false,
@@ -36,10 +35,6 @@ internal object AarR8Rules {
         junkPackagePrefix.trim().trimEnd('.').takeIf { it.isNotEmpty() }?.let { prefix ->
             appendLine("-keep class $prefix.** { *; }")
         }
-        publicApiPackages
-            .map { it.trim().trimEnd('.') }
-            .filter { it.isNotEmpty() }
-            .forEach { prefix -> appendLine("-keep public class $prefix.** { public protected *; }") }
         val components = manifestComponentClasses(aar)
         val views = xmlViewClasses(aar)
         components.sorted().forEach { className ->
