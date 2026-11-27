@@ -160,6 +160,38 @@ object FeatureProbeProfiles {
         )
     }
 
+    /**
+     * 把 sample 的反射 / SPI 素材复制进夹具工程。
+     *
+     * 单一来源：`sample/resources/src/main/java/com/example/shell/res/` 与
+     * `sample/resources/src/main/resources/META-INF/services/`。
+     * 改素材只改 sample 一处；`FeatureProbeProfilesTest` 会断言两边一致。
+     */
+    fun copySampleProbeMaterial(root: File) {
+        val sampleRoot = File(repoRoot(), "sample/resources/src/main")
+        check(sampleRoot.isDirectory) { "sample 素材目录不存在：$sampleRoot" }
+        val files = listOf(
+            "java/com/example/shell/res/ReflectiveEntry.java",
+            "java/com/example/shell/res/ProbeRuntime.java",
+            "java/com/example/shell/res/spi/Plugin.java",
+            "java/com/example/shell/res/spi/PluginImpl.java",
+            "resources/META-INF/services/com.example.shell.res.spi.Plugin",
+        )
+        files.forEach { relative ->
+            val source = File(sampleRoot, relative)
+            check(source.isFile) { "sample 素材缺失：$source" }
+            val target = File(root, "library/src/main/$relative")
+            target.parentFile?.mkdirs()
+            target.writeText(source.readText())
+        }
+    }
+
+    private fun repoRoot(): File =
+        sequenceOf(System.getProperty("MOLT_REPO_ROOT"), System.getenv("MOLT_REPO_ROOT"))
+            .firstOrNull { !it.isNullOrBlank() }
+            ?.let(::File)
+            ?: File(".").absoluteFile
+
     private fun applyStringFogAssets(root: File) {
         // 标记字符串：非标识符形态才会被加密。
         // 同时读一个被加密的 asset，并注册第二个 Activity——
@@ -212,6 +244,8 @@ object FeatureProbeProfiles {
                     } catch (Throwable error) {
                         android.util.Log.e("MoltProbe", "asset-read-failed", error);
                     }
+                    // 与 sample 共用同一份实现（反射 + ServiceLoader）
+                    com.example.shell.res.ProbeRuntime.run("MoltProbe");
                 }
             }
             """.trimIndent(),
@@ -220,10 +254,20 @@ object FeatureProbeProfiles {
         appendMoltBlock(
             root,
             """
-            assetsEncrypt {
-                enabled.set(true)
-                filePatterns.set(["probe_secret.txt"])
-            }
+            assetsEncrypt.enabled.set(true)
+            assetsEncrypt.filePatterns.set(["probe_secret.txt"])
+            """.trimIndent(),
+        )
+        // 反射 / ServiceLoader 素材直接复用 sample 里的那一份，避免两套实现各自漂移。
+        copySampleProbeMaterial(root)
+        // 只按名字访问，所以必须保名（与 sample 的 app/proguard-rules.pro 保持一致）
+        val appProguard = File(root, "app/proguard-rules.pro")
+        appProguard.parentFile?.mkdirs()
+        appProguard.writeText(
+            (if (appProguard.isFile) appProguard.readText() else "") + """
+            -keep class com.example.shell.res.ReflectiveEntry { public static *; }
+            -keep class com.example.shell.res.spi.PluginImpl { public <init>(); }
+            -keep interface com.example.shell.res.spi.Plugin { *; }
             """.trimIndent(),
         )
         AgpTestFixture.write(
