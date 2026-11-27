@@ -669,4 +669,11 @@ abstract class SdkPackageExtension @Inject constructor(
      * 默认关闭：它会真正做 shrink/改名，需要配合 [publicApiPackages] 使用。
      */
     val r8Enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
+
+    /**
+     * 用 aapt2 link 当引用分析器：比正则准（注释里的引用不会误报），
+     * 并能生成 R8 需要的 "被资源按名引用的类" keep 规则。
+     * aapt2 不可用时自动跳过，不影响构建。
+     */
+    val linkCheckEnabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(true)
 }
