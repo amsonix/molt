@@ -416,7 +416,7 @@ abstract class ComponentRenameExtension @Inject constructor(
     val enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(true)
 
     val excludePatterns: ListProperty<String> = project.objects.listProperty(String::class.java).convention(
-        listOf("*.debug.*", "*Hilt_*", "*_HiltModules*"),
+        DEFAULT_RENAME_EXCLUDE_PATTERNS,
     )
 }
 
@@ -509,7 +509,7 @@ abstract class ViewRenameExtension @Inject constructor(
     val enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(true)
 
     val excludePatterns: ListProperty<String> = project.objects.listProperty(String::class.java).convention(
-        listOf("*.debug.*", "*Hilt_*", "*_HiltModules*"),
+        DEFAULT_RENAME_EXCLUDE_PATTERNS,
     )
 
     val excludeResXmlEntryPatterns: ListProperty<String> =
@@ -692,3 +692,12 @@ abstract class AarPackageExtension @Inject constructor(
      */
     val linkCheckEnabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(true)
 }
+
+/**
+ * 组件 / View 改名的默认排除项（Hilt 生成类与 debug 变体）。
+ *
+ * 单独抽成常量是为了让 aarPackage 的前置校验能区分「用户显式配置了排除项」
+ * 与「只是拿到了默认值」——否则该校验永远通过。
+ */
+internal val DEFAULT_RENAME_EXCLUDE_PATTERNS: List<String> =
+    listOf("*.debug.*", "*Hilt_*", "*_HiltModules*")
