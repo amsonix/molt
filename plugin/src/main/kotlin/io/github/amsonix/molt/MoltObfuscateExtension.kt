@@ -668,7 +668,7 @@ abstract class AarPackageExtension @Inject constructor(
      * 作用：让已经分配过的名字保持不变——同一个版本重新构建、或小版本迭代时，
      * 已发布产物里的类名不会漂移。没出现在这份 mapping 里的类仍由 R8 正常分配。
      */
-    val applyMapping: org.gradle.api.file.RegularFileProperty =
+    val baseMapping: org.gradle.api.file.RegularFileProperty =
         project.objects.fileProperty()
 
     /**
@@ -680,26 +680,16 @@ abstract class AarPackageExtension @Inject constructor(
     val proguardFiles: ListProperty<String> =
         project.objects.listProperty(String::class.java).convention(emptyList())
 
-    /**
-     * 产物 / POM 的 groupId，默认取**本模块的 namespace**（如 `com.example.sdk`）。
-     *
-     * 不看 `project.group`：没显式配置时它是根工程名（如 `molt-sample`），
-     * 作为发布坐标没有意义。
-     */
-    val groupId: Property<String> = project.objects.property(String::class.java)
 
     /** 产物 AAR 的 artifactId，默认取 `project.name`。 */
     val artifactId: Property<String> = project.objects.property(String::class.java)
-
-    /** 产物 AAR 的版本号，默认取 `project.version.toString()`。 */
-    val version: Property<String> = project.objects.property(String::class.java)
 
     /**
      * 合并冲突策略：
      * - `fail`（默认）：同名资源/路径内容不同即构建失败
      * - `hostWins`：低优先级条目被丢弃，冲突记入 merge-report
      */
-    val resourceConflictPolicy: Property<String> =
+    val conflictPolicy: Property<String> =
         project.objects.property(String::class.java).convention("fail")
 
     /**
@@ -707,14 +697,14 @@ abstract class AarPackageExtension @Inject constructor(
      * 默认关闭：它会真正做 shrink/改名，公开 API 需要你在 proguard-rules.pro（自己的 R8）
      * 与 consumer-rules.pro（消费方的 R8）里各声明一次。
      */
-    val r8Enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
+    val minify: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
 
     /**
      * 用 aapt2 link 当引用分析器：比正则准（注释里的引用不会误报），
      * 并能生成 R8 需要的 "被资源按名引用的类" keep 规则。
      * aapt2 不可用时自动跳过，不影响构建。
      */
-    val linkCheckEnabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(true)
+    val verifyResources: Property<Boolean> = project.objects.property(Boolean::class.java).convention(true)
 }
 
 /**

@@ -41,14 +41,14 @@ internal object MoltObfuscateAarPackageWiring {
 
         val settings = extension.resolveVariantSettings(variant.name)
         val artifactId = extension.aarPackage.artifactId.getOrElse(project.name)
-        val version = extension.aarPackage.version.getOrElse(project.version.toString())
+        val version = project.version.toString()
         // 版本没设时 Gradle 给 "unspecified"：本地 assemble 允许（产物名难看但能看），
         // 只有真正发布时才拦——那里才会污染仓库。
         if (isUnspecifiedVersion(version)) {
             project.logger.warn(
                 "molt: aarPackage 的产物版本未设置（当前为 \"$version\"），产物会叫 " +
                     "$artifactId-$version.aar。本地构建允许；发布到 Maven 时会失败。" +
-                    "设置 aarPackage.version 或工程的 version 可消除本提示。",
+                    "在 build.gradle 里设置 version = \"1.0.0\" 即可消除本提示。",
             )
         }
         val embedAarTasks = resolveEmbedAarTasks(project, embedPaths, variant.name)
@@ -62,9 +62,9 @@ internal object MoltObfuscateAarPackageWiring {
             resourceNameObfuscateEnabled.set(true)
             this.resourceKeepFiles.from(resourceKeepFiles)
             entryLabel.set(project.path)
-            conflictPolicy.set(extension.aarPackage.resourceConflictPolicy)
+            conflictPolicy.set(extension.aarPackage.conflictPolicy)
             artifactFileName.set("$artifactId-$version.aar")
-            pomGroupId.set(resolveGroupId(extension, namespace))
+            pomGroupId.set(resolveGroupId(project, namespace))
             pomArtifactId.set(artifactId)
             pomVersion.set(version)
             pomDependencies.set(collectPomDependencies(variant))
@@ -91,20 +91,20 @@ internal object MoltObfuscateAarPackageWiring {
             verifyNoAgpMinify(project, variant, embedPaths, embedAarTasks.map { it.first })
             if (singleModule) warnUndeclaredProjectDependencies(project, variant)
             warnCompileOnlyProjectDependencies(project, variant)
-            linkCheckEnabled.set(extension.aarPackage.linkCheckEnabled)
-            if (extension.aarPackage.linkCheckEnabled.getOrElse(true)) {
+            verifyResources.set(extension.aarPackage.verifyResources)
+            if (extension.aarPackage.verifyResources.getOrElse(true)) {
                 // 复用 app 通道那套解析：AGP 8.10.1+ 用 sdkComponents.aapt2，更早的退回 SDK build-tools
                 this.aapt2Binary.set(
                     io.github.amsonix.molt.internal.util.Aapt2ExecutableResolver.resolve(project, sdkComponents),
                 )
             }
-            r8Enabled.set(extension.aarPackage.r8Enabled)
-            if (extension.aarPackage.applyMapping.isPresent) {
-                applyMapping.set(extension.aarPackage.applyMapping)
+            minify.set(extension.aarPackage.minify)
+            if (extension.aarPackage.baseMapping.isPresent) {
+                baseMapping.set(extension.aarPackage.baseMapping)
             }
-            if (!singleModule && !extension.aarPackage.r8Enabled.getOrElse(false)) {
+            if (!singleModule && !extension.aarPackage.minify.getOrElse(false)) {
                 logger.info(
-                    "molt: 整包模式未开启 aarPackage.r8Enabled——代码不会被 shrink，" +
+                    "molt: 整包模式未开启 aarPackage.minify——代码不会被 shrink，" +
                         "也不会混淆内部类名（资源名混淆不受影响）。",
                 )
             }
@@ -118,7 +118,7 @@ internal object MoltObfuscateAarPackageWiring {
                     extension.viewRename.excludePatterns.get() != DEFAULT_RENAME_EXCLUDE_PATTERNS
             val renamesClasses = settings.componentRenameEnabled ||
                 settings.viewRenameEnabled ||
-                extension.aarPackage.r8Enabled.getOrElse(false)
+                extension.aarPackage.minify.getOrElse(false)
             if (!declaresPublicApi && renamesClasses) {
                 throw GradleException(
                     "molt: ${project.path} 开启了 aarPackage 但没声明任何组件/View 排除项。" +
@@ -146,7 +146,7 @@ internal object MoltObfuscateAarPackageWiring {
             excludeResXmlEntryPatterns.set(extension.viewRename.excludeResXmlEntryPatterns)
             componentExcludePatterns.set(extension.componentRename.excludePatterns)
             viewExcludePatterns.set(extension.viewRename.excludePatterns)
-            if (extension.aarPackage.r8Enabled.getOrElse(false)) {
+            if (extension.aarPackage.minify.getOrElse(false)) {
                 // R8 由 AGP 内嵌（com.android.tools.build:builder），这里只需要 bootclasspath。
                 this.androidBootClasspath.from(androidBootClasspath)
             }
@@ -170,8 +170,8 @@ internal object MoltObfuscateAarPackageWiring {
     ): TaskProvider<org.gradle.api.tasks.Copy> {
         val capitalized = variantCapitalizedName(variant.name)
         val artifactId = extension.aarPackage.artifactId.getOrElse(project.name)
-        val version = extension.aarPackage.version.getOrElse(project.version.toString())
-        val publicationGroup = resolveGroupId(extension, namespace)
+        val version = project.version.toString()
+        val publicationGroup = resolveGroupId(project, namespace)
         val repoRoot = File(
             System.getProperty("maven.repo.local")
                 ?: File(System.getProperty("user.home"), ".m2/repository").path,
@@ -184,7 +184,7 @@ internal object MoltObfuscateAarPackageWiring {
             if (isUnspecifiedVersion(version)) {
                 throw GradleException(
                     "molt: 发布需要明确版本，当前是 \"$version\"。" +
-                        "请设置 aarPackage.version.set(\"1.0.0\") 或工程的 version = \"1.0.0\"。",
+                        "请在 build.gradle 里设置 version = \"1.0.0\"。",
                 )
             }
             val source = sdkTask.map { it.outputDirectory }
@@ -271,9 +271,18 @@ internal object MoltObfuscateAarPackageWiring {
     private fun isUnspecifiedVersion(version: String): Boolean =
         version.isBlank() || version == "unspecified"
 
-    /** groupId 默认取 namespace（`project.group` 未显式配置时只是根工程名，没有坐标意义）。 */
-    private fun resolveGroupId(extension: MoltObfuscateExtension, namespace: String): String =
-        extension.aarPackage.groupId.getOrElse(namespace.trim().trimEnd('.'))
+    /**
+     * groupId 优先用 Gradle 的 `project.group`，但它没显式配置时只是根工程名
+     * （样例里是 `molt-sample`），作为发布坐标没意义——那种情况退回 namespace。
+     */
+    private fun resolveGroupId(project: Project, namespace: String): String {
+        val configured = project.group.toString().trim()
+        return if (configured.isEmpty() || configured == project.rootProject.name) {
+            namespace.trim().trimEnd('.')
+        } else {
+            configured
+        }
+    }
 
     /**
      * 参与合并的模块不能开 AGP 的 `minifyEnabled`：

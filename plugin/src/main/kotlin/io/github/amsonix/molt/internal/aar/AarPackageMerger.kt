@@ -241,7 +241,7 @@ internal object AarPackageMerger {
             when {
                 existing == null -> target[key] = trimmed
                 existing == trimmed -> Unit
-                policy == AarResourceConflictPolicy.HOST_WINS ->
+                policy == AarResourceConflictPolicy.FIRST_WINS ->
                     report.overridden("R.txt $key: $sourceLabel 被更高优先级条目覆盖")
                 else -> throw AarPackageBuildException(
                     "R.txt 冲突：$key 在多个 AAR 中定义不同（$existing vs $trimmed）",
@@ -289,13 +289,13 @@ internal object AarPackageMerger {
             return
         }
         if (existing.contentEquals(bytes)) return
-        if (policy == AarResourceConflictPolicy.HOST_WINS) {
+        if (policy == AarResourceConflictPolicy.FIRST_WINS) {
             report.overridden("$what $key：$sourceLabel 的版本被更高优先级条目覆盖")
             return
         }
         throw AarPackageBuildException(
             "$what 冲突：$key 在多个 AAR 中内容不同（最后一次来自 $sourceLabel）。\n" +
-                "可在 molt { aarPackage { resourceConflictPolicy.set(\"hostWins\") } } 下按优先级取其一，" +
+                "可在 molt { aarPackage { resourceConflictPolicy.set(\"firstWins\") } } 下按优先级取其一，" +
                 "或先消除重复定义。",
         )
     }
