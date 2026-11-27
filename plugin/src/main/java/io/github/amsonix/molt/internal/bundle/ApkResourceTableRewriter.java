@@ -283,7 +283,7 @@ final class ApkResourceTableRewriter {
     static String nextUniqueName(Random random, Set<String> used, char prefix) {
         String candidate;
         do {
-            candidate = ObfuscateNaming.INSTANCE.nextResourceName(random, prefix);
+            candidate = ObfuscateNaming.INSTANCE.nextResourceName(random, String.valueOf(prefix));
         } while (!used.add(candidate));
         return candidate;
     }
