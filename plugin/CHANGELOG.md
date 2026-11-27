@@ -4,6 +4,11 @@
 
 ### 验证
 
+- **AGP 矩阵补上 single 模式**：新增 `smoke_librarySingleModeFailsOnCrossModuleReference`——
+  同一个三模块夹具（library 引用 resources 的 `@color/dep_color`），把 mode 换成 single 后
+  必须**构建失败**且错误里点名 `dep_color`。四档（8.0.2 / 8.5.1 / 8.13.2 / 9.3.1）全过；
+  反向验证过：把 mode 改回 merge，这条用例立刻失败（因为该失败的时候没失败）
+
 - **AGP 矩阵从 1 条扩到 3 条**：每档跑「整包合并 + library/app 装配 + arsc 改名边界」。
   只跑合并那条时，跨版本只能证明"能合并"；扩完当场抓到一处测试缺陷——
   `smoke_appSkipsCompileTimeRenameWhenArscObfuscationEnabled` 硬编码 `app/build/outputs/apk`，
