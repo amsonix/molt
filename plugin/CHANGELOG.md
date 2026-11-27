@@ -4,6 +4,12 @@
 
 ### 验证
 
+- **设备操作全部走重试 + 轮询到稳定**：`runtime-acceptance.sh` 的 install / am start /
+  logcat / pidof 统一走 `adb_retry`（3 次、1s/2s 退避）；等标记改成最长 45 秒轮询，
+  且看到 FATAL 立刻停止等待。模拟器刚起来的随机 adb 失败不再直接判红
+- **变异检验进 CI**：新增 `mutation-check` job（定时 / 手动 / v* tag 触发），
+  并纳入 `release-gate` 的 needs——"断言会不会红"从一次性手工证据变成发版前置
+
 - **跳过与通过区分开**：`verify-aab.sh` / `runtime-acceptance.sh` 在依赖缺失或无设备时
   以退出码 3 表示"跳过"，`regression.sh` 据此打印"跳过"而不是记成 ✅。
   之前 AAB 往返检查在 bundletool/aapt2 缺失时仍显示"通过"——那是最容易被忽略的假绿
