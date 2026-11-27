@@ -168,8 +168,7 @@ abstract class MoltObfuscateExtension @Inject constructor(
         project.objects.newInstance(AssetsEncryptExtension::class.java)
 
     /**
-     * AAR 整包模式（fat AAR）：把本模块与 [AarPackageExtension.mergeProjectDependencies] 声明的依赖合并成
-     * 一个 AAR 再统一保护。未开启时 library 模块只提供编译期能力（Junk Code / 资源 overlay / keep 发现），
+     * AAR 整包模式（fat AAR）：把本模块与依赖图里的工程依赖合并成一个 AAR 再统一保护。未开启时 library 模块只提供编译期能力（Junk Code / 资源 overlay / keep 发现），
      * 不产出「受保护的 AAR」——单模块改名无法与整条依赖图保持一致。
      */
     val aarPackage: AarPackageExtension =
@@ -628,14 +627,15 @@ abstract class AarPackageExtension @Inject constructor(
     val enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
 
     /**
-     * 自动把**工程依赖**（传递闭包）合并进整包：
-     * - `true`（默认）：从编译类路径的解析结果里取所有工程依赖，逐个用 `bundle<Variant>Aar` 合并
+     * 是否把**工程依赖**（运行时闭包，含传递）合并进整包：
+     * - `true`（默认）：自动从 `runtimeConfiguration` 的解析结果里取所有工程模块，逐个用
+     *   `bundle<Variant>Aar` 合并
      * - `false`：只处理本模块（单模块模式）
      *
      * 工程依赖在 POM 里没有坐标，不合并的话消费方会缺类和资源。
      * 已经单独发布的模块用 [exclude] 排除；外部 Maven 依赖从不合并（保持 POM 声明）。
      */
-    val mergeProjectDependencies: Property<Boolean> =
+    val mergeDeps: Property<Boolean> =
         project.objects.property(Boolean::class.java).convention(true)
 
     /** 不参与合并的工程依赖路径，例如 `[":shared"]`（该模块已单独发布）。 */
