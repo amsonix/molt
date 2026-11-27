@@ -329,6 +329,14 @@ internal object AarPackageSelfCheck {
         }
         val missing = resourceNames.filterNot { it in declared }.sorted()
             .map { "$it 在 res/ 中存在，但 R.txt 没有对应声明" }
-        return RTxtCheck(resourceNames.size, missing)
+        // 反向：R.txt 声明了文件型资源但包里没有对应文件。
+        // 只查文件型（drawable / layout …）——values 型与 styleable / attr / id 本来就没有独立文件，
+        // 查它们会大量误报。
+        val stale = declared
+            .filter { key -> AarXml.isFileResourceType(key.substringBefore('/')) }
+            .filterNot { it in resourceNames }
+            .sorted()
+            .map { "$it 在 R.txt 中声明，但 res/ 里没有对应文件（消费方 link 会失败）" }
+        return RTxtCheck(resourceNames.size, missing + stale)
     }
 }

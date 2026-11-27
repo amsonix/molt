@@ -175,15 +175,22 @@ internal object AarResourceRenamer {
     }
 
     /** 把资源名改写应用到 AAR：res 路径、XML 引用、R.txt；classes.jar 由 AarClassRenamer 处理。 */
+    /** 该字节序列按 UTF-8 解码再编码是否完全一致（含 BOM / 非法序列判定）。 */
+    private fun isLosslessUtf8(bytes: ByteArray): Boolean =
+        bytes.toString(Charsets.UTF_8).toByteArray(Charsets.UTF_8).contentEquals(bytes)
+
     fun patchZipInPlace(aar: File, result: Result) {
         if (result.entries.isEmpty()) return
         val temp = File.createTempFile("molt-aar-res", ".aar", aar.parentFile)
         try {
             val byKey = result.entries.associateBy { it.key }
+            val written = linkedSetOf<String>()
             ZipFile(aar).use { zipIn ->
                 ZipOutputStream(temp.outputStream().buffered()).use { zipOut ->
                     zipIn.entries().asSequence().forEach { entry ->
                         val originalPath = normalizePath(entry.name)
+                        // 输入 zip 里若本来就有重名条目，只保留第一个，避免产出重复条目
+                        if (!written.add(originalPath)) return@forEach
                         val bytes = zipIn.getInputStream(entry).use { it.readBytes() }
                         if (entry.isDirectory) {
                             zipOut.putNextEntry(AarZipEntries.entry(entry.name))
@@ -193,7 +200,10 @@ internal object AarResourceRenamer {
                         val newPath = renamedPath(originalPath, byKey)
                         val newBytes = when {
                             originalPath == "R.txt" -> rewriteRTxt(bytes, result)
-                            newPath.endsWith(".xml") -> rewriteXmlReferences(bytes, result).toByteArray(Charsets.UTF_8)
+                            // 文本往返只在 UTF-8 无损时做：非 UTF-8 的 XML 直接原样保留，
+                            // 宁可漏改引用，也不要写坏文件
+                            newPath.endsWith(".xml") && isLosslessUtf8(bytes) ->
+                                rewriteXmlReferences(bytes, result).toByteArray(Charsets.UTF_8)
                             else -> bytes
                         }
                         val outEntry = AarZipEntries.entry(newPath)
