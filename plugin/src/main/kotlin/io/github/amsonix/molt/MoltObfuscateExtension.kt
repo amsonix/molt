@@ -667,20 +667,6 @@ abstract class AarPackageExtension @Inject constructor(
     val version: Property<String> = project.objects.property(String::class.java)
 
     /**
-     * 公开 API 的包前缀：这些前缀下的 public/protected 成员在改名阶段保持原名。
-     * 为空时在 library 通道默认不开启类名混淆（`componentRename` / `viewRename` 本就默认关闭）。
-     */
-    val publicApiPackages: ListProperty<String> =
-        project.objects.listProperty(String::class.java).convention(emptyList())
-
-    /**
-     * 消费方可能按名访问、必须保留原名的资源，写法同 keep.xml：
-     * `@string/api_key`、`@drawable/sdk_logo`。
-     */
-    val keepResources: ListProperty<String> =
-        project.objects.listProperty(String::class.java).convention(emptyList())
-
-    /**
      * 合并冲突策略：
      * - `fail`（默认）：同名资源/路径内容不同即构建失败
      * - `hostWins`：低优先级条目被丢弃，冲突记入 merge-report
@@ -690,7 +676,8 @@ abstract class AarPackageExtension @Inject constructor(
 
     /**
      * 在合并后的完整类图上跑一次 R8（整包是唯一能看见全图的形态）。
-     * 默认关闭：它会真正做 shrink/改名，需要配合 [publicApiPackages] 使用。
+     * 默认关闭：它会真正做 shrink/改名，公开 API 需要你在 proguard-rules.pro（自己的 R8）
+     * 与 consumer-rules.pro（消费方的 R8）里各声明一次。
      */
     val r8Enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
 
