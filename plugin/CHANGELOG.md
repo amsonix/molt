@@ -4,6 +4,10 @@
 
 ### 验证
 
+- **跳过与通过区分开**：`verify-aab.sh` / `runtime-acceptance.sh` 在依赖缺失或无设备时
+  以退出码 3 表示"跳过"，`regression.sh` 据此打印"跳过"而不是记成 ✅。
+  之前 AAB 往返检查在 bundletool/aapt2 缺失时仍显示"通过"——那是最容易被忽略的假绿
+
 - **反射 / ServiceLoader 素材改成单一来源**：实现抽到 sample 的 `ProbeRuntime`，
   sample 的 app 与 feature probe 的临时工程**都调用它**；probe 只从 sample 复制文件，
   不再自己写一份。配套加矩阵行 `F20-reflection-assets`（build-only，不需要设备）来验证

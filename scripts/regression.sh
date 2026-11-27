@@ -163,11 +163,12 @@ if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \
     fi
     # A12：AAB 能否被 bundletool 还原成 APK（阈值高、耗时长，按需开启）
     if [ "$AAB_CHECK" = "1" ]; then
-      if "$ROOT/scripts/verify-aab.sh" > /tmp/molt-regression-aab.log 2>&1; then
-        ok "AAB 往返：bundletool 可还原成 APK"
-      else
-        bad "AAB 往返验证失败 → /tmp/molt-regression-aab.log"
-      fi
+      "$ROOT/scripts/verify-aab.sh" > /tmp/molt-regression-aab.log 2>&1
+      case $? in
+        0) ok "AAB 往返：bundletool 可还原成 APK" ;;
+        3) printf '  （AAB 往返跳过：%s）\n' "$(grep -m1 -- '-' /tmp/molt-regression-aab.log | sed 's/.*m \?//')" ;;
+        *) bad "AAB 往返验证失败 → /tmp/molt-regression-aab.log" ;;
+      esac
     fi
     file_exists "$SAMPLE/library/build/molt-aar/release/merge-report.txt"     "合并报告产出"
     # AGP 兼容矩阵：aarPackage 曾因配置期解析只能跑在 8.13 上，逐档回归防复发。
@@ -440,25 +441,22 @@ fi
 if [ "$RUNTIME" = "1" ]; then
   step "7/7 AAR 通道真机验收（--runtime）"
   # app 通道：反射 / ServiceLoader 入口（只能靠 keep 规则活下来）
-  if "$ROOT/scripts/runtime-acceptance.sh" --app > /tmp/molt-regression-runtime-app.log 2>&1; then
-    if grep -q "通过：app 通道" /tmp/molt-regression-runtime-app.log; then
-      ok "app 真机验收通过（反射 / ServiceLoader 入口）"
-    else
-      printf '  （%s）\n' "$(grep -m1 -E "没有已连接的设备|找不到 adb" /tmp/molt-regression-runtime-app.log)"
-    fi
-  else
-    bad "app 真机验收失败 → /tmp/molt-regression-runtime-app.log"
-  fi
+  "$ROOT/scripts/runtime-acceptance.sh" --app > /tmp/molt-regression-runtime-app.log 2>&1
+  app_rc=$?
+  case "$app_rc" in
+    0) ok "app 真机验收通过（反射 / ServiceLoader 入口）" ;;
+    3) printf '  （app 真机验收跳过：%s）\n' "$(grep -m1 -E "没有已连接的设备|找不到 adb" /tmp/molt-regression-runtime-app.log)" ;;
+    *) bad "app 真机验收失败 → /tmp/molt-regression-runtime-app.log" ;;
+  esac
+
   # library 整包通道：keep 资源 / 改名组件 / provider 初始化
-  if "$ROOT/scripts/runtime-acceptance.sh" > /tmp/molt-regression-runtime.log 2>&1; then
-    if grep -q "通过：AAR 通道" /tmp/molt-regression-runtime.log; then
-      ok "AAR 真机验收通过（keep 资源 / 改名组件 / provider 初始化）"
-    else
-      printf '  （%s）\n' "$(grep -m1 -E "没有已连接的设备|找不到宿主 APK" /tmp/molt-regression-runtime.log)"
-    fi
-  else
-    bad "AAR 真机验收失败 → /tmp/molt-regression-runtime.log"
-  fi
+  "$ROOT/scripts/runtime-acceptance.sh" > /tmp/molt-regression-runtime.log 2>&1
+  aar_rc=$?
+  case "$aar_rc" in
+    0) ok "AAR 真机验收通过（keep 资源 / 改名组件 / provider 初始化）" ;;
+    3) printf '  （AAR 真机验收跳过：%s）\n' "$(grep -m1 -E "没有已连接的设备|找不到宿主 APK" /tmp/molt-regression-runtime.log)" ;;
+    *) bad "AAR 真机验收失败 → /tmp/molt-regression-runtime.log" ;;
+  esac
 fi
 
 # ---------------------------------------------------------------- 汇总
