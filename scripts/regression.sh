@@ -16,11 +16,13 @@ GRADLEW="$ROOT/gradlew"
 FAST=0
 CONSUMER=0
 AGP_MATRIX=0
+AAB_CHECK=0
 for arg in "$@"; do
   case "$arg" in
     --fast) FAST=1 ;;
     --consumer) CONSUMER=1 ;;
     --agp-matrix) AGP_MATRIX=1 ;;
+    --aab) AAB_CHECK=1 ;;
     -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
     *) echo "unknown arg: $arg"; exit 2 ;;
   esac
@@ -47,6 +49,16 @@ file_exists() {
 }
 
 # ---------------------------------------------------------------- 1. 单元测试
+# 从 SDK build-tools 或 PATH 里找工具；找不到就返回空（调用方跳过，不误报）
+android_tool() {
+  local name="$1"
+  local home="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+  local found
+  found=$(ls -d "$home"/build-tools/*/ 2>/dev/null | sort -V | tail -1)
+  if [ -n "$found" ] && [ -x "$found$name" ]; then printf '%s' "$found$name"; return 0; fi
+  command -v "$name" 2>/dev/null
+}
+
 step "1/6 单元 + 集成测试"
 if "$GRADLEW" -p "$ROOT" :plugin:test --console=plain > /tmp/molt-regression-unit.log 2>&1; then
   TOTAL=$(grep -ho 'tests="[0-9]*"' "$ROOT"/plugin/build/test-results/test/TEST-*.xml 2>/dev/null \
@@ -124,6 +136,35 @@ if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \
         fi
       else
         bad "可复现性验证的第二次构建失败 → /tmp/molt-regression-repro.log"
+      fi
+    fi
+    # A11：转换后的 APK 必须仍能通过签名校验与 4 字节对齐（很多设备/商店会拒未对齐包）
+    APKSIGNER=$(android_tool apksigner)
+    ZIPALIGN=$(android_tool zipalign)
+    if [ -n "$APKSIGNER" ]; then
+      if "$APKSIGNER" verify "$APK" > /tmp/molt-regression-apksigner.log 2>&1; then
+        ok "APK 签名校验通过（apksigner）"
+      else
+        bad "APK 签名校验失败 → /tmp/molt-regression-apksigner.log"
+      fi
+    else
+      printf '  （apksigner 不可用，跳过签名校验）\n'
+    fi
+    if [ -n "$ZIPALIGN" ]; then
+      if "$ZIPALIGN" -c -v 4 "$APK" > /tmp/molt-regression-zipalign.log 2>&1; then
+        ok "APK 4 字节对齐（zipalign -c）"
+      else
+        bad "APK 未对齐 → /tmp/molt-regression-zipalign.log"
+      fi
+    else
+      printf '  （zipalign 不可用，跳过对齐校验）\n'
+    fi
+    # A12：AAB 能否被 bundletool 还原成 APK（阈值高、耗时长，按需开启）
+    if [ "$AAB_CHECK" = "1" ]; then
+      if "$ROOT/scripts/verify-aab.sh" > /tmp/molt-regression-aab.log 2>&1; then
+        ok "AAB 往返：bundletool 可还原成 APK"
+      else
+        bad "AAB 往返验证失败 → /tmp/molt-regression-aab.log"
       fi
     fi
     file_exists "$SAMPLE/library/build/molt-aar/release/merge-report.txt"     "合并报告产出"
