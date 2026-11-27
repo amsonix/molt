@@ -1,4 +1,4 @@
-package io.github.amsonix.molt.internal.sdk
+package io.github.amsonix.molt.internal.aar
 
 import org.w3c.dom.Document
 import org.w3c.dom.Element
@@ -11,7 +11,7 @@ import javax.xml.transform.dom.DOMSource
 import javax.xml.transform.stream.StreamResult
 
 /** 合并阶段用的最小 XML 工具：非命名空间感知，保留 `android:` / `tools:` 这类字面属性名。 */
-internal object SdkXml {
+internal object AarXml {
 
     private val factory: DocumentBuilderFactory = DocumentBuilderFactory.newInstance().apply {
         isNamespaceAware = false

@@ -121,11 +121,11 @@ class AgpCompatibilityTest {
     
     
     /**
-     * SDK 整包模式：把 library 与它依赖的 resources 合并成一个自包含 AAR，
+     * AAR 整包模式：把 library 与它依赖的 resources 合并成一个自包含 AAR，
      * 合并后资源名混淆重新变得安全（引用都在同一个包里），且不再残留依赖模块的资源原名。
      */
     @Test
-    fun smoke_librarySdkPackageMergesEmbeddedModule() {
+    fun smoke_libraryAarPackageMergesEmbeddedModule() {
         val config = AgpTestFixture.configFromEnvironment()
         val sdk = AgpTestFixture.androidSdk()
         assumeTrue("Android SDK is required (AGP ${config.agpVersion})", sdk.isDirectory)
@@ -188,7 +188,7 @@ class AgpCompatibilityTest {
                 }
                 molt {
                     seed.set(7)
-                    sdkPackage {
+                    aarPackage {
                         enabled.set(true)
                         embed = [':resources']
                         version.set('1.0.0')
@@ -219,13 +219,13 @@ class AgpCompatibilityTest {
 
             val result = AgpTestFixture.build(
                 AgpTestFixture.createRunner(context).withArguments(
-                    *AgpTestFixture.defaultProbeBuildArgs(":library:moltSdkPackageRelease"),
+                    *AgpTestFixture.defaultProbeBuildArgs(":library:moltAarPackageRelease"),
                 ),
                 config,
             )
-            assertEquals(TaskOutcome.SUCCESS, result.task(":library:moltSdkPackageRelease")?.outcome)
+            assertEquals(TaskOutcome.SUCCESS, result.task(":library:moltAarPackageRelease")?.outcome)
 
-            val outDir = File(root, "library/build/molt-sdk/release")
+            val outDir = File(root, "library/build/molt-aar/release")
             val aar = File(outDir, "library-1.0.0.aar")
             assertTrue("sdk package AAR missing: $aar", aar.isFile)
             assertTrue("混淆后的自检必须通过", File(outDir, "self-check-after-rename.txt").readText().contains("ok"))

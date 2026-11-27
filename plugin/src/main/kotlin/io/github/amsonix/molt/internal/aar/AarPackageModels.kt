@@ -1,9 +1,9 @@
-package io.github.amsonix.molt.internal.sdk
+package io.github.amsonix.molt.internal.aar
 
 import java.io.File
 
 /**
- * 参与 SDK 整包合并的一个 AAR。
+ * 参与 AAR 整包合并的一个 AAR。
  *
  * [priority] 越小优先级越高（入口 = 0，embed 按声明顺序递增）。
  */
@@ -14,7 +14,7 @@ internal data class AarPackageSource(
     val priority: Int,
 )
 
-internal enum class SdkResourceConflictPolicy {
+internal enum class AarResourceConflictPolicy {
     /** 同名资源/路径内容不同即构建失败。 */
     FAIL,
 
@@ -23,17 +23,17 @@ internal enum class SdkResourceConflictPolicy {
     ;
 
     companion object {
-        fun from(raw: String): SdkResourceConflictPolicy = when (raw.trim().lowercase()) {
+        fun from(raw: String): AarResourceConflictPolicy = when (raw.trim().lowercase()) {
             "hostwins", "host_wins" -> HOST_WINS
             else -> FAIL
         }
     }
 }
 
-internal class SdkPackageBuildException(message: String) : RuntimeException(message)
+internal class AarPackageBuildException(message: String) : RuntimeException(message)
 
 /** 合并过程中记录的覆盖/冲突，最终写入 merge-report.txt（通过的构建也保留）。 */
-internal class SdkMergeReport {
+internal class AarMergeReport {
     private val lines = mutableListOf<String>()
 
     fun note(message: String) {
@@ -49,7 +49,7 @@ internal class SdkMergeReport {
     }
 
     fun render(): String = buildString {
-        appendLine("# molt sdk package merge report")
+        appendLine("# molt aar package merge report")
         if (lines.isEmpty()) appendLine("no conflicts") else lines.forEach { appendLine(it) }
     }
 }

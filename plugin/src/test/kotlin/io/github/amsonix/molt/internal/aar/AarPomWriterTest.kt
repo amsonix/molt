@@ -1,14 +1,14 @@
-package io.github.amsonix.molt.internal.sdk
+package io.github.amsonix.molt.internal.aar
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class SdkPomWriterTest {
+class AarPomWriterTest {
 
     @Test
     fun writesCoordinatesAndDependencies() {
-        val pom = SdkPomWriter.write(
+        val pom = AarPomWriter.write(
             groupId = "com.acme",
             artifactId = "sdk",
             version = "1.2.3",
@@ -24,13 +24,13 @@ class SdkPomWriterTest {
 
     @Test
     fun omitsDependencyBlockWhenEverythingIsEmbedded() {
-        val pom = SdkPomWriter.write("com.acme", "sdk", "1.0.0", emptyList())
+        val pom = AarPomWriter.write("com.acme", "sdk", "1.0.0", emptyList())
         assertFalse("整包把依赖都内联了，不应出现 dependencies 段", pom.contains("<dependencies>"))
     }
 
     @Test
     fun skipsMalformedCoordinates() {
-        val pom = SdkPomWriter.write("com.acme", "sdk", "1.0.0", listOf("broken", "a:b:1.0"))
+        val pom = AarPomWriter.write("com.acme", "sdk", "1.0.0", listOf("broken", "a:b:1.0"))
         assertTrue(pom.contains("<artifactId>b</artifactId>"))
         assertFalse(pom.contains("broken"))
     }

@@ -1,4 +1,4 @@
-package io.github.amsonix.molt.internal.sdk
+package io.github.amsonix.molt.internal.aar
 
 /**
  * 整包 POM 生成。
@@ -6,7 +6,7 @@ package io.github.amsonix.molt.internal.sdk
  * embed 的工程依赖已经被合并进 AAR，**不能**出现在 `<dependencies>` 里——否则消费方会重复引入，
  * 甚至引到未混淆的那一份。这里只写未内联的外部模块依赖。
  */
-internal object SdkPomWriter {
+internal object AarPomWriter {
 
     fun write(
         groupId: String,

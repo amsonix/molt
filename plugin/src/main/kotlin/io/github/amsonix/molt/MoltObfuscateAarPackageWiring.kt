@@ -11,13 +11,13 @@ import java.io.File
 import org.gradle.kotlin.dsl.register
 
 /**
- * SDK 整包模式的接线。
+ * AAR 整包模式的接线。
  *
  * 入口 AAR 取 `SingleArtifact.AAR`（library 模块不再有单模块变换，这里拿到的是原始 AAR）；
  * embed 的 AAR 跨工程取 `bundle<Variant>Aar` 的输出，并显式建立任务依赖——embed 是用户显式
  * 声明的列表而不是隐式推断，所以可以接受 `evaluationDependsOn` 的代价。
  */
-internal object MoltObfuscateSdkPackageWiring {
+internal object MoltObfuscateAarPackageWiring {
 
     private const val AAPT2_CONFIGURATION = "moltAapt2"
 
@@ -32,15 +32,15 @@ internal object MoltObfuscateSdkPackageWiring {
         seed: Int,
         resourceKeepFiles: org.gradle.api.file.ConfigurableFileCollection,
         androidBootClasspath: org.gradle.api.provider.Provider<List<org.gradle.api.file.RegularFile>>,
-    ): TaskProvider<MoltObfuscateSdkPackageTask> {
+    ): TaskProvider<MoltObfuscateAarPackageTask> {
         val capitalized = variantCapitalizedName(variant.name)
-        val embedPaths = extension.sdkPackage.embed.get()
+        val embedPaths = extension.aarPackage.embed.get()
         val settings = extension.resolveVariantSettings(variant.name)
-        val artifactId = extension.sdkPackage.artifactId.getOrElse(project.name)
-        val version = extension.sdkPackage.version.getOrElse(project.version.toString())
+        val artifactId = extension.aarPackage.artifactId.getOrElse(project.name)
+        val version = extension.aarPackage.version.getOrElse(project.version.toString())
         val embedAarTasks = resolveEmbedAarTasks(project, embedPaths, variant.name)
 
-        return project.tasks.register<MoltObfuscateSdkPackageTask>("moltSdkPackage$capitalized") {
+        return project.tasks.register<MoltObfuscateAarPackageTask>("moltAarPackage$capitalized") {
             description = "Merge ${namespace} and its embedded dependencies into one protected AAR"
             group = "molt"
             this.namespace.set(namespace)
@@ -49,7 +49,7 @@ internal object MoltObfuscateSdkPackageWiring {
             resourceNameObfuscateEnabled.set(true)
             this.resourceKeepFiles.from(resourceKeepFiles)
             entryLabel.set(project.path)
-            conflictPolicy.set(extension.sdkPackage.resourceConflictPolicy)
+            conflictPolicy.set(extension.aarPackage.resourceConflictPolicy)
             artifactFileName.set("$artifactId-$version.aar")
             pomGroupId.set(project.group.toString().ifBlank { namespace })
             pomArtifactId.set(artifactId)
@@ -77,18 +77,18 @@ internal object MoltObfuscateSdkPackageWiring {
             this.singleModuleMode.set(singleModule)
             verifyNoAgpMinify(project, variant, embedPaths, embedAarTasks.map { it.first })
             if (singleModule) warnUndeclaredProjectDependencies(project, variant, namespace)
-            linkCheckEnabled.set(extension.sdkPackage.linkCheckEnabled)
-            if (extension.sdkPackage.linkCheckEnabled.getOrElse(true)) {
+            linkCheckEnabled.set(extension.aarPackage.linkCheckEnabled)
+            if (extension.aarPackage.linkCheckEnabled.getOrElse(true)) {
                 this.aapt2Classpath.from(resolveAapt2(project))
             }
-            r8Enabled.set(extension.sdkPackage.r8Enabled)
-            if (!singleModule && !extension.sdkPackage.r8Enabled.getOrElse(false)) {
+            r8Enabled.set(extension.aarPackage.r8Enabled)
+            if (!singleModule && !extension.aarPackage.r8Enabled.getOrElse(false)) {
                 logger.info(
-                    "molt: 整包模式未开启 sdkPackage.r8Enabled——代码不会被 shrink，" +
+                    "molt: 整包模式未开启 aarPackage.r8Enabled——代码不会被 shrink，" +
                         "也不会混淆内部类名（资源名混淆不受影响）。",
                 )
             }
-            publicApiPackages.set(extension.sdkPackage.publicApiPackages)
+            publicApiPackages.set(extension.aarPackage.publicApiPackages)
             val junk = extension.resolveJunkConfig(variant.name, namespace)
             junkPackagePrefix.set(if (junk.enabled) junk.packagePrefix else "")
             verifyAarKeep.set(extension.verifyAarKeep)
@@ -97,11 +97,11 @@ internal object MoltObfuscateSdkPackageWiring {
             viewRenameEnabled.set(settings.viewRenameEnabled)
             axmlStrictMode.set(extension.axmlStrictMode)
             excludeResXmlEntryPatterns.set(extension.viewRename.excludeResXmlEntryPatterns)
-            if (extension.sdkPackage.r8Enabled.getOrElse(false)) {
+            if (extension.aarPackage.r8Enabled.getOrElse(false)) {
                 // R8 由 AGP 内嵌（com.android.tools.build:builder），这里只需要 bootclasspath。
                 this.androidBootClasspath.from(androidBootClasspath)
             }
-            outputDirectory.set(project.layout.buildDirectory.dir("molt-sdk/${variant.name}"))
+            outputDirectory.set(project.layout.buildDirectory.dir("molt-aar/${variant.name}"))
             entryAar.set(variant.artifacts.get(SingleArtifact.AAR))
             embedLabels.set(embedPaths)
             embedAarTasks.forEach { (embedProject, bundleTask) ->
@@ -116,18 +116,18 @@ internal object MoltObfuscateSdkPackageWiring {
         project: Project,
         extension: MoltObfuscateExtension,
         variant: Variant,
-        sdkTask: TaskProvider<MoltObfuscateSdkPackageTask>,
+        sdkTask: TaskProvider<MoltObfuscateAarPackageTask>,
     ): TaskProvider<org.gradle.api.tasks.Copy> {
         val capitalized = variantCapitalizedName(variant.name)
-        val artifactId = extension.sdkPackage.artifactId.getOrElse(project.name)
-        val version = extension.sdkPackage.version.getOrElse(project.version.toString())
+        val artifactId = extension.aarPackage.artifactId.getOrElse(project.name)
+        val version = extension.aarPackage.version.getOrElse(project.version.toString())
         val publicationGroup = project.group.toString().ifBlank { extension.resolveVariantSettings(variant.name).toString() }
         val repoRoot = File(
             System.getProperty("maven.repo.local")
                 ?: File(System.getProperty("user.home"), ".m2/repository").path,
         )
         return project.tasks.register<org.gradle.api.tasks.Copy>(
-            "moltPublishSdkPackage${capitalized}ToMavenLocal",
+            "moltPublishAarPackage${capitalized}ToMavenLocal",
         ) {
             group = "molt"
             description = "Copy the SDK package AAR and POM into the local Maven repository"
@@ -194,10 +194,10 @@ internal object MoltObfuscateSdkPackageWiring {
         }
         if (offenders.isNotEmpty()) {
             throw GradleException(
-                "molt: ${offenders.joinToString()} 开启了 isMinifyEnabled，但它参与 sdkPackage 合并。" +
+                "molt: ${offenders.joinToString()} 开启了 isMinifyEnabled，但它参与 aarPackage 合并。" +
                     "AGP 会在合并前先对这些模块单独跑一次 R8（看不见同工程消费者），" +
                     "结果是二次混淆或 Missing class 构建失败。请把它们设为 isMinifyEnabled = false，" +
-                    "代码混淆改由 sdkPackage.r8Enabled 统一控制。",
+                    "代码混淆改由 aarPackage.r8Enabled 统一控制。",
             )
         }
     }
@@ -224,7 +224,7 @@ internal object MoltObfuscateSdkPackageWiring {
         }.getOrElse { emptyList() }
         if (projectDeps.isEmpty()) return
         project.logger.warn(
-            "molt: ${project.path} 的 sdkPackage.embed 为空（单模块模式），但它依赖工程 ${projectDeps.joinToString()}。" +
+            "molt: ${project.path} 的 aarPackage.embed 为空（单模块模式），但它依赖工程 ${projectDeps.joinToString()}。" +
                 "POM 无法声明工程依赖，交付出去会缺类和资源；需要自包含请改用 embed.set(...)。",
         )
     }
@@ -258,7 +258,7 @@ internal object MoltObfuscateSdkPackageWiring {
                     .filter { it.startsWith("bundle") && it.endsWith("Aar") }
                     .sorted()
                 throw GradleException(
-                    "molt: sdkPackage.embed 中的 $path 没有 $taskName 任务。" +
+                    "molt: aarPackage.embed 中的 $path 没有 $taskName 任务。" +
                         "该模块可能不是 com.android.library，或变体名与入口模块（$variantName）不一致。" +
                         "可用的 AAR 任务：${available.ifEmpty { listOf("（无，检查是否应用了 com.android.library）") }}",
                 )

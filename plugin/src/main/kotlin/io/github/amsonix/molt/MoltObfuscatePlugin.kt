@@ -60,10 +60,10 @@ class MoltObfuscatePlugin : Plugin<Project> {
         extension.viewRename.enabled.convention(false)
         // 字符串加密目前只实现了 DEX 路径；library 默认关闭，避免生成没人用的 Fog 类。
         extension.stringEncrypt.enabled.convention(false)
-        // library 通道不再产出受保护的 AAR：产物改写只发生在 sdkPackage 整包模式下。
+        // library 通道不再产出受保护的 AAR：产物改写只发生在 aarPackage 整包模式下。
         // 这里把"设了但不会生效"的开关逐个告警，避免用户以为保护已经生效。
         project.afterEvaluate {
-            if (extension.sdkPackage.enabled.getOrElse(false)) return@afterEvaluate
+            if (extension.aarPackage.enabled.getOrElse(false)) return@afterEvaluate
             val unused = buildList {
                 if (extension.componentRename.enabled.getOrElse(false)) add("componentRename")
                 if (extension.viewRename.enabled.getOrElse(false)) add("viewRename")
@@ -76,7 +76,7 @@ class MoltObfuscatePlugin : Plugin<Project> {
             if (unused.isNotEmpty()) {
                 project.logger.warn(
                     "molt: ${project.path} 启用了 ${unused.joinToString()}，但 library 模块不再产出受保护的 AAR；" +
-                        "这些开关只在 molt { sdkPackage { enabled.set(true) } } 整包模式下生效。",
+                        "这些开关只在 molt { aarPackage { enabled.set(true) } } 整包模式下生效。",
                 )
             }
             if (extension.resourceObfuscate.renameResourceNames.getOrElse(false)) {
@@ -86,7 +86,7 @@ class MoltObfuscatePlugin : Plugin<Project> {
                         "the setting is ignored. AAR res XML stores symbolic names whose validity is " +
                         "only checked by the consumer's aapt2 link, so renaming per module breaks " +
                         "cross-module references. Resource-name obfuscation happens either in the " +
-                        "app's resources.arsc stage or on a merged SDK package (sdkPackage mode).",
+                        "app's resources.arsc stage or on a merged SDK package (aarPackage mode).",
                 )
             }
         }
@@ -144,10 +144,10 @@ class MoltObfuscatePlugin : Plugin<Project> {
                 variant.name,
                 variantCapitalizedName(variant.name),
             )
-            if (extension.sdkPackage.enabled.getOrElse(false)) {
+            if (extension.aarPackage.enabled.getOrElse(false)) {
                 // 整包模式下产物是"入口 + embed"合并后的一个 AAR，不再注册单模块变换，
                 // 否则同一份内容会被两套流程各处理一遍（两套 Fog 类 / 两个 ContentProvider）。
-                val sdkTask = MoltObfuscateSdkPackageWiring.wire(
+                val sdkTask = MoltObfuscateAarPackageWiring.wire(
                     project = project,
                     extension = extension,
                     variant = variant,
@@ -156,17 +156,17 @@ class MoltObfuscatePlugin : Plugin<Project> {
                     resourceKeepFiles = resourceKeepFiles,
                     androidBootClasspath = androidComponents.sdkComponents.bootClasspath,
                 )
-                MoltObfuscateSdkPackageWiring.registerPublishToMavenLocal(
+                MoltObfuscateAarPackageWiring.registerPublishToMavenLocal(
                     project, extension, variant, sdkTask,
                 )
                 project.logger.lifecycle(
                     "molt: library ${project.path} variant ${variant.name} uses SDK package mode " +
-                        "(${sdkTask.name} -> build/molt-sdk/${variant.name})",
+                        "(${sdkTask.name} -> build/molt-aar/${variant.name})",
                 )
             } else {
                 project.logger.lifecycle(
                     "molt: library ${project.path} variant ${variant.name} enabled (compile-time only); " +
-                        "set molt { sdkPackage { enabled.set(true) } } to produce a protected AAR",
+                        "set molt { aarPackage { enabled.set(true) } } to produce a protected AAR",
                 )
             }
         }

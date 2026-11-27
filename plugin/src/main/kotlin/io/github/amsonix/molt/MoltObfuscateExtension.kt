@@ -168,16 +168,16 @@ abstract class MoltObfuscateExtension @Inject constructor(
         project.objects.newInstance(AssetsEncryptExtension::class.java)
 
     /**
-     * SDK 整包模式（fat AAR）：把本模块与 [SdkPackageExtension.embed] 声明的依赖合并成
+     * AAR 整包模式（fat AAR）：把本模块与 [AarPackageExtension.embed] 声明的依赖合并成
      * 一个 AAR 再统一保护。未开启时 library 模块只提供编译期能力（Junk Code / 资源 overlay / keep 发现），
      * 不产出「受保护的 AAR」——单模块改名无法与整条依赖图保持一致。
      */
-    val sdkPackage: SdkPackageExtension =
-        project.objects.newInstance(SdkPackageExtension::class.java)
+    val aarPackage: AarPackageExtension =
+        project.objects.newInstance(AarPackageExtension::class.java)
 
-    /** 让 Groovy 与 Kotlin DSL 都支持 `sdkPackage { ... }` 的块写法。 */
-    fun sdkPackage(action: org.gradle.api.Action<SdkPackageExtension>) {
-        action.execute(sdkPackage)
+    /** 让 Groovy 与 Kotlin DSL 都支持 `aarPackage { ... }` 的块写法。 */
+    fun aarPackage(action: org.gradle.api.Action<AarPackageExtension>) {
+        action.execute(aarPackage)
     }
 
     /** post-R8 DEX 改写后按 HRF + 合成 mapping 重编 baseline.prof / baseline.profm。 */
@@ -614,16 +614,16 @@ internal fun MoltObfuscateExtension.resolveVariantSettings(
 }
 
 /**
- * SDK 整包模式（fat AAR）配置。
+ * AAR 整包模式（fat AAR）配置。
  *
  * 开启后，本模块不再是"一个单模块 AAR"，而是"本模块 + embed 声明的依赖"合并成的一个 AAR。
  * 合并之后所有资源名、类名都在同一个包内，改名不再有跨模块一致性问题。
  */
-abstract class SdkPackageExtension @Inject constructor(
+abstract class AarPackageExtension @Inject constructor(
     private val project: org.gradle.api.Project,
 ) {
     /**
-     * 是否产出 SDK 整包。这是 library 模块唯一会改写产物的模式。
+     * 是否产出 AAR 整包。这是 library 模块唯一会改写产物的模式。
      */
     val enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
 

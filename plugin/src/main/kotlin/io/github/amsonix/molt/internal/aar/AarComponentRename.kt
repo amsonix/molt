@@ -1,4 +1,4 @@
-package io.github.amsonix.molt.internal.sdk
+package io.github.amsonix.molt.internal.aar
 
 import io.github.amsonix.molt.internal.rename.RenameMapping
 import java.io.File
@@ -10,7 +10,7 @@ import java.io.File
  * 落在 `publicApiPackages` 下的类一律不改——那是消费方按名引用的对外契约，
  * 改名会让宿主工程的 layout / 反射直接失效。
  */
-internal object SdkComponentRename {
+internal object AarComponentRename {
 
     data class Plan(
         val components: RenameMapping?,
@@ -37,7 +37,7 @@ internal object SdkComponentRename {
 
         val components = if (renameComponents) {
             RenameMapping.build(
-                candidates = SdkR8Rules.manifestComponentClasses(aar).filter(::allowed).toSet(),
+                candidates = AarR8Rules.manifestComponentClasses(aar).filter(::allowed).toSet(),
                 seed = seed,
                 excludePatterns = emptyList(),
                 salt = "sdk-component-rename",
@@ -47,7 +47,7 @@ internal object SdkComponentRename {
         }
         val views = if (renameViews) {
             RenameMapping.build(
-                candidates = SdkR8Rules.xmlViewClasses(aar).filter(::allowed).toSet(),
+                candidates = AarR8Rules.xmlViewClasses(aar).filter(::allowed).toSet(),
                 seed = seed,
                 excludePatterns = emptyList(),
                 salt = "sdk-view-rename",

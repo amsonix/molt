@@ -1,4 +1,4 @@
-package io.github.amsonix.molt.internal.sdk
+package io.github.amsonix.molt.internal.aar
 
 import org.w3c.dom.Document
 import org.w3c.dom.Element
@@ -10,9 +10,9 @@ import java.io.File
  * 不能按文件路径合并：两个模块各自的 `res/values/values.xml` 里放的是不同资源，
  * 直接按路径覆盖会丢资源。所以按 `(qualifier, type/name)` 归并。
  */
-internal class SdkResValuesMerger(
-    private val policy: SdkResourceConflictPolicy,
-    private val report: SdkMergeReport,
+internal class AarResValuesMerger(
+    private val policy: AarResourceConflictPolicy,
+    private val report: AarMergeReport,
 ) {
     private data class Key(val qualifier: String, val resourceKey: String)
 
@@ -26,7 +26,7 @@ internal class SdkResValuesMerger(
 
     fun add(sourceLabel: String, path: String, bytes: ByteArray) {
         val qualifier = qualifierOf(path)
-        val document = SdkXml.parse(bytes)
+        val document = AarXml.parse(bytes)
         val root = document.documentElement ?: run {
             report.note("$sourceLabel: $path has no root element, skipped")
             return
@@ -36,28 +36,28 @@ internal class SdkResValuesMerger(
             return
         }
         documents += document
-        for (element in SdkXml.childElements(root)) {
-            val resourceKey = SdkXml.valuesResourceKey(element)
+        for (element in AarXml.childElements(root)) {
+            val resourceKey = AarXml.valuesResourceKey(element)
             if (resourceKey == null) {
                 report.note("$sourceLabel: skipped unknown values element <${element.tagName}> in $path")
                 continue
             }
             val key = Key(qualifier, resourceKey)
-            val signature = SdkXml.signature(element)
+            val signature = AarXml.signature(element)
             val existing = slots[key]
             if (existing == null) {
                 slots[key] = Slot(element, signature, sourceLabel)
                 continue
             }
             if (existing.signature == signature) continue
-            if (policy == SdkResourceConflictPolicy.HOST_WINS) {
+            if (policy == AarResourceConflictPolicy.HOST_WINS) {
                 report.overridden("${key.resourceKey} (${qualifierLabel(key.qualifier)}): ${sourceLabel} < ${existing.source}")
                 continue
             }
-            throw SdkPackageBuildException(
+            throw AarPackageBuildException(
                 "资源冲突：${key.resourceKey}（${qualifierLabel(key.qualifier)}）在" +
                     " ${existing.source} 与 $sourceLabel 中定义不同。\n" +
-                    "可在 molt { sdkPackage { resourceConflictPolicy.set(\"hostWins\") } } 下改为" +
+                    "可在 molt { aarPackage { resourceConflictPolicy.set(\"hostWins\") } } 下改为" +
                     "按优先级取其一，或先消除重复定义。",
             )
         }
@@ -69,13 +69,13 @@ internal class SdkResValuesMerger(
         for ((qualifier, entries) in grouped.toSortedMap()) {
             val dir = File(resDir, if (qualifier.isEmpty()) "values" else "values-$qualifier")
             dir.mkdirs()
-            val document = SdkXml.newDocument()
+            val document = AarXml.newDocument()
             val root = document.createElement("resources")
             document.appendChild(root)
             entries
                 .sortedWith(compareBy({ it.key.resourceKey.substringBefore('/') }, { it.key.resourceKey.substringAfter('/') }))
                 .forEach { entry -> root.appendChild(document.importNode(entry.value.element, true)) }
-            File(dir, "values.xml").writeBytes(SdkXml.toBytes(document))
+            File(dir, "values.xml").writeBytes(AarXml.toBytes(document))
         }
     }
 

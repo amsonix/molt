@@ -1,4 +1,4 @@
-package io.github.amsonix.molt.internal.sdk
+package io.github.amsonix.molt.internal.aar
 
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassVisitor
@@ -62,14 +62,14 @@ internal object AarPackageSelfCheck {
         if (problems.isNotEmpty()) {
             val preview = problems.take(40).joinToString("\n") { "  - $it" }
             val more = if (problems.size > 40) "\n  …还有 ${problems.size - 40} 条" else ""
-            throw SdkPackageBuildException(
-                "SDK 整包自检失败（${problems.size} 项）：\n$preview$more\n" +
+            throw AarPackageBuildException(
+                "AAR 整包自检失败（${problems.size} 项）：\n$preview$more\n" +
                     "合并后的 AAR 必须自包含：已被合并掉的 namespace 不能再被引用，" +
                     "所有 @type/name 都要能在合并后的资源表中找到。",
             )
         }
         return buildString {
-            appendLine("# molt sdk package self-check")
+            appendLine("# molt aar package self-check")
             stats.forEach { appendLine(it) }
             if (externalRefs.isNotEmpty() && externalResourcePolicy == ExternalRefPolicy.WARN) {
                 appendLine()
@@ -91,14 +91,14 @@ internal object AarPackageSelfCheck {
             val relative = file.relativeTo(stageDir).invariantSeparatorsPath
             val parent = file.parentFile?.name.orEmpty()
             if (parent.startsWith("values") && file.name.endsWith(".xml")) {
-                val document = runCatching { SdkXml.parse(file.readBytes()) }.getOrNull() ?: return@forEach
+                val document = runCatching { AarXml.parse(file.readBytes()) }.getOrNull() ?: return@forEach
                 val root = document.documentElement ?: return@forEach
                 if (root.tagName != "resources") return@forEach
-                SdkXml.childElements(root).forEach { element ->
-                    SdkXml.valuesResourceKey(element)?.let { names += it }
+                AarXml.childElements(root).forEach { element ->
+                    AarXml.valuesResourceKey(element)?.let { names += it }
                 }
             } else {
-                SdkXml.fileResourceKey(relative)?.let { names += it }
+                AarXml.fileResourceKey(relative)?.let { names += it }
             }
         }
         return names

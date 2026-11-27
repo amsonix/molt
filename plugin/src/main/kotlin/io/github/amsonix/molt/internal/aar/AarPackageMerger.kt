@@ -1,4 +1,4 @@
-package io.github.amsonix.molt.internal.sdk
+package io.github.amsonix.molt.internal.aar
 
 import io.github.amsonix.molt.internal.bundle.AarZipEntries
 import java.io.File
@@ -32,13 +32,13 @@ internal object AarPackageMerger {
     fun merge(
         sources: List<AarPackageSource>,
         namespace: String,
-        policy: SdkResourceConflictPolicy,
+        policy: AarResourceConflictPolicy,
         workDir: File,
     ): Result {
         require(sources.isNotEmpty()) { "sdk package merge requires at least one source" }
         val ordered = sources.sortedBy { it.priority }
         val entry = ordered.first()
-        val report = SdkMergeReport()
+        val report = AarMergeReport()
 
         val resFiles = LinkedHashMap<String, ByteArray>()
         val assets = LinkedHashMap<String, ByteArray>()
@@ -48,7 +48,7 @@ internal object AarPackageMerger {
         val proguardRules = LinkedHashSet<String>()
         val libsJars = mutableListOf<Pair<String, ByteArray>>()
         val metadata = LinkedHashMap<String, String>()
-        val valuesMerger = SdkResValuesMerger(policy, report)
+        val valuesMerger = AarResValuesMerger(policy, report)
 
         var entryManifest: ByteArray? = null
         val dependencyManifests = mutableListOf<Pair<String, ByteArray>>()
@@ -116,8 +116,8 @@ internal object AarPackageMerger {
         }
 
         val manifest = entryManifest
-            ?: throw SdkPackageBuildException("${entry.label}: AAR 内没有 AndroidManifest.xml")
-        val mergedManifest = SdkManifestMerger.merge(
+            ?: throw AarPackageBuildException("${entry.label}: AAR 内没有 AndroidManifest.xml")
+        val mergedManifest = AarManifestMerger.merge(
             entryNamespace = namespace,
             entryLabel = entry.label,
             entryManifest = manifest,
@@ -149,7 +149,7 @@ internal object AarPackageMerger {
 
         val resourceNames = linkedSetOf<String>()
         resourceNames += valuesMerger.resourceNames
-        resFiles.keys.forEach { path -> SdkXml.fileResourceKey(path)?.let { resourceNames += it } }
+        resFiles.keys.forEach { path -> AarXml.fileResourceKey(path)?.let { resourceNames += it } }
 
         return Result(
             namespace = namespace,
@@ -174,8 +174,8 @@ internal object AarPackageMerger {
         jarBytes: ByteArray,
         rRenames: Map<String, String>,
         namespaces: List<String>,
-        policy: SdkResourceConflictPolicy,
-        report: SdkMergeReport,
+        policy: AarResourceConflictPolicy,
+        report: AarMergeReport,
     ) {
         zipBytes(jarBytes).use { jar ->
             while (true) {
@@ -183,12 +183,12 @@ internal object AarPackageMerger {
                 if (jarEntry.isDirectory) continue
                 val name = jarEntry.name
                 if (name.startsWith("META-INF/")) continue
-                if (SdkRClassRemapper.isStaleRClass(name, namespaces)) {
+                if (AarRClassRemapper.isStaleRClass(name, namespaces)) {
                     report.note("$sourceLabel: 丢弃陈旧 R 类 $name")
                     continue
                 }
                 val raw = jar.readCurrentEntry()
-                val bytes = SdkRClassRemapper.remap(raw, rRenames)
+                val bytes = AarRClassRemapper.remap(raw, rRenames)
                 putOrConflict(target, name, bytes, sourceLabel, policy, report, "class")
             }
         }
@@ -226,8 +226,8 @@ internal object AarPackageMerger {
         target: LinkedHashMap<String, String>,
         sourceLabel: String,
         bytes: ByteArray,
-        policy: SdkResourceConflictPolicy,
-        report: SdkMergeReport,
+        policy: AarResourceConflictPolicy,
+        report: AarMergeReport,
     ) {
         bytes.toString(Charsets.UTF_8).lineSequence().forEach { line ->
             val trimmed = line.trim()
@@ -241,9 +241,9 @@ internal object AarPackageMerger {
             when {
                 existing == null -> target[key] = trimmed
                 existing == trimmed -> Unit
-                policy == SdkResourceConflictPolicy.HOST_WINS ->
+                policy == AarResourceConflictPolicy.HOST_WINS ->
                     report.overridden("R.txt $key: $sourceLabel 被更高优先级条目覆盖")
-                else -> throw SdkPackageBuildException(
+                else -> throw AarPackageBuildException(
                     "R.txt 冲突：$key 在多个 AAR 中定义不同（$existing vs $trimmed）",
                 )
             }
@@ -279,8 +279,8 @@ internal object AarPackageMerger {
         key: String,
         bytes: ByteArray,
         sourceLabel: String,
-        policy: SdkResourceConflictPolicy,
-        report: SdkMergeReport,
+        policy: AarResourceConflictPolicy,
+        report: AarMergeReport,
         what: String,
     ) {
         val existing = target[key]
@@ -289,13 +289,13 @@ internal object AarPackageMerger {
             return
         }
         if (existing.contentEquals(bytes)) return
-        if (policy == SdkResourceConflictPolicy.HOST_WINS) {
+        if (policy == AarResourceConflictPolicy.HOST_WINS) {
             report.overridden("$what $key：$sourceLabel 的版本被更高优先级条目覆盖")
             return
         }
-        throw SdkPackageBuildException(
+        throw AarPackageBuildException(
             "$what 冲突：$key 在多个 AAR 中内容不同（最后一次来自 $sourceLabel）。\n" +
-                "可在 molt { sdkPackage { resourceConflictPolicy.set(\"hostWins\") } } 下按优先级取其一，" +
+                "可在 molt { aarPackage { resourceConflictPolicy.set(\"hostWins\") } } 下按优先级取其一，" +
                 "或先消除重复定义。",
         )
     }
