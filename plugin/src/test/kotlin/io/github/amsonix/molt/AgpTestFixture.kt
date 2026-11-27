@@ -22,16 +22,22 @@ object AgpTestFixture {
     const val DEFAULT_AGP = "8.13.2"
     const val DEFAULT_GRADLE = "8.13"
 
-    fun configFromEnvironment(): Config = Config(
-        agpVersion = sequenceOf(
-            System.getProperty("MOLT_TEST_AGP"),
-            System.getenv("MOLT_TEST_AGP"),
-        ).firstOrNull { !it.isNullOrBlank() } ?: DEFAULT_AGP,
-        gradleVersion = sequenceOf(
-            System.getProperty("MOLT_TEST_GRADLE"),
-            System.getenv("MOLT_TEST_GRADLE"),
-        ).firstOrNull { !it.isNullOrBlank() } ?: DEFAULT_GRADLE,
-    )
+    fun configFromEnvironment(): Config {
+        val config = Config(
+            agpVersion = sequenceOf(
+                System.getProperty("MOLT_TEST_AGP"),
+                System.getenv("MOLT_TEST_AGP"),
+            ).firstOrNull { !it.isNullOrBlank() } ?: DEFAULT_AGP,
+            gradleVersion = sequenceOf(
+                System.getProperty("MOLT_TEST_GRADLE"),
+                System.getenv("MOLT_TEST_GRADLE"),
+            ).firstOrNull { !it.isNullOrBlank() } ?: DEFAULT_GRADLE,
+        )
+        // 打印实际使用的版本：环境变量在守护进程里可能不生效（daemon 沿用启动时的 env），
+        // 不打印出来就无法分辨"跑的是 8.5.1"还是"悄悄跑回默认 8.13.2"。
+        println("molt-e2e: AGP=${config.agpVersion} Gradle=${config.gradleVersion}")
+        return config
+    }
 
     fun androidSdk(): File =
         sequenceOf(
