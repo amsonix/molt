@@ -14,6 +14,7 @@
 
 - **`aarPackage.exclude` 改名 `excludeDeps`**：和 `mergeDeps` 成对，一眼看出它排除的是依赖而不是别的东西
 - **坐标默认值更合理**：新增可选的 `aarPackage.groupId`，默认取本模块 **namespace**（此前取 `project.group`，未显式配置时只是根工程名如 `molt-sample`，作为发布坐标没有意义）；`artifactId` 仍默认 `project.name`，`version` 仍默认 `project.version`。版本解析为 `unspecified` 时不再在配置期失败——本地 assemble 只告警，**发布任务**才失败
+- **整包合并的"模块标签 ↔ AAR 文件"不再靠隐式顺序**：原来 `embedLabels` 用路径列表、`embedAars` 用每个任务一次 `from(...)`，依赖"文件集合保持插入顺序"和"每个任务只产出一个 AAR"两个隐含假设；一旦不成立，报告里模块名会错、冲突时还会选错赢家。现在两者都从 `embedAarTasks` 的同一顺序派生，且每个任务只取它的 `.aar`（不是 `.aar` 直接报错并列出实际产物）
 - **单模块模式不再因纯 Java 依赖失败**：`mode = single` 会解析工程依赖的 AAR 做引用归因，而 `java-library` 模块没有 `bundle<Variant>Aar` 任务，之前会直接抛错。现在单模块模式跳过这类模块（只影响归因精度，不影响产物）；整包模式仍然失败，但错误信息说明了"整包只能合并 com.android.library"
 - **合并拒绝 zip slip**：AAR 条目名里的 `../` 或绝对路径会被拒绝，避免把文件写到 work 目录外面
 - **自检补上 R.txt 反向覆盖**：原来只查"res 里有但 R.txt 没有"，现在也查"R.txt 声明了文件型资源但包里没有对应文件"（消费方 link 会失败）。只查文件型资源——values / styleable / attr / id 本来就没有独立文件，查它们会误报
