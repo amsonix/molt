@@ -56,16 +56,26 @@ internal class RenameMapping private constructor(
             seed: Int,
             excludePatterns: List<String>,
             salt: String = "component-rename",
+            /**
+             * 生成的名字统一挪到这个包下。
+             *
+             * AAR 交付物必须给：短名空间很小，两个各自混淆过的包同时被消费时，
+             * 同名不同实现的类会让 app 合并直接失败（Type x is defined multiple times）。
+             * 用「包自己的 namespace」当前缀，天然唯一。
+             */
+            targetPackagePrefix: String? = null,
         ): RenameMapping {
             val random = SeedRandom.create(seed, salt)
             val usedNames = mutableSetOf<String>()
             val forward = linkedMapOf<String, String>()
+            val prefix = targetPackagePrefix?.trim()?.trimEnd('.')?.takeIf { it.isNotEmpty() }
 
             candidates.sorted().forEach { original ->
                 if (shouldExclude(original, excludePatterns)) return@forEach
                 var obfuscated: String
                 do {
-                    obfuscated = ObfuscateNaming.nextClassName(random)
+                    val generated = ObfuscateNaming.nextClassName(random)
+                    obfuscated = if (prefix == null) generated else "$prefix.$generated"
                 } while (!usedNames.add(obfuscated))
                 forward[original] = obfuscated
             }
