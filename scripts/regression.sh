@@ -439,6 +439,17 @@ fi
 # ---------------------------------------------------------------- AAR 真机验收
 if [ "$RUNTIME" = "1" ]; then
   step "7/7 AAR 通道真机验收（--runtime）"
+  # app 通道：反射 / ServiceLoader 入口（只能靠 keep 规则活下来）
+  if "$ROOT/scripts/runtime-acceptance.sh" --app > /tmp/molt-regression-runtime-app.log 2>&1; then
+    if grep -q "通过：app 通道" /tmp/molt-regression-runtime-app.log; then
+      ok "app 真机验收通过（反射 / ServiceLoader 入口）"
+    else
+      printf '  （%s）\n' "$(grep -m1 -E "没有已连接的设备|找不到 adb" /tmp/molt-regression-runtime-app.log)"
+    fi
+  else
+    bad "app 真机验收失败 → /tmp/molt-regression-runtime-app.log"
+  fi
+  # library 整包通道：keep 资源 / 改名组件 / provider 初始化
   if "$ROOT/scripts/runtime-acceptance.sh" > /tmp/molt-regression-runtime.log 2>&1; then
     if grep -q "通过：AAR 通道" /tmp/molt-regression-runtime.log; then
       ok "AAR 真机验收通过（keep 资源 / 改名组件 / provider 初始化）"

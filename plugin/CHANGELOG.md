@@ -4,6 +4,12 @@
 
 ### 验证
 
+- **sample 工程补上反射与 ServiceLoader 入口**（A6）：`ReflectiveEntry`（`Class.forName` +
+  `invoke`）、`spi.Plugin` / `PluginImpl`（`META-INF/services` 注册）。app 的
+  `MainActivity` 启动时各跑一次并把结果打到 `molt-acceptance` 日志。
+  这是"只能靠 keep 规则活下来"的路径，编译期完全看不出来；`runtime-acceptance.sh --app`
+  在真机上断言 `reflect=ok` / `spi=ok`，回归 `--runtime` 同时跑 app 与 AAR 两种模式
+
 - **新增 `scripts/runtime-acceptance.sh`：AAR 通道的真机验收**。装宿主 APK、启动它，断言三件事：
   keep 资源运行时按名可查、AAR 里改名后的组件能被 `am start` 实例化、以及 AAR 声明的
   `ContentProvider`（加密 asset 解密入口）在进程启动时被系统正常初始化（它挂了就是"一装就崩"）。
