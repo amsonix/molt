@@ -153,7 +153,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     abstract val fogAssetsDescriptor: Property<String>
 
     @get:Input
-    abstract val minify: Property<Boolean>
+    abstract val minifyEnabled: Property<Boolean>
 
     @get:Input
     abstract val verifyResources: Property<Boolean>
@@ -250,7 +250,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
             externalResourcePolicy = externalRefPolicy(),
         )
         mergedNamespaces = merged.mergedNamespaces
-        if (singleModuleMode.get() && minify.get()) {
+        if (singleModuleMode.get() && minifyEnabled.get()) {
             logger.warn(
                 "molt: 单模块模式下 R8 只看得见本模块的类；被宿主按名引用的类" +
                     "（组件/View/反射入口）靠 keep 规则保住，漏一个就会在消费方断。",
@@ -283,7 +283,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         // 1) 收集改名计划（都在"名字还是原样"的时候算）
         // r8Enabled 时就沿用 R8 给的名字（同一次混淆、同一个 __molt 前缀），
         // 否则用 seed 派生（组件改名可以独立于 R8 开启）。
-        val r8ClassMapping = if (minify.get()) {
+        val r8ClassMapping = if (minifyEnabled.get()) {
             AarR8Mapping.parse(File(outputDir, "r8-mapping.txt"))
         } else {
             emptyMap()
@@ -475,7 +475,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     }
 
     private fun runR8(aar: File, workDir: File, outputDir: File, aaptKeepRules: String = "") {
-        if (!minify.get()) return
+        if (!minifyEnabled.get()) return
         workDir.mkdirs()
         val inputJar = File(workDir, "r8-input.jar")
         val outputJar = File(workDir, "r8-output.jar")
@@ -487,7 +487,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         val consumerRules = readEntryText(aar, "proguard.txt")
         // 组件/View 改名如果走 R8 的名字，就先让 R8 允许给它们改名（但别删掉）。
         // R8 没开时只能自己派生名字，此时保持严格 keep。
-        val renameViaR8 = minify.get()
+        val renameViaR8 = minifyEnabled.get()
         val allowR8RenameComponents = componentRenameEnabled.get() && renameViaR8
         val allowR8RenameViews = viewRenameEnabled.get() && renameViaR8
         rules.writeText(
