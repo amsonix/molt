@@ -522,6 +522,40 @@ class AarPackageMergeTest {
         return cw.toByteArray()
     }
 
+    @Test
+    fun mergedMetadataTakesStrictestRequirements() {
+        // 合并后的包必须满足所有被合并模块：minCompileSdk / 最低 AGP 都取更高者。
+        // 只取第一个会让产物"看起来"兼容旧环境，消费方却在旧 AGP 上炸。
+        val dir = Files.createTempDirectory("molt-aar-metadata").toFile()
+        val meta = "META-INF/com/android/build/gradle/aar-metadata.properties"
+        val entry = aar(
+            dir, "app", manifest("com.example.app", 24),
+            mapOf(
+                "R.txt" to "int string app_name 0x0".toByteArray(),
+                meta to "minCompileSdk=21\nminAndroidGradlePluginVersion=8.0\n".toByteArray(),
+            ),
+        )
+        val dep = aar(
+            dir, "lib", manifest("com.example.lib", 24),
+            mapOf(
+                "R.txt" to "int string dep_name 0x0".toByteArray(),
+                meta to "minCompileSdk=33\nminAndroidGradlePluginVersion=8.5.1\n".toByteArray(),
+            ),
+        )
+        val result = AarPackageMerger.merge(
+            sources = listOf(
+                AarPackageSource(":app", entry, "com.example.app", 0),
+                AarPackageSource(":lib", dep, "com.example.lib", 1),
+            ),
+            namespace = "com.example.app",
+            policy = AarResourceConflictPolicy.FAIL,
+            workDir = dir,
+        )
+        val merged = File(result.stageDir, meta).readText()
+        assertTrue("minCompileSdk 要取更高者：$merged", merged.contains("minCompileSdk=33"))
+        assertTrue("最低 AGP 要取更高者：$merged", merged.contains("minAndroidGradlePluginVersion=8.5.1"))
+    }
+
     private fun aar(dir: File, name: String, manifestXml: String, entries: Map<String, ByteArray>): File {
         val file = File(dir, "$name.aar")
         ZipOutputStream(file.outputStream()).use { zip ->

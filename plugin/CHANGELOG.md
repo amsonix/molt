@@ -14,6 +14,7 @@
 
 - **`aarPackage.exclude` 改名 `excludeDeps`**：和 `mergeDeps` 成对，一眼看出它排除的是依赖而不是别的东西
 - **坐标默认值更合理**：新增可选的 `aarPackage.groupId`，默认取本模块 **namespace**（此前取 `project.group`，未显式配置时只是根工程名如 `molt-sample`，作为发布坐标没有意义）；`artifactId` 仍默认 `project.name`，`version` 仍默认 `project.version`。版本解析为 `unspecified` 时不再在配置期失败——本地 assemble 只告警，**发布任务**才失败
+- **修复：合并后的 AAR 元数据没有取最严格的要求**。`minCompileSdk` 已取 max，但 `minAndroidGradlePluginVersion` 一直保留第一个值——入口模块写 8.0、依赖要求 8.5 时，产物按 8.0 交付，消费方在旧 AGP 上会撞出一堆难懂的错。现在 AGP 最低版本、aarFormatVersion、aarMetadataVersion 都取更高者
 - **修复：并行 overlay 会打乱 source set 优先级**。`ResDirOverlayCache` 用 `parallelStream` 处理多个 res 目录，但合并时的顺序来自并发 append——release 的 `values/strings.xml` 可能被 main 的版本盖掉。默认就是并行（最多 4 线程），所以普通构建也会中招。现在按输入下标预占位，合并顺序与串行路径一致；imageRecords 也按路径排序，报告可复现
 - **修复：APK 不可复现**。注入的假 asset 用默认 `ZipEntry`（时间戳=当前时间），导致每次构建的 APK 字节都不同，签名文件（MANIFEST/SF/RSA）也跟着变。改用固定时间戳后，同一输入两次构建的 APK **字节完全一致**
 - **回归脚本新增"可复现性"断言**：连跑两次 APK 构建并比对 sha256
