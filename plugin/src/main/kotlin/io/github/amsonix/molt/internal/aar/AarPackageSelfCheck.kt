@@ -20,11 +20,16 @@ internal object AarPackageSelfCheck {
     private val RES_REF = Regex("""[@?](?:\+)?([a-z][a-z-]*)/([A-Za-z0-9_.$]+)""")
     private val R_TXT_LINE = Regex("""^(?:public\s+|int(?:\[\])?\s+)([a-z-]+)\s+(\S+)""")
 
+    /** 内部标记：区分"确定断裂"（命中未合并依赖）与"无法归因"的包外引用。 */
+    private const val BROKEN_MARK = "!#broken#!\u0000"
+
     /**
-     * 包外引用的处理策略。
+     * **无法归因**的包外引用的处理策略。
      *
-     * 整包模式：所有 `@type/name` 都必须能在合并后的资源表里找到，否则产物在消费方 link 时必炸 → FAIL。
-     * 单模块模式：包外引用可能是"依赖模块的资源"，本包看不到，无法区分它与拼写错误 → WARN 并列出清单。
+     * 注意这里只管"既不在包里、也不在未合并依赖里"的那种引用——它可能是外部 Maven 依赖的资源，
+     * 也可能是拼写错误，构建期分不出来。
+     *
+     * 能归因的（命中未合并的工程依赖）一律 fail，不受这个策略影响。
      */
     enum class ExternalRefPolicy { FAIL, WARN }
 
@@ -34,6 +39,9 @@ internal object AarPackageSelfCheck {
         resourceNames: Set<String>,
         mergedNamespaces: Set<String> = emptySet(),
         externalResourcePolicy: ExternalRefPolicy = ExternalRefPolicy.FAIL,
+        /** 单模块模式下未合并进包的工程依赖：命中这些名字的引用属于**确定断裂**。 */
+        unmergedResourceNames: Set<String> = emptySet(),
+        unmergedClassNames: Set<String> = emptySet(),
     ): String {
         val problems = mutableListOf<String>()
         val stats = mutableListOf<String>()
@@ -42,13 +50,28 @@ internal object AarPackageSelfCheck {
         stats += "class R 引用：${rCheck.references} 条，违规 ${rCheck.violations.size}"
         problems += rCheck.violations
 
-        val resCheck = verifyResourceReferences(stageDir, resourceNames)
-        val externalRefs = resCheck.violations
-        if (externalResourcePolicy == ExternalRefPolicy.FAIL) {
-            stats += "资源引用：${resCheck.references} 条，违规 ${externalRefs.size}"
-            problems += externalRefs
+        val resCheck = verifyResourceReferences(stageDir, resourceNames, unmergedResourceNames)
+        val brokenRefs = resCheck.violations.filter { it.contains(BROKEN_MARK) }
+        val externalRefs = resCheck.violations - brokenRefs.toSet()
+        if (brokenRefs.isNotEmpty()) {
+            stats += "资源引用：${resCheck.references} 条，其中 ${brokenRefs.size} 条指向未合并的工程依赖"
+            problems += brokenRefs.map { it.removePrefix(BROKEN_MARK) }
+        }
+        if (externalRefs.isNotEmpty()) {
+            if (externalResourcePolicy == ExternalRefPolicy.FAIL) {
+                stats += "资源引用：${resCheck.references} 条，无法归因 ${externalRefs.size}"
+                problems += externalRefs
+            } else {
+                stats += "资源引用：${resCheck.references} 条，无法归因 ${externalRefs.size}（仅提示：可能来自外部依赖）"
+            }
         } else {
-            stats += "资源引用：${resCheck.references} 条，包外/缺失 ${externalRefs.size}（单模块模式：仅提示）"
+            stats += "资源引用：${resCheck.references} 条"
+        }
+
+        val classRefs = verifyClassReferences(stageDir, unmergedClassNames)
+        if (classRefs.isNotEmpty()) {
+            stats += "类引用：${classRefs.size} 条指向未合并的工程依赖"
+            problems += classRefs
         }
 
         val rTxtCheck = verifyRTxtCoverage(stageDir, resourceNames)
@@ -206,7 +229,64 @@ internal object AarPackageSelfCheck {
 
     private data class ResCheck(val references: Int, val violations: List<String>)
 
-    private fun verifyResourceReferences(stageDir: File, resourceNames: Set<String>): ResCheck {
+    /** 类引用检查：单模块模式下，指向未合并工程依赖的类引用同样确定断。 */
+    private fun verifyClassReferences(stageDir: File, unmergedClasses: Set<String>): List<String> {
+        if (unmergedClasses.isEmpty()) return emptyList()
+        val jar = File(stageDir, "classes.jar")
+        if (!jar.isFile) return emptyList()
+        val violations = linkedSetOf<String>()
+        JarInputStream(jar.inputStream().buffered()).use { input ->
+            while (true) {
+                val entry = input.nextJarEntry ?: break
+                if (!entry.name.endsWith(".class")) continue
+                val source = entry.name
+                val collect = { internalName: String? ->
+                    val dotted = internalName?.replace('/', '.')
+                    if (dotted != null && dotted in unmergedClasses) {
+                        violations += "$source 引用了未合并的工程依赖类 $dotted" +
+                            "（mode=single 不会打包它，请改成 merge 或把该模块单独发布）"
+                    }
+                }
+                ClassReader(input.readBytes()).accept(
+                    object : ClassVisitor(Opcodes.ASM9) {
+                        override fun visitMethod(
+                            access: Int,
+                            name: String?,
+                            descriptor: String?,
+                            signature: String?,
+                            exceptions: Array<out String?>?,
+                        ): org.objectweb.asm.MethodVisitor =
+                            object : org.objectweb.asm.MethodVisitor(Opcodes.ASM9) {
+                                override fun visitMethodInsn(
+                                    opcode: Int,
+                                    owner: String?,
+                                    name: String?,
+                                    descriptor: String?,
+                                    isInterface: Boolean,
+                                ) = collect(owner)
+
+                                override fun visitFieldInsn(
+                                    opcode: Int,
+                                    owner: String?,
+                                    name: String?,
+                                    descriptor: String?,
+                                ) = collect(owner)
+
+                                override fun visitTypeInsn(opcode: Int, type: String?) = collect(type)
+                            }
+                    },
+                    ClassReader.SKIP_DEBUG,
+                )
+            }
+        }
+        return violations.toList()
+    }
+
+    private fun verifyResourceReferences(
+        stageDir: File,
+        resourceNames: Set<String>,
+        unmerged: Set<String> = emptySet(),
+    ): ResCheck {
         val resDir = File(stageDir, "res")
         if (!resDir.isDirectory) return ResCheck(0, emptyList())
         var references = 0
@@ -222,11 +302,17 @@ internal object AarPackageSelfCheck {
                 if (type == "id" && match.value.startsWith("@+")) continue
                 references += 1
                 if (key !in resourceNames) {
-                    violations += "$relative 引用了不存在的资源 $key"
+                    violations += if (key in unmerged) {
+                        // 命中未合并的工程依赖：这条**确定**在消费方断，直接 fail
+                        BROKEN_MARK + "$relative 引用了未合并的工程依赖资源 $key" +
+                            "（mode=single 不会打包它，请改成 merge 或把该模块单独发布）"
+                    } else {
+                        "$relative 引用了不存在的资源 $key"
+                    }
                 }
             }
         }
-        return ResCheck(references, violations)
+        return ResCheck(references, violations.distinct())
     }
 
     // ------------------------------------------------------- R.txt 覆盖

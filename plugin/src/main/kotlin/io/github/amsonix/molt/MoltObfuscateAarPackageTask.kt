@@ -43,6 +43,7 @@ import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import java.io.File
 import javax.inject.Inject
+import java.util.jar.JarInputStream
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
@@ -170,6 +171,19 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val androidBootClasspath: ConfigurableFileCollection
 
+    /**
+     * 单模块模式下**没有合并进包**的工程依赖 AAR。
+     *
+     * 用途：判断"某个引用到底是不是断了"。整包模式所有工程依赖都在包里，
+     * 找不到就是真断；单模块模式下找不到可能来自外部 Maven 依赖，无法区分。
+     * 但这些依赖的资源与类我们拿得到——所以只要引用命中它们，就**确定**是跨模块引用断了，
+     * 可以直接 fail，不必降级成提示。
+     */
+    @get:InputFiles
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val unmergedAars: ConfigurableFileCollection
+
     /** 沿用的 r8-mapping（`-applymapping`）；没设置就不写这条。 */
     @get:InputFile
     @get:Optional
@@ -248,6 +262,8 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
             resourceNames = merged.resourceNames,
             mergedNamespaces = merged.mergedNamespaces,
             externalResourcePolicy = externalRefPolicy(),
+            unmergedResourceNames = unmergedDependencyResources(),
+            unmergedClassNames = unmergedDependencyClasses(),
         )
         mergedNamespaces = merged.mergedNamespaces
         if (singleModuleMode.get() && minifyEnabled.get()) {
@@ -589,6 +605,54 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
             }
             .toList()
 
+    /**
+     * 未合并的工程依赖里的资源名（`type/name`）。
+     *
+     * 只在单模块模式非空：这些资源不在包里、也不在 POM 里，所以本模块引用到它们就是**确定断裂**，
+     * 可以直接 fail，不必像"无法归因的包外引用"那样降级成提示。
+     */
+    private fun unmergedDependencyResources(): Set<String> {
+        val files = unmergedAars.files.filter { it.isFile }
+        if (files.isEmpty()) return emptySet()
+        val names = linkedSetOf<String>()
+        files.forEach { aar ->
+            ZipFile(aar).use { zip ->
+                val entry = zip.getEntry("R.txt") ?: return@use
+                val text = zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
+                text.lineSequence().forEach { line ->
+                    // int string foo 0x0 / int[] styleable Bar { ... }
+                    val parts = line.trim().split(Regex("\\s+"))
+                    if (parts.size >= 3 && (parts[0] == "int" || parts[0] == "int[]")) {
+                        names += "${parts[1]}/${parts[2]}"
+                    }
+                }
+            }
+        }
+        return names
+    }
+
+    /** 未合并的工程依赖里的类名（点分）。 */
+    private fun unmergedDependencyClasses(): Set<String> {
+        val files = unmergedAars.files.filter { it.isFile }
+        if (files.isEmpty()) return emptySet()
+        val classes = linkedSetOf<String>()
+        files.forEach { aar ->
+            ZipFile(aar).use { zip ->
+                val entry = zip.getEntry("classes.jar") ?: return@use
+                val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                JarInputStream(bytes.inputStream()).use { jar ->
+                    while (true) {
+                        val next = jar.nextJarEntry ?: break
+                        if (next.name.endsWith(".class")) {
+                            classes += next.name.removeSuffix(".class").replace('/', '.')
+                        }
+                    }
+                }
+            }
+        }
+        return classes
+    }
+
     /** 读 AAR 里某个文本条目；不存在返回空串。 */
     private fun readEntryText(aar: File, name: String): String =
         runCatching {
@@ -892,6 +956,8 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
             resourceNames = resourceNames,
             mergedNamespaces = mergedNamespaces,
             externalResourcePolicy = externalRefPolicy(),
+            unmergedResourceNames = unmergedDependencyResources(),
+            unmergedClassNames = unmergedDependencyClasses(),
         )
         File(outputDir, "self-check-after-rename.txt").writeText(report, Charsets.UTF_8)
         dir.deleteRecursively()
