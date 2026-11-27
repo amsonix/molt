@@ -89,6 +89,7 @@ internal object MoltObfuscateAarPackageWiring {
             this.singleModuleMode.set(singleModule)
             verifyNoAgpMinify(project, variant, embedPaths, embedAarTasks.map { it.first })
             if (singleModule) warnUndeclaredProjectDependencies(project, variant)
+            warnCompileOnlyProjectDependencies(project, variant)
             linkCheckEnabled.set(extension.aarPackage.linkCheckEnabled)
             if (extension.aarPackage.linkCheckEnabled.getOrElse(true)) {
                 // 复用 app 通道那套解析：AGP 8.10.1+ 用 sdkComponents.aapt2，更早的退回 SDK build-tools
@@ -247,6 +248,34 @@ internal object MoltObfuscateAarPackageWiring {
                 ?.findByName(buildType)
                 ?.isMinifyEnabled == true
         }.getOrElse { false }
+
+    /**
+     * `compileOnly project(":x")` 这类依赖：只在编译期可见。
+     *
+     * 它既不在运行时闭包里（所以不会被合并进 AAR），POM 也表达不了工程依赖，
+     * 消费方拿到的包在编译期就缺这些类。只能提示——合法场景是"消费方自己提供"。
+     */
+    private fun warnCompileOnlyProjectDependencies(project: Project, variant: Variant) {
+        fun projectPaths(configuration: org.gradle.api.artifacts.Configuration): Set<String> =
+            runCatching {
+                configuration.incoming.resolutionResult.allComponents
+                    .mapNotNull { component ->
+                        (component.id as? org.gradle.api.artifacts.component.ProjectComponentIdentifier)?.projectPath
+                    }
+                    .toSet()
+            }.getOrElse { emptySet() }
+
+        val compileOnly = projectPaths(variant.compileConfiguration) -
+            projectPaths(variant.runtimeConfiguration) -
+            project.path
+        if (compileOnly.isEmpty()) return
+        project.logger.warn(
+            "molt: ${project.path} 的工程依赖 ${compileOnly.sorted().joinToString()} 只出现在编译期" +
+                "（compileOnly），既不会被合并进 AAR，POM 也无法声明它们。" +
+                "消费方在编译期会缺这些类——需要自包含请改用 api/implementation；" +
+                "若确实由消费方提供，忽略本提示。",
+        )
+    }
 
     /**
      * 单模块模式（`mergeProjectDependencies = false` 或全部 exclude）下，运行时依赖里仍有
