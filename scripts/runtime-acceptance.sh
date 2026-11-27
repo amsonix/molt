@@ -38,6 +38,34 @@ fail() { printf '  \033[31m✗\033[0m %s\n' "$1"; exit 1; }
 ok()   { printf '  \033[32m✓\033[0m %s\n' "$1"; }
 skip() { printf '  \033[33m-\033[0m %s\n' "$1"; exit 3; }   # 3 = 跳过（不是通过）
 
+# 模拟器刚起来时 adb 会随机失败（workflow 自己写了"软件模拟下 adb 操作随机失败"）。
+# 所有设备操作都走这里：失败/空输出重试，指数退避。
+# 用法：adb_retry <次数> <命令...>
+adb_retry() {
+  local attempts="$1"; shift
+  local delay=1
+  local out=""
+  local i
+  for i in $(seq 1 "$attempts"); do
+    out=$("$@" 2>&1 || true)
+    case "$out" in
+      ""|*"error: "*|*"device offline"*|*"no devices"*|*"did not report Success"*)
+        if [ "$i" -lt "$attempts" ]; then
+          # 注意发给 stderr：这个函数的结果会被 command substitution 捕获，
+          # 重试提示若走 stdout 会污染输出（曾导致 "error: ..." 和 "Success" 混在一起）
+          printf '  （adb 第 %s 次失败，%ss 后重试：%s）\n' "$i" "$delay" "$(printf '%s' "$out" | head -1)" >&2
+          sleep "$delay"
+          delay=$((delay * 2))
+          continue
+        fi
+        ;;
+      *) printf '%s' "$out"; return 0 ;;
+    esac
+  done
+  printf '%s' "$out"
+  return 1
+}
+
 SDK_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 ADB="$SDK_HOME/platform-tools/adb"
 [ -x "$ADB" ] || ADB=$(command -v adb 2>/dev/null || true)
@@ -57,30 +85,38 @@ fi
 [ -n "$APK" ] && [ -f "$APK" ] || skip "找不到宿主 APK（先跑 scripts/regression.sh --consumer）"
 ok "APK：$(basename "$APK")（$(wc -c < "$APK" | tr -d ' ') bytes）"
 
+crash_now=""
 echo "== ${MODE} 通道真机验收 =="
 
 "$ADB" logcat -c >/dev/null 2>&1
-install_out=$("$ADB" install -r "$APK" 2>&1)
+install_out=$(adb_retry 3 "$ADB" install -r "$APK") || true
 case "$install_out" in
   *Success*) ok "安装成功" ;;
-  *) printf '%s\n' "$install_out" | sed 's/^/    /'; fail "安装失败" ;;
+  *) printf '%s\n' "$install_out" | sed 's/^/    /'; fail "安装失败（已重试 3 次）" ;;
 esac
 
 # 清掉旧进程，确保这次看到的是新启动
-"$ADB" shell am force-stop "$PKG" >/dev/null 2>&1
-start_out=$("$ADB" shell am start -W -n "$PKG/.MainActivity" 2>&1)
+adb_retry 2 "$ADB" shell am force-stop "$PKG" >/dev/null 2>&1 || true
+start_out=$(adb_retry 3 "$ADB" shell am start -W -n "$PKG/.MainActivity") || true
 
+# 轮询到出现期望标记为止（最长 45 秒）；一旦看到 FATAL 立刻停止等待，别白等。
 log=""
-for _ in $(seq 1 15); do
+deadline=$((SECONDS + 45))
+while [ "$SECONDS" -lt "$deadline" ]; do
   sleep 1
-  log=$("$ADB" logcat -d -s molt-acceptance 2>/dev/null)
+  log=$(adb_retry 2 "$ADB" logcat -d -s molt-acceptance 2>/dev/null || true)
+  crash_now=$(adb_retry 2 "$ADB" logcat -d -b crash 2>/dev/null || true)
   case "$log" in
     *keep-resource=*sdk-*) break ;;
+    *reflect=ok*spi=ok*) break ;;
+  esac
+  case "$crash_now" in
+    *FATAL*) break ;;   # 已经崩了，再等也没用
   esac
 done
 
-crash=$("$ADB" logcat -d -b crash 2>/dev/null)
-pid=$("$ADB" shell pidof "$PKG" 2>/dev/null | tr -d '\r')
+crash=$(adb_retry 2 "$ADB" logcat -d -b crash 2>/dev/null || true)
+pid=$(adb_retry 2 "$ADB" shell pidof "$PKG" 2>/dev/null | tr -d '\r' || true)
 
 diagnostic() {
   echo "    start >>>"
