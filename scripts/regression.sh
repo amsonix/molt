@@ -268,6 +268,9 @@ android {
         getByName("release") {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // 不开签名会产出 app-release-unsigned.apk，adb install 直接拒装
+            // （INSTALL_PARSE_FAILED_NO_CERTIFICATES），真机验收跑不起来
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 }
@@ -449,7 +452,7 @@ if [ "$RUNTIME" = "1" ]; then
     *) bad "app 真机验收失败 → /tmp/molt-regression-runtime-app.log" ;;
   esac
 
-  # library 整包通道：keep 资源 / 改名组件 / provider 初始化
+  # library 整包通道（debug 宿主）：keep 资源 / 改名组件 / provider 初始化
   "$ROOT/scripts/runtime-acceptance.sh" > /tmp/molt-regression-runtime.log 2>&1
   aar_rc=$?
   case "$aar_rc" in
@@ -457,6 +460,21 @@ if [ "$RUNTIME" = "1" ]; then
     3) printf '  （AAR 真机验收跳过：%s）\n' "$(grep -m1 -E "没有已连接的设备|找不到宿主 APK" /tmp/molt-regression-runtime.log)" ;;
     *) bad "AAR 真机验收失败 → /tmp/molt-regression-runtime.log" ;;
   esac
+
+  # library 整包通道（**宿主开 R8 的 release 包**）：同样三条断言。
+  # 这是唯一同时考验 consumer rules 与运行时的场景——debug 宿主根本不会跑 R8。
+  runtime_host_dir="${TMPDIR:-/tmp}/molt-consumer"
+  if ls "$runtime_host_dir"/app/build/outputs/apk/release/*.apk >/dev/null 2>&1; then
+    "$ROOT/scripts/runtime-acceptance.sh" --release > /tmp/molt-regression-runtime-release.log 2>&1
+    rel_rc=$?
+    case "$rel_rc" in
+      0) ok "AAR release 真机验收通过（宿主 R8 + consumer rules 下的运行时）" ;;
+      3) printf '  （AAR release 真机验收跳过）\n' ;;
+      *) bad "AAR release 真机验收失败 → /tmp/molt-regression-runtime-release.log" ;;
+    esac
+  else
+    printf '  （找不到宿主 release APK，跳过 R10；先跑 --consumer）\n'
+  fi
 fi
 
 # ---------------------------------------------------------------- 汇总
