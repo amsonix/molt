@@ -394,6 +394,45 @@ class AarPackageMergeTest {
         assertTrue(rules.contains("public <init>(...);"))
     }
 
+    @Test
+    fun selfCheckFlagsRTxtEntryWithoutFile() {
+        // R.txt 声明了 drawable/stale，但包里没有对应文件：消费方 link 会失败。
+        val dir = Files.createTempDirectory("molt-aar-rtxt-stale").toFile()
+        val src = aar(
+            dir, "app", manifest("com.example.app", 24),
+            mapOf(
+                "R.txt" to "int drawable stale 0x0\nint drawable live 0x0".toByteArray(),
+                "res/drawable/live.png" to byteArrayOf(1, 2, 3),
+            ),
+        )
+        val result = AarPackageMerger.merge(
+            sources = listOf(AarPackageSource(":app", src, "com.example.app", 0)),
+            namespace = "com.example.app",
+            policy = AarResourceConflictPolicy.FAIL,
+            workDir = dir,
+        )
+        val error = runCatching {
+            AarPackageSelfCheck.verify(
+                stageDir = result.stageDir,
+                namespace = result.namespace,
+                resourceNames = result.resourceNames,
+            )
+        }.exceptionOrNull()
+        assertTrue("自检应失败", error != null)
+        val message = error?.message.orEmpty()
+        assertTrue("应指出 R.txt 里的悬空声明：$message", message.contains("drawable/stale"))
+        assertTrue("应提示 link 会失败：$message", message.contains("res/ 里没有对应文件"))
+        assertFalse("正常的资源不该被误报：$message", message.contains("drawable/live"))
+    }
+
+    @Test
+    fun fileResourceKeyNormalizesNinePatch() {
+        assertEquals("drawable/frame", AarXml.fileResourceKey("res/drawable-hdpi/frame.9.png"))
+        assertEquals("drawable/icon", AarXml.fileResourceKey("res/drawable/icon.png"))
+        assertEquals("layout/screen", AarXml.fileResourceKey("res/layout/screen.xml"))
+        assertEquals(null, AarXml.fileResourceKey("res/values/strings.xml"))
+    }
+
     private fun aar(dir: File, name: String, manifestXml: String, entries: Map<String, ByteArray>): File {
         val file = File(dir, "$name.aar")
         ZipOutputStream(file.outputStream()).use { zip ->

@@ -14,6 +14,10 @@
 
 - **`aarPackage.exclude` 改名 `excludeDeps`**：和 `mergeDeps` 成对，一眼看出它排除的是依赖而不是别的东西
 - **坐标默认值更合理**：新增可选的 `aarPackage.groupId`，默认取本模块 **namespace**（此前取 `project.group`，未显式配置时只是根工程名如 `molt-sample`，作为发布坐标没有意义）；`artifactId` 仍默认 `project.name`，`version` 仍默认 `project.version`。版本解析为 `unspecified` 时不再在配置期失败——本地 assemble 只告警，**发布任务**才失败
+- **自检补上 R.txt 反向覆盖**：原来只查"res 里有但 R.txt 没有"，现在也查"R.txt 声明了文件型资源但包里没有对应文件"（消费方 link 会失败）。只查文件型资源——values / styleable / attr / id 本来就没有独立文件，查它们会误报
+- **修复 nine-patch 的资源名归一**：`res/drawable/foo.9.png` 之前被解析成 `drawable/foo.9`，与 R.txt 里的 `drawable/foo` 对不上，会让自检误报
+- **AAR 改写时不再写坏非 UTF-8 的 XML**：文本往返前先做 `decode → encode` 无损校验，不无损就原样保留（宁可漏改引用）
+- **`patchZipInPlace` 对输入里的重名条目去重**，避免产出重复条目
 - **合并改成边读边落盘**：`AarPackageMerger` 原来把每个 AAR 的每个条目（res / assets / jni / class）都留在内存 map 里，再整体写盘；含大 assets 的 fat AAR 峰值内存约等于两倍包体。现在内容直接写进 stage（类写进临时目录，最后流式打成一个 `classes.jar`），只在冲突时把已有文件读回来比较——峰值内存降为"单个条目"。样例 AAR 重构前后**字节完全一致**（sha256 b4de69a9…）
 - **修复：多行 consumer rules 被截断**。合并多个 AAR 的 `proguard.txt` 时按**行**去重，把各块共用的 `public *;` / `}` 当成重复行吃掉，留下未闭合的花括号，R8 直接解析失败（两个模块各写一个多行块就会触发）。改为按整份文件去重
 - **修复：R8 keep 规则里出现非类名**。`manifestComponentClasses` 原来收集 manifest 里所有 `android:name`，把 `android.permission.INTERNET`、meta-data key、intent action/category 都当成类 keep 了。现在只取 `application / activity / service / receiver / provider / instrumentation` 的 name，`activity-alias` 取 `targetActivity`

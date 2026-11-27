@@ -70,6 +70,9 @@ internal object AarXml {
         return "$type/$name"
     }
 
+    /** 该资源类型是否以"文件"形式存在（drawable / layout …），而不是 values 里的一条声明。 */
+    fun isFileResourceType(type: String): Boolean = type in FILE_RESOURCE_TYPES
+
     /** `res/<type>[-qual]/<name>.<ext>` 对应的资源名。 */
     fun fileResourceKey(path: String): String? {
         val segments = path.split('/')
@@ -77,7 +80,12 @@ internal object AarXml {
         val type = segments[1].substringBefore('-')
         if (type.startsWith("values") || type !in FILE_RESOURCE_TYPES) return null
         val fileName = segments.last()
-        val name = fileName.substringBeforeLast('.', fileName)
+        // nine-patch 的扩展名是 .9.png，资源名仍然是 foo（R.txt 里也是 foo）
+        val name = if (fileName.endsWith(".9.png")) {
+            fileName.removeSuffix(".9.png")
+        } else {
+            fileName.substringBeforeLast('.', fileName)
+        }
         if (name.isBlank()) return null
         return "$type/$name"
     }

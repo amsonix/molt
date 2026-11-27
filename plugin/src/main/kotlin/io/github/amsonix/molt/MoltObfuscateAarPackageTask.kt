@@ -404,8 +404,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
      *
      * AGP 在 AAR 场景做不到：库变体的 R8 看不到消费方，app 的 R8 又看不到独立的 AAR。
      * keep 规则由 [AarR8Rules] 生成（对外 API + manifest 组件 + res XML 里的自定义 View + Fog 运行时）。
-     */
-    /**
+     *
      * 直接调用 **AGP 内嵌的 R8**。
      *
      * `com.android.tools.build:builder` 里带着完整的 R8（不是独立 Maven 依赖），
@@ -453,7 +452,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
             namespace = namespace.get(),
             androidJar = androidBootClasspath.files.firstOrNull { it.name == "android.jar" },
             // aapt2 拿不到（旧 AGP + 没装 build-tools）时不让构建失败，只是跳过这项检查
-            aapt2 = runCatching { aapt2Binary.orNull?.asFile }.getOrNull(),
+            aapt2 = aapt2Binary.orNull?.asFile,
             workDir = File(outputDir, "work"),
             exec = execOperations,
         )
