@@ -105,6 +105,7 @@ internal object MoltObfuscateAarPackageWiring {
             }
             publicApiPackages.set(extension.aarPackage.publicApiPackages)
             keepResources.set(extension.aarPackage.keepResources)
+            moduleProguardFiles.from(resolveModuleProguardFiles(project, variant))
             val junk = extension.resolveJunkConfig(variant.name, namespace)
             junkPackagePrefix.set(if (junk.enabled) junk.packagePrefix else "")
             verifyAarKeep.set(extension.verifyAarKeep)
@@ -186,6 +187,25 @@ internal object MoltObfuscateAarPackageWiring {
             "molt: 无法解析 ${project.path} 的依赖图，按单模块处理（${failure.message}）",
         )
         emptyList()
+    }
+
+    /**
+     * 工程自己在 `buildTypes.<variant>.proguardFiles` 里声明的规则。
+     *
+     * AGP 的公开 DSL（`PostProcessing`）只有 setter 且在 9.0 被移除，
+     * 真正的存储是内部 `BuildType.getProguardFiles()`——用反射读，读不到就当没有。
+     */
+    private fun resolveModuleProguardFiles(project: Project, variant: Variant): List<File> {
+        val buildType = variant.buildType ?: return emptyList()
+        val extension = project.extensions
+            .findByType(com.android.build.gradle.LibraryExtension::class.java)
+            ?: return emptyList()
+        val dslBuildType = extension.buildTypes.findByName(buildType) ?: return emptyList()
+        return runCatching {
+            (dslBuildType.javaClass.getMethod("getProguardFiles").invoke(dslBuildType) as? List<*>)
+                .orEmpty()
+                .filterIsInstance<File>()
+        }.getOrElse { emptyList() }
     }
 
     /**

@@ -171,6 +171,11 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     @get:Input
     abstract val publicApiPackages: ListProperty<String>
 
+    /** 工程自己在 buildType 里声明的 proguard 规则（`proguard-rules.pro` 等）。 */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val moduleProguardFiles: ConfigurableFileCollection
+
     /** 必须保持原名的资源（语法同 keep.xml）：`@string/api_key`、`@drawable/logo`。 */
     @get:Input
     abstract val keepResources: ListProperty<String>
@@ -471,6 +476,16 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
                     publicApiPackages = publicApiPackages.get(),
                     junkPackagePrefix = junkPackagePrefix.getOrElse(""),
                 ))
+                val moduleRules = moduleProguardFiles.files
+                    .filter { it.isFile }
+                    .joinToString("\n") { file ->
+                        "# from ${file.name}\n" + file.readText(Charsets.UTF_8).trim()
+                    }
+                if (moduleRules.isNotBlank()) {
+                    appendLine()
+                    appendLine("# --- project proguard files (buildTypes.*.proguardFiles) ---")
+                    appendLine(moduleRules)
+                }
                 if (consumerRules.isNotBlank()) {
                     appendLine()
                     appendLine("# --- packaged consumer rules (consumer-rules.pro) ---")
