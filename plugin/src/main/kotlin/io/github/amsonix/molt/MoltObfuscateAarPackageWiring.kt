@@ -107,8 +107,11 @@ internal object MoltObfuscateAarPackageWiring {
             // 组件/View 改名默认开启，而且**proguard 规则管不住它**（那是 molt 自己的 ASM 阶段，
             // 只看 publicApiPackages）。不声明公开面就产出 AAR，等于把宿主要按名引用的
             // Activity/View 改掉——实测 proguard-rules.pro 里写 -keep 也拦不住。
-            val declaresPublicApi = extension.aarPackage.publicApiPackages.get()
-                .any { it.isNotBlank() }
+            // 「声明了公开面」有三种方式：publicApiPackages，或组件 / View 各自的 excludePatterns。
+            // 三者都为空又要改名类时才拦——有人就是靠 excludePatterns 精确保护的，不该被挡。
+            val declaresPublicApi = extension.aarPackage.publicApiPackages.get().any { it.isNotBlank() } ||
+                extension.componentRename.excludePatterns.get().any { it.isNotBlank() } ||
+                extension.viewRename.excludePatterns.get().any { it.isNotBlank() }
             val renamesClasses = settings.componentRenameEnabled ||
                 settings.viewRenameEnabled ||
                 extension.aarPackage.r8Enabled.getOrElse(false)
@@ -139,6 +142,8 @@ internal object MoltObfuscateAarPackageWiring {
             viewRenameEnabled.set(settings.viewRenameEnabled)
             axmlStrictMode.set(extension.axmlStrictMode)
             excludeResXmlEntryPatterns.set(extension.viewRename.excludeResXmlEntryPatterns)
+            componentExcludePatterns.set(extension.componentRename.excludePatterns)
+            viewExcludePatterns.set(extension.viewRename.excludePatterns)
             if (extension.aarPackage.r8Enabled.getOrElse(false)) {
                 // R8 由 AGP 内嵌（com.android.tools.build:builder），这里只需要 bootclasspath。
                 this.androidBootClasspath.from(androidBootClasspath)

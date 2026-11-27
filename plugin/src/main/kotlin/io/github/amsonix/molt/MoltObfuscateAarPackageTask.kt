@@ -202,6 +202,14 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     @get:Input
     abstract val excludeResXmlEntryPatterns: ListProperty<String>
 
+    /** 组件改名时排除的类（同 app 通道的 componentRename.excludePatterns）。 */
+    @get:Input
+    abstract val componentExcludePatterns: ListProperty<String>
+
+    /** View 改名时排除的类（同 app 通道的 viewRename.excludePatterns）。 */
+    @get:Input
+    abstract val viewExcludePatterns: ListProperty<String>
+
     @get:Input
     abstract val pomGroupId: Property<String>
 
@@ -278,6 +286,8 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
             protectedPrefixes = publicApiPackages.get(),
             renameComponents = componentRenameEnabled.get(),
             renameViews = viewRenameEnabled.get(),
+            componentExcludePatterns = componentExcludePatterns.get(),
+            viewExcludePatterns = viewExcludePatterns.get(),
             targetPackagePrefix = "${namespace.get()}.__molt",
         )
         val resourceResult = if (resourceNameObfuscateEnabled.get()) {
