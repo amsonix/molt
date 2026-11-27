@@ -647,16 +647,18 @@ abstract class AarPackageExtension @Inject constructor(
     val enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
 
     /**
-     * 是否把**工程依赖**（运行时闭包，含传递）合并进整包：
-     * - `true`（默认）：自动从 `runtimeConfiguration` 的解析结果里取所有工程模块，逐个用
-     *   `bundle<Variant>Aar` 合并
-     * - `false`：只处理本模块（单模块模式）
+     * 合并策略：`merge`（默认）或 `single`。
+     *
+     * - **`merge`**：自动从 `runtimeConfiguration` 的解析结果里取所有工程模块（含传递），
+     *   逐个用 `bundle<Variant>Aar` 合并成一个自包含 AAR
+     * - **`single`**：只处理本模块自己，其余依赖留给 POM
      *
      * 工程依赖在 POM 里没有坐标，不合并的话消费方会缺类和资源。
      * 已经单独发布的模块用 [excludeDeps] 排除；外部 Maven 依赖从不合并（保持 POM 声明）。
+     * 写错值会直接失败，不会静默退化成默认模式。
      */
-    val mergeDeps: Property<Boolean> =
-        project.objects.property(Boolean::class.java).convention(true)
+    val mode: Property<String> =
+        project.objects.property(String::class.java).convention("merge")
 
     /** 不参与合并的工程依赖路径，例如 `[":shared"]`（该模块已单独发布）。 */
     val excludeDeps: ListProperty<String> =

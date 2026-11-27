@@ -193,7 +193,6 @@ class AgpCompatibilityTest {
                     seed.set(7)
                     aarPackage {
                         enabled.set(true)
-                        mergeDeps = true
                     }
                 }
                 """.trimIndent(),

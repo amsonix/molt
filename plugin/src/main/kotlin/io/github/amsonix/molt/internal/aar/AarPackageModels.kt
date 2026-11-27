@@ -14,6 +14,25 @@ internal data class AarPackageSource(
     val priority: Int,
 )
 
+/** 整包模式的合并策略。 */
+internal enum class AarPackageMode {
+    /** 只处理入口模块自己，不合并任何工程依赖。 */
+    SINGLE,
+
+    /** 合并运行时闭包里的工程依赖（含传递），产出自包含 AAR。 */
+    MERGE,
+    ;
+
+    companion object {
+        /** 只接受 `single` / `merge`；写错直接失败，避免静默退化成某个默认模式。 */
+        fun from(raw: String): AarPackageMode? = when (raw.trim().lowercase()) {
+            "single" -> SINGLE
+            "merge" -> MERGE
+            else -> null
+        }
+    }
+}
+
 internal enum class AarResourceConflictPolicy {
     /** 同名资源/路径内容不同即构建失败。 */
     FAIL,

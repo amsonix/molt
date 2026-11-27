@@ -2,6 +2,7 @@ package io.github.amsonix.molt
 
 import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.variant.Variant
+import io.github.amsonix.molt.internal.aar.AarPackageMode
 import io.github.amsonix.molt.internal.util.variantCapitalizedName
 import org.gradle.api.GradleException
 import org.gradle.api.Project
@@ -30,9 +31,9 @@ internal object MoltObfuscateAarPackageWiring {
         sdkComponents: com.android.build.api.dsl.SdkComponents,
     ): TaskProvider<MoltObfuscateAarPackageTask> {
         val capitalized = variantCapitalizedName(variant.name)
+        val mode = resolveMode(project, extension)
         // 自动搜集工程依赖的传递闭包：工程依赖在 POM 里没有坐标，不合并消费方就会缺类和资源。
-        val shouldMerge = extension.aarPackage.enabled.getOrElse(false) &&
-            extension.aarPackage.mergeDeps.getOrElse(true)
+        val shouldMerge = extension.aarPackage.enabled.getOrElse(false) && mode == AarPackageMode.MERGE
         val embedPaths = if (shouldMerge) {
             resolveProjectDependencies(project, variant, extension.aarPackage.excludeDeps.get())
         } else {
@@ -86,9 +87,16 @@ internal object MoltObfuscateAarPackageWiring {
             fogAssetsDescriptor.set(
                 io.github.amsonix.molt.internal.bundle.FogAssetsSource.fogAssetsDescriptor(namespace, seed),
             )
-            val singleModule = embedPaths.isEmpty()
+            // `single` 明确单模块；`merge` 但没有工程依赖可合并时，等价于单模块
+            // （此时包外资源引用合法——它们来自未内联的外部依赖）。
+            val singleModule = mode == AarPackageMode.SINGLE || embedPaths.isEmpty()
             this.singleModuleMode.set(singleModule)
             verifyNoAgpMinify(project, variant, embedPaths, embedAarTasks.map { it.first })
+            if (mode == AarPackageMode.SINGLE && extension.aarPackage.excludeDeps.get().isNotEmpty()) {
+                project.logger.warn(
+                    "molt: ${project.path} 的 aarPackage.mode 是 single，excludeDeps 不生效（本来就不合并依赖）。",
+                )
+            }
             if (singleModule) warnUndeclaredProjectDependencies(project, variant)
             warnCompileOnlyProjectDependencies(project, variant)
             verifyResources.set(extension.aarPackage.verifyResources)
@@ -267,6 +275,14 @@ internal object MoltObfuscateAarPackageWiring {
         }
     }
 
+    /** 解析 `aarPackage.mode`；写错值直接失败，避免静默退化成默认模式。 */
+    private fun resolveMode(project: Project, extension: MoltObfuscateExtension): AarPackageMode {
+        val raw = extension.aarPackage.mode.getOrElse("merge")
+        return AarPackageMode.from(raw) ?: throw GradleException(
+            "molt: ${project.path} 的 aarPackage.mode 无法识别：\"$raw\"。可选值是 single / merge。",
+        )
+    }
+
     /** 版本是否还是 Gradle 的占位值。 */
     private fun isUnspecifiedVersion(version: String): Boolean =
         version.isBlank() || version == "unspecified"
@@ -353,7 +369,7 @@ internal object MoltObfuscateAarPackageWiring {
     }
 
     /**
-     * 单模块模式（`mergeDeps = false` 或全部 exclude）下，运行时依赖里仍有
+     * 单模块模式（`mode = single` 或全部 exclude）下，运行时依赖里仍有
      * 工程模块：POM 无法声明它们，交付出去会缺类和资源。这里提前提示，
      * 而不是等到消费方 link / 运行时才炸。
      */
@@ -371,7 +387,7 @@ internal object MoltObfuscateAarPackageWiring {
         project.logger.warn(
             "molt: ${project.path} 按单模块模式产出，但它（含传递）依赖工程 ${projectDeps.joinToString()}。" +
                 "POM 无法声明工程依赖，交付出去会缺类和资源；" +
-                "需要自包含请把 aarPackage.mergeDeps 保持为 true。",
+                "需要自包含请把 aarPackage.mode 设为 merge。",
         )
     }
 
