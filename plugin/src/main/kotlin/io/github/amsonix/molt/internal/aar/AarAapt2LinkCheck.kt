@@ -1,4 +1,4 @@
-package io.github.amsonix.molt.internal.sdk
+package io.github.amsonix.molt.internal.aar
 
 import org.gradle.process.ExecOperations
 import java.io.File
@@ -14,7 +14,7 @@ import java.io.File
  * 注意：这里**不产出**任何会进入 AAR 的东西——arsc 与 R 类由消费方 link 时生成，
  * 我们只取它的诊断输出与 keep 规则。
  */
-internal object SdkAapt2LinkCheck {
+internal object AarAapt2LinkCheck {
 
     data class Result(
         /** aapt2 是否真的跑起来了（找不到或跑不动时为 false）。 */

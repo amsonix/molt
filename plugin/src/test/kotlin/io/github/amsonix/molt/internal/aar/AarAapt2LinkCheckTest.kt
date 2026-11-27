@@ -1,10 +1,10 @@
-package io.github.amsonix.molt.internal.sdk
+package io.github.amsonix.molt.internal.aar
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class SdkAapt2LinkCheckTest {
+class AarAapt2LinkCheckTest {
 
     @Test
     fun parseErrorsKeepsOnlyErrorLines() {
@@ -14,7 +14,7 @@ class SdkAapt2LinkCheckTest {
             note: compiling resources
             error: failed linking file resources.
         """.trimIndent()
-        val errors = SdkAapt2LinkCheck.parseErrors(output)
+        val errors = AarAapt2LinkCheck.parseErrors(output)
         assertEquals(2, errors.size)
         assertTrue(errors[0].contains("color/x not found"))
         assertTrue(errors[1].contains("failed linking"))
@@ -26,14 +26,14 @@ class SdkAapt2LinkCheckTest {
               error: resource drawable/y not found.
             error: resource drawable/y not found.
         """.trimIndent()
-        val errors = SdkAapt2LinkCheck.parseErrors(output)
+        val errors = AarAapt2LinkCheck.parseErrors(output)
         assertEquals(1, errors.size)
         assertEquals("error: resource drawable/y not found.", errors.single())
     }
 
     @Test
     fun parseErrorsIsCaseInsensitiveAndEmptyWhenClean() {
-        assertEquals(emptyList<String>(), SdkAapt2LinkCheck.parseErrors("ok\n"))
-        assertEquals(1, SdkAapt2LinkCheck.parseErrors("ERROR: boom").size)
+        assertEquals(emptyList<String>(), AarAapt2LinkCheck.parseErrors("ok\n"))
+        assertEquals(1, AarAapt2LinkCheck.parseErrors("ERROR: boom").size)
     }
 }

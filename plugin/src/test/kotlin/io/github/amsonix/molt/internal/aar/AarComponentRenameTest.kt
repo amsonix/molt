@@ -1,4 +1,4 @@
-package io.github.amsonix.molt.internal.sdk
+package io.github.amsonix.molt.internal.aar
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -10,12 +10,12 @@ import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-class SdkComponentRenameTest {
+class AarComponentRenameTest {
 
     @Test
     fun neverRenamesClassesInsidePublicApiPackages() {
         val aar = fixture()
-        val plan = SdkComponentRename.plan(
+        val plan = AarComponentRename.plan(
             aar = aar,
             seed = 7,
             protectedPrefixes = listOf("com.acme.sdk"),
@@ -31,7 +31,7 @@ class SdkComponentRenameTest {
 
     @Test
     fun renamesEverythingWhenNothingIsProtected() {
-        val plan = SdkComponentRename.plan(
+        val plan = AarComponentRename.plan(
             aar = fixture(),
             seed = 7,
             protectedPrefixes = emptyList(),
@@ -52,12 +52,12 @@ class SdkComponentRenameTest {
     @Test
     fun returnsNullWhenDisabled() {
         assertNull(
-            SdkComponentRename.plan(fixture(), 7, emptyList(), renameComponents = false, renameViews = false),
+            AarComponentRename.plan(fixture(), 7, emptyList(), renameComponents = false, renameViews = false),
         )
     }
 
     private fun fixture(): File {
-        val dir = Files.createTempDirectory("molt-sdk-component").toFile()
+        val dir = Files.createTempDirectory("molt-aar-component").toFile()
         val aar = File(dir, "pkg.aar")
         ZipOutputStream(aar.outputStream()).use { zip ->
             fun put(path: String, text: String) {

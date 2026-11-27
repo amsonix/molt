@@ -1,4 +1,4 @@
-package io.github.amsonix.molt.internal.sdk
+package io.github.amsonix.molt.internal.aar
 
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassWriter
@@ -12,7 +12,7 @@ import org.objectweb.asm.commons.Remapper
  * 所以这里改的是**引用**，不需要搬运定义。合并后消费方只按入口 namespace 生成一份 R，
  * 若不改写，`<depNs>/R$color` 在运行时会 NoClassDefFoundError。
  */
-internal object SdkRClassRemapper {
+internal object AarRClassRemapper {
 
     /**
      * 只改 `<ns>/R` 与 `<ns>/R$*`，依赖的其它类仍留在自己的包名下。

@@ -1,4 +1,4 @@
-package io.github.amsonix.molt.internal.sdk
+package io.github.amsonix.molt.internal.aar
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,11 +15,11 @@ import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-class SdkPackageMergeTest {
+class AarPackageMergeTest {
 
     @Test
     fun remapsDependencyRReferencesToEntryNamespace() {
-        val dir = Files.createTempDirectory("molt-sdk-merge").toFile()
+        val dir = Files.createTempDirectory("molt-aar-merge").toFile()
         val dep = aar(
             dir, "lib", manifest("com.example.lib", 24),
             mapOf(
@@ -58,7 +58,7 @@ class SdkPackageMergeTest {
                 AarPackageSource(":lib", dep, "com.example.lib", 1),
             ),
             namespace = "com.example.app",
-            policy = SdkResourceConflictPolicy.FAIL,
+            policy = AarResourceConflictPolicy.FAIL,
             workDir = File(dir, "work"),
         )
 
@@ -81,7 +81,7 @@ class SdkPackageMergeTest {
 
     @Test
     fun mergesValuesResourcesAndRTxt() {
-        val dir = Files.createTempDirectory("molt-sdk-values").toFile()
+        val dir = Files.createTempDirectory("molt-aar-values").toFile()
         val entry = aar(
             dir, "app", manifest("com.example.app", 23),
             mapOf(
@@ -104,7 +104,7 @@ class SdkPackageMergeTest {
                 AarPackageSource(":lib", dep, "com.example.lib", 1),
             ),
             namespace = "com.example.app",
-            policy = SdkResourceConflictPolicy.FAIL,
+            policy = AarResourceConflictPolicy.FAIL,
             workDir = File(dir, "work"),
         )
 
@@ -120,7 +120,7 @@ class SdkPackageMergeTest {
 
     @Test
     fun resolvesConflictByPolicy() {
-        val dir = Files.createTempDirectory("molt-sdk-conflict").toFile()
+        val dir = Files.createTempDirectory("molt-aar-conflict").toFile()
         val entry = aar(
             dir, "app", manifest("com.example.app", 23),
             mapOf("res/values/values.xml" to values("""<color name="brand">#111111</color>""")),
@@ -135,12 +135,12 @@ class SdkPackageMergeTest {
         )
 
         val failure = runCatching {
-            AarPackageMerger.merge(sources, "com.example.app", SdkResourceConflictPolicy.FAIL, File(dir, "w1"))
+            AarPackageMerger.merge(sources, "com.example.app", AarResourceConflictPolicy.FAIL, File(dir, "w1"))
         }.exceptionOrNull()
-        assertTrue("默认策略必须对冲突报错", failure is SdkPackageBuildException)
+        assertTrue("默认策略必须对冲突报错", failure is AarPackageBuildException)
 
         val merged = AarPackageMerger.merge(
-            sources, "com.example.app", SdkResourceConflictPolicy.HOST_WINS, File(dir, "w2"),
+            sources, "com.example.app", AarResourceConflictPolicy.HOST_WINS, File(dir, "w2"),
         )
         val values = File(merged.stageDir, "res/values/values.xml").readText()
         assertTrue("hostWins 保留入口的版本", values.contains("#111111"))
@@ -150,7 +150,7 @@ class SdkPackageMergeTest {
 
     @Test
     fun mergesManifestToEntryNamespaceAndMaxSdk() {
-        val dir = Files.createTempDirectory("molt-sdk-manifest").toFile()
+        val dir = Files.createTempDirectory("molt-aar-manifest").toFile()
         val entry = aar(
             dir, "app",
             """
@@ -182,7 +182,7 @@ class SdkPackageMergeTest {
                 AarPackageSource(":lib", dep, "com.example.lib", 1),
             ),
             namespace = "com.example.app",
-            policy = SdkResourceConflictPolicy.FAIL,
+            policy = AarResourceConflictPolicy.FAIL,
             workDir = File(dir, "work"),
         )
 
@@ -199,7 +199,7 @@ class SdkPackageMergeTest {
 
     @Test
     fun selfCheckRejectsDanglingResourceReference() {
-        val dir = Files.createTempDirectory("molt-sdk-selfcheck").toFile()
+        val dir = Files.createTempDirectory("molt-aar-selfcheck").toFile()
         val entry = aar(
             dir, "app", manifest("com.example.app", 23),
             mapOf(
@@ -210,13 +210,13 @@ class SdkPackageMergeTest {
         val result = AarPackageMerger.merge(
             sources = listOf(AarPackageSource(":app", entry, "com.example.app", 0)),
             namespace = "com.example.app",
-            policy = SdkResourceConflictPolicy.FAIL,
+            policy = AarResourceConflictPolicy.FAIL,
             workDir = File(dir, "work"),
         )
         val failure = runCatching {
             AarPackageSelfCheck.verify(result.stageDir, "com.example.app", result.resourceNames)
         }.exceptionOrNull()
-        assertTrue("悬空资源引用必须被自检拦下", failure is SdkPackageBuildException)
+        assertTrue("悬空资源引用必须被自检拦下", failure is AarPackageBuildException)
         assertTrue(failure!!.message!!.contains("style/missing_style"))
     }
 
@@ -231,7 +231,7 @@ class SdkPackageMergeTest {
                 mergedNamespaces = setOf("com.example.lib"),
             )
         }.exceptionOrNull()
-        assertTrue("被合并掉的 namespace 仍被引用时必须拦下", failure is SdkPackageBuildException)
+        assertTrue("被合并掉的 namespace 仍被引用时必须拦下", failure is AarPackageBuildException)
         assertTrue(
             "错误应说明该 namespace 已被合并",
             failure!!.message!!.contains("已被合并进 com.example.app"),
@@ -278,12 +278,12 @@ class SdkPackageMergeTest {
                 mergedNamespaces = setOf("com.example.lib"),
             )
         }.exceptionOrNull()
-        assertTrue("整包模式包外引用必须失败", failure is SdkPackageBuildException)
+        assertTrue("整包模式包外引用必须失败", failure is AarPackageBuildException)
         assertTrue(failure!!.message!!.contains("style/Theme.AppCompat"))
     }
 
     private fun stageWithClassRReference(rOwner: String): File {
-        val dir = Files.createTempDirectory("molt-sdk-selfcheck").toFile()
+        val dir = Files.createTempDirectory("molt-aar-selfcheck").toFile()
         val stage = File(dir, "stage").apply { mkdirs() }
         File(stage, "R.txt").writeText("int string own 0x0", Charsets.UTF_8)
         File(stage, "res/values").mkdirs()
@@ -302,7 +302,7 @@ class SdkPackageMergeTest {
     }
 
     private fun stageWithExternalStyle(): File {
-        val dir = Files.createTempDirectory("molt-sdk-selfcheck").toFile()
+        val dir = Files.createTempDirectory("molt-aar-selfcheck").toFile()
         val stage = File(dir, "stage").apply { mkdirs() }
         File(stage, "R.txt").writeText("int layout screen 0x0", Charsets.UTF_8)
         File(stage, "res/layout").mkdirs()

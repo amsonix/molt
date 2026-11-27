@@ -48,7 +48,7 @@ molt {
 
     verifyAarKeep.set(true)
 
-    sdkPackage {
+    aarPackage {
         enabled.set(true)
         embed.set([':resources'])
         version.set('1.0.0')

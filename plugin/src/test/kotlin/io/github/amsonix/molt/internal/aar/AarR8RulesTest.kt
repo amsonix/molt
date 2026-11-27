@@ -1,4 +1,4 @@
-package io.github.amsonix.molt.internal.sdk
+package io.github.amsonix.molt.internal.aar
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -8,19 +8,19 @@ import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-class SdkR8RulesTest {
+class AarR8RulesTest {
 
     @Test
     fun keepsManifestComponentsXmlViewsAndPublicApi() {
         val aar = fixture()
 
-        val referenced = SdkR8Rules.collectReferencedClasses(aar)
+        val referenced = AarR8Rules.collectReferencedClasses(aar)
         assertTrue("相对类名要按 package 展开", referenced.contains("com.acme.sdk.MainActivity"))
         assertTrue("application 类也要保留", referenced.contains("com.acme.sdk.SdkApp"))
         assertTrue("全类名组件直接保留", referenced.contains("com.acme.sdk.FogProvider"))
         assertTrue("res XML 里的自定义 View 也按名实例化", referenced.contains("com.acme.sdk.widget.CustomView"))
 
-        val rules = SdkR8Rules.build(aar, "com.acme.sdk", listOf("com.acme.sdk.api"))
+        val rules = AarR8Rules.build(aar, "com.acme.sdk", listOf("com.acme.sdk.api"))
         assertTrue(rules.contains("-dontwarn"))
         assertTrue(rules.contains("-keep class com.acme.sdk.MainActivity"))
         assertTrue(rules.contains("-keep class com.acme.sdk.widget.CustomView"))
@@ -38,7 +38,7 @@ class SdkR8RulesTest {
     @Test
     fun keepsJunkPackageWhenProvided() {
         val aar = fixture()
-        val rules = SdkR8Rules.build(
+        val rules = AarR8Rules.build(
             aar = aar,
             namespace = "com.acme.sdk",
             publicApiPackages = listOf("com.acme.sdk.api"),
@@ -49,12 +49,12 @@ class SdkR8RulesTest {
             rules.contains("-keep class com.acme.sdk.shell.junk.** { *; }"),
         )
 
-        val withoutJunk = SdkR8Rules.build(aar, "com.acme.sdk", listOf("com.acme.sdk.api"))
+        val withoutJunk = AarR8Rules.build(aar, "com.acme.sdk", listOf("com.acme.sdk.api"))
         assertFalse("junk 关闭时不应产生这条规则", withoutJunk.contains("shell.junk"))
     }
 
     private fun fixture(): File {
-        val dir = Files.createTempDirectory("molt-sdk-r8-rules").toFile()
+        val dir = Files.createTempDirectory("molt-aar-r8-rules").toFile()
         val aar = File(dir, "pkg.aar")
         ZipOutputStream(aar.outputStream()).use { zip ->
             fun put(path: String, text: String) {
