@@ -162,7 +162,7 @@ class MoltObfuscatePlugin : Plugin<Project> {
                     sdkComponents = androidComponents.sdkComponents,
                 )
                 MoltObfuscateAarPackageWiring.registerPublishToMavenLocal(
-                    project, extension, variant, sdkTask,
+                    project, extension, variant, sdkTask, identity,
                 )
                 project.logger.lifecycle(
                     "molt: library ${project.path} variant ${variant.name} uses SDK package mode " +
