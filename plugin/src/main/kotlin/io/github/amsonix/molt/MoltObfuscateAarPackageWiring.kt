@@ -98,13 +98,13 @@ internal object MoltObfuscateAarPackageWiring {
                     io.github.amsonix.molt.internal.util.Aapt2ExecutableResolver.resolve(project, sdkComponents),
                 )
             }
-            minify.set(extension.aarPackage.minify)
+            minifyEnabled.set(extension.aarPackage.minifyEnabled)
             if (extension.aarPackage.baseMapping.isPresent) {
                 baseMapping.set(extension.aarPackage.baseMapping)
             }
-            if (!singleModule && !extension.aarPackage.minify.getOrElse(false)) {
+            if (!singleModule && !extension.aarPackage.minifyEnabled.getOrElse(false)) {
                 logger.info(
-                    "molt: 整包模式未开启 aarPackage.minify——代码不会被 shrink，" +
+                    "molt: 整包模式未开启 aarPackage.minifyEnabled——代码不会被 shrink，" +
                         "也不会混淆内部类名（资源名混淆不受影响）。",
                 )
             }
@@ -118,7 +118,7 @@ internal object MoltObfuscateAarPackageWiring {
                     extension.viewRename.excludePatterns.get() != DEFAULT_RENAME_EXCLUDE_PATTERNS
             val renamesClasses = settings.componentRenameEnabled ||
                 settings.viewRenameEnabled ||
-                extension.aarPackage.minify.getOrElse(false)
+                extension.aarPackage.minifyEnabled.getOrElse(false)
             if (!declaresPublicApi && renamesClasses) {
                 throw GradleException(
                     "molt: ${project.path} 开启了 aarPackage 但没声明任何组件/View 排除项。" +
@@ -146,7 +146,7 @@ internal object MoltObfuscateAarPackageWiring {
             excludeResXmlEntryPatterns.set(extension.viewRename.excludeResXmlEntryPatterns)
             componentExcludePatterns.set(extension.componentRename.excludePatterns)
             viewExcludePatterns.set(extension.viewRename.excludePatterns)
-            if (extension.aarPackage.minify.getOrElse(false)) {
+            if (extension.aarPackage.minifyEnabled.getOrElse(false)) {
                 // R8 由 AGP 内嵌（com.android.tools.build:builder），这里只需要 bootclasspath。
                 this.androidBootClasspath.from(androidBootClasspath)
             }
