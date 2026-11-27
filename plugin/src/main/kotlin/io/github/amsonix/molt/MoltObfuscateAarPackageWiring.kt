@@ -30,7 +30,15 @@ internal object MoltObfuscateAarPackageWiring {
         sdkComponents: com.android.build.api.dsl.SdkComponents,
     ): TaskProvider<MoltObfuscateAarPackageTask> {
         val capitalized = variantCapitalizedName(variant.name)
-        val embedPaths = extension.aarPackage.embed.get()
+        // 自动搜集工程依赖的传递闭包：工程依赖在 POM 里没有坐标，不合并消费方就会缺类和资源。
+        val shouldMerge = extension.aarPackage.enabled.getOrElse(false) &&
+            extension.aarPackage.mergeProjectDependencies.getOrElse(true)
+        val embedPaths = if (shouldMerge) {
+            resolveProjectDependencies(project, variant, extension.aarPackage.exclude.get())
+        } else {
+            emptyList()
+        }
+
         val settings = extension.resolveVariantSettings(variant.name)
         val artifactId = extension.aarPackage.artifactId.getOrElse(project.name)
         val version = extension.aarPackage.version.getOrElse(project.version.toString())
@@ -142,6 +150,31 @@ internal object MoltObfuscateAarPackageWiring {
      */
 
     /**
+     * 从编译类路径的解析结果里取**工程依赖的传递闭包**（不含自己）。
+     *
+     * 用 `resolutionResult` 而不是 `dependencies`：后者在某些 AGP 版本上拿不到
+     * 实际声明的依赖（样例实测为 0 条），而解析结果里工程依赖与外部模块都在。
+     */
+    private fun resolveProjectDependencies(
+        project: Project,
+        variant: Variant,
+        excluded: List<String>,
+    ): List<String> = runCatching {
+        variant.compileConfiguration.incoming.resolutionResult.allComponents
+            .mapNotNull { component ->
+                (component.id as? org.gradle.api.artifacts.component.ProjectComponentIdentifier)?.projectPath
+            }
+            .filter { it != project.path && it !in excluded }
+            .distinct()
+            .sorted()
+    }.getOrElse { failure ->
+        project.logger.warn(
+            "molt: 无法解析 ${project.path} 的依赖图，按单模块处理（${failure.message}）",
+        )
+        emptyList()
+    }
+
+    /**
      * 参与合并的模块不能开 AGP 的 `minifyEnabled`：
      * AGP 会在合并**之前**对单模块跑一次 R8，看不见同工程消费者，
      * 轻则二次 shrink，重则直接 `Missing class` 构建失败。
@@ -199,14 +232,21 @@ internal object MoltObfuscateAarPackageWiring {
         )
     }
 
+    /**
+     * POM 的 `<dependencies>`：只列**直接的外部模块依赖**。
+     *
+     * - 工程依赖没有坐标，写不进 POM（它们已经被合并进 AAR）
+     * - 传递依赖交给 Maven 解析，不重复声明
+     * - 用解析结果而不是 `dependencies`：后者在样例上实测为 0 条，会把 POM 清空
+     */
     private fun collectPomDependencies(variant: Variant): List<String> =
         runCatching {
-            variant.compileConfiguration.dependencies
-                .filterIsInstance<org.gradle.api.artifacts.ModuleDependency>()
+            variant.compileConfiguration.incoming.resolutionResult.root.dependencies
                 .mapNotNull { dependency ->
-                    val version = dependency.version ?: return@mapNotNull null
-                    "${dependency.group}:${dependency.name}:$version"
+                    (dependency as? org.gradle.api.artifacts.result.ResolvedDependencyResult)
+                        ?.selected?.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier
                 }
+                .map { "${it.group}:${it.module}:${it.version}" }
                 .distinct()
                 .sorted()
         }.getOrElse { emptyList() }
