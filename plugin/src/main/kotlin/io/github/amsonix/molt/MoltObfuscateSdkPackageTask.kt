@@ -19,6 +19,7 @@ import io.github.amsonix.molt.internal.rename.RenameMapping
 import io.github.amsonix.molt.internal.sdk.AarPackageMerger
 import io.github.amsonix.molt.internal.sdk.AarPackageSelfCheck
 import io.github.amsonix.molt.internal.sdk.AarPackageSource
+import io.github.amsonix.molt.internal.sdk.SdkAapt2LinkCheck
 import io.github.amsonix.molt.internal.sdk.SdkComponentRename
 import io.github.amsonix.molt.internal.sdk.SdkPackageBuildException
 import io.github.amsonix.molt.internal.sdk.SdkPomWriter
@@ -152,6 +153,17 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
     @get:Input
     abstract val r8Enabled: Property<Boolean>
 
+    @get:Input
+    abstract val linkCheckEnabled: Property<Boolean>
+
+    /** aapt2 可执行文件；解析不到时 link 检查自动跳过。 */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val aapt2Classpath: ConfigurableFileCollection
+
+    @get:Inject
+    abstract val execOperations: org.gradle.process.ExecOperations
+
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val androidBootClasspath: ConfigurableFileCollection
@@ -226,13 +238,29 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
                     "（组件/View/反射入口）靠 keep 规则保住，漏一个就会在消费方断。",
             )
         }
+        val linkResult = runLinkCheck(merged.stageDir, outputDir)
+        val linkErrors = linkResult.errors
+        if (linkErrors.isNotEmpty()) {
+            if (singleModuleMode.get()) {
+                logger.warn(
+                    "molt: aapt2 link 报告 ${linkErrors.size} 条资源引用问题（单模块模式：仅提示）。" +
+                        "详见 ${File(outputDir, "link-check.txt").absolutePath}",
+                )
+            } else {
+                throw SdkPackageBuildException(
+                    "SDK 整包 aapt2 link 失败（${linkErrors.size} 条）：\n" +
+                        linkErrors.take(20).joinToString("\n") { "  - $it" } +
+                        "\n合并后的包必须自包含：把缺失的资源所属模块加进 sdkPackage.embed。",
+                )
+            }
+        }
         writeReports(outputDir, sources, merged.report, selfCheck)
         val outputAar = File(outputDir, artifactFileName.get())
         zipStage(merged.stageDir, outputAar)
         merged.stageDir.deleteRecursively()
         val workDir = File(outputDir, "work")
         appendConsumerRules(outputAar)
-        runR8(outputAar, workDir, outputDir)
+        runR8(outputAar, workDir, outputDir, linkResult.keepRules)
 
         // 1) 收集改名计划（都在"名字还是原样"的时候算）
         val componentPlan = SdkComponentRename.plan(
@@ -396,7 +424,53 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
         }
     }
 
-    private fun runR8(aar: File, workDir: File, outputDir: File) {
+    private fun runLinkCheck(stageDir: File, outputDir: File): SdkAapt2LinkCheck.Result {
+        if (!linkCheckEnabled.get()) {
+            return SdkAapt2LinkCheck.Result(false, emptyList(), "", "# molt aapt2 link check\ndisabled\n")
+        }
+        val result = SdkAapt2LinkCheck.analyze(
+            stageDir = stageDir,
+            namespace = namespace.get(),
+            androidJar = androidBootClasspath.files.firstOrNull { it.name == "android.jar" },
+            // aapt2 拉不到（离线/仓库不可达）时不让构建失败，只是跳过这项检查
+            aapt2 = runCatching {
+                extractAapt2(aapt2Classpath.files.firstOrNull(), File(outputDir, "work"))
+            }.getOrNull(),
+            workDir = File(outputDir, "work"),
+            exec = execOperations,
+        )
+        File(outputDir, "link-check.txt").writeText(result.report, Charsets.UTF_8)
+        if (!result.executed) {
+            logger.info("molt: aapt2 link 检查跳过（aapt2 不可用）")
+        } else {
+            logger.lifecycle("molt: sdk package aapt2 link check done (${result.errors.size} errors)")
+        }
+        return result
+    }
+
+    /**
+     * aapt2 的 Maven 制品是一个装着原生二进制的 jar（`aapt2` 条目）。
+     * 这里解出来、加可执行位；解析不到就返回 null，link 检查自动跳过。
+     */
+    private fun extractAapt2(jar: File?, workDir: File): File? {
+        if (jar == null || !jar.isFile) return null
+        val target = File(workDir, "aapt2-bin/aapt2")
+        runCatching {
+            target.parentFile.mkdirs()
+            java.util.zip.ZipFile(jar).use { zip ->
+                val entry = zip.getEntry("aapt2")
+                    ?: zip.entries().asSequence().firstOrNull { !it.isDirectory && it.name.endsWith("aapt2") }
+                    ?: return null
+                zip.getInputStream(entry).use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+            target.setExecutable(true)
+        }.onFailure { return null }
+        return target.takeIf { it.isFile }
+    }
+
+    private fun runR8(aar: File, workDir: File, outputDir: File, aaptKeepRules: String = "") {
         if (!r8Enabled.get()) return
         workDir.mkdirs()
         val inputJar = File(workDir, "r8-input.jar")
@@ -409,7 +483,7 @@ abstract class MoltObfuscateSdkPackageTask : DefaultTask() {
                 namespace = namespace.get(),
                 publicApiPackages = publicApiPackages.get(),
                 junkPackagePrefix = junkPackagePrefix.getOrElse(""),
-            ),
+            ) + if (aaptKeepRules.isBlank()) "" else "\n# --- aapt2 link --proguard ---\n$aaptKeepRules",
             Charsets.UTF_8,
         )
         val mapping = File(outputDir, "r8-mapping.txt")
