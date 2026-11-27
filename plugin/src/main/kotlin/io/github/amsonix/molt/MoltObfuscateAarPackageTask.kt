@@ -454,13 +454,29 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         val outputJar = File(workDir, "r8-output.jar")
         val rules = File(workDir, "r8-rules.pro")
         extractEntry(aar, "classes.jar", inputJar)
+        // 合并后 AAR 里的 proguard.txt 是各模块 consumer-rules.pro 的并集 +
+        // 我们自己生成的公开 API 规则。它也喂给整包自己的 R8——
+        // 否则用户按 AGP 标准通道声明的 keep（反射 / ServiceLoader 入口）在整包里不生效。
+        val consumerRules = readEntryText(aar, "proguard.txt")
         rules.writeText(
-            AarR8Rules.build(
-                aar = aar,
-                namespace = namespace.get(),
-                publicApiPackages = publicApiPackages.get(),
-                junkPackagePrefix = junkPackagePrefix.getOrElse(""),
-            ) + if (aaptKeepRules.isBlank()) "" else "\n# --- aapt2 link --proguard ---\n$aaptKeepRules",
+            buildString {
+                append(AarR8Rules.build(
+                    aar = aar,
+                    namespace = namespace.get(),
+                    publicApiPackages = publicApiPackages.get(),
+                    junkPackagePrefix = junkPackagePrefix.getOrElse(""),
+                ))
+                if (consumerRules.isNotBlank()) {
+                    appendLine()
+                    appendLine("# --- packaged consumer rules (consumer-rules.pro) ---")
+                    appendLine(consumerRules.trim())
+                }
+                if (aaptKeepRules.isNotBlank()) {
+                    appendLine()
+                    appendLine("# --- aapt2 link --proguard ---")
+                    appendLine(aaptKeepRules.trim())
+                }
+            },
             Charsets.UTF_8,
         )
         val mapping = File(outputDir, "r8-mapping.txt")
@@ -481,6 +497,15 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     }
 
     /** 替换（或新增）AAR 内的一个条目。 */
+    /** 读 AAR 里某个文本条目；不存在返回空串。 */
+    private fun readEntryText(aar: File, name: String): String =
+        runCatching {
+            java.util.zip.ZipFile(aar).use { zip ->
+                val entry = zip.getEntry(name) ?: return ""
+                zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
+            }
+        }.getOrElse { "" }
+
     private fun replaceEntry(aar: File, name: String, bytes: ByteArray) {
         val temp = File(aar.parentFile, aar.name + ".tmp")
         var replaced = false
