@@ -109,6 +109,23 @@ if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \
     present /tmp/molt-fat-rtxt.txt "lib_name"     "整包 keep 资源保留"
     file_exists "$SAMPLE/library/build/molt-aar/release/r8-mapping.txt"      "类名 mapping 产出"
     file_exists "$SAMPLE/library/build/molt-aar/release/resource-mapping.txt" "资源 mapping 产出"
+    # 可复现性：同一输入连跑两次，APK 必须字节相同
+    # （假文件注入若用"当前时间"当条目时间戳，这里立刻会红）
+    APK="$SAMPLE/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk"
+    if [ -f "$APK" ]; then
+      first=$(shasum -a 256 "$APK" | awk '{print $1}')
+      if "$GRADLEW" -p "$SAMPLE" :app:assembleGoogleRelease --console=plain \
+          -Dorg.gradle.jvmargs=-Xmx3g --rerun-tasks > /tmp/molt-regression-repro.log 2>&1; then
+        second=$(shasum -a 256 "$APK" | awk '{print $1}')
+        if [ "$first" = "$second" ]; then
+          ok "可复现：两次构建的 APK 字节一致"
+        else
+          bad "APK 不可复现（$first != $second）"
+        fi
+      else
+        bad "可复现性验证的第二次构建失败 → /tmp/molt-regression-repro.log"
+      fi
+    fi
     file_exists "$SAMPLE/library/build/molt-aar/release/merge-report.txt"     "合并报告产出"
     # AGP 兼容矩阵：aarPackage 曾因配置期解析只能跑在 8.13 上，逐档回归防复发。
     # 代价高（4 档 × 2~3 分钟），只在 --agp-matrix 时开。

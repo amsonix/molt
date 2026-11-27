@@ -78,7 +78,9 @@ internal object AssetsProtectionEngine {
                 }
                 // 追加假文件（排序插入，保持 zip 确定性）。
                 junkFiles.sortedBy { it.first }.forEach { (name, content) ->
-                    val entry = java.util.zip.ZipEntry(name)
+                    // 固定时间戳：注入的假文件若用"当前时间"，每次构建的 APK 字节都不同，
+                    // 会破坏可复现构建（apksigner 的 MANIFEST/SF/RSA 也跟着变）。
+                    val entry = io.github.amsonix.molt.internal.bundle.AarZipEntries.entry(name)
                     entry.method = java.util.zip.ZipEntry.DEFLATED
                     zipOut.putNextEntry(entry)
                     zipOut.write(content)
