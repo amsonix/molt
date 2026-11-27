@@ -140,11 +140,11 @@ class AarPackageMergeTest {
         assertTrue("默认策略必须对冲突报错", failure is AarPackageBuildException)
 
         val merged = AarPackageMerger.merge(
-            sources, "com.example.app", AarResourceConflictPolicy.HOST_WINS, File(dir, "w2"),
+            sources, "com.example.app", AarResourceConflictPolicy.FIRST_WINS, File(dir, "w2"),
         )
         val values = File(merged.stageDir, "res/values/values.xml").readText()
-        assertTrue("hostWins 保留入口的版本", values.contains("#111111"))
-        assertFalse("hostWins 丢弃依赖的版本", values.contains("#999999"))
+        assertTrue("firstWins 保留入口的版本", values.contains("#111111"))
+        assertFalse("firstWins 丢弃依赖的版本", values.contains("#999999"))
         assertTrue("冲突必须记录", merged.report.contains("override"))
     }
 

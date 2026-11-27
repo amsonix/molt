@@ -186,12 +186,14 @@ class AgpCompatibilityTest {
                 dependencies {
                     implementation project(':resources')
                 }
+                group = 'com.acme.sdk'
+                version = '1.0.0'
+
                 molt {
                     seed.set(7)
                     aarPackage {
                         enabled.set(true)
                         mergeDeps = true
-                        version.set('1.0.0')
                     }
                 }
                 """.trimIndent(),

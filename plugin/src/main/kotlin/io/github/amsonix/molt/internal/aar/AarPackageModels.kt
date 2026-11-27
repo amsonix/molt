@@ -19,12 +19,13 @@ internal enum class AarResourceConflictPolicy {
     FAIL,
 
     /** 低优先级条目被丢弃，冲突写进 merge-report。 */
-    HOST_WINS,
+    FIRST_WINS,
     ;
 
     companion object {
         fun from(raw: String): AarResourceConflictPolicy = when (raw.trim().lowercase()) {
-            "hostwins", "host_wins" -> HOST_WINS
+            // hostWins 是旧名（host 容易被读成"宿主 app"），保留别名不破坏现有配置
+            "firstwins", "first_wins", "hostwins", "host_wins" -> FIRST_WINS
             else -> FAIL
         }
     }
