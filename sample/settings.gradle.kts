@@ -18,4 +18,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "molt-sample"
-include(":app", ":library", ":resources")
+include(":app", ":library", ":resources", ":core", ":base")

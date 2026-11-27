@@ -80,7 +80,7 @@ internal object MoltObfuscateAarPackageWiring {
             val singleModule = embedPaths.isEmpty()
             this.singleModuleMode.set(singleModule)
             verifyNoAgpMinify(project, variant, embedPaths, embedAarTasks.map { it.first })
-            if (singleModule) warnUndeclaredProjectDependencies(project, variant, namespace)
+            if (singleModule) warnUndeclaredProjectDependencies(project, variant)
             linkCheckEnabled.set(extension.aarPackage.linkCheckEnabled)
             if (extension.aarPackage.linkCheckEnabled.getOrElse(true)) {
                 // 复用 app 通道那套解析：AGP 8.10.1+ 用 sdkComponents.aapt2，更早的退回 SDK build-tools
@@ -150,17 +150,22 @@ internal object MoltObfuscateAarPackageWiring {
      */
 
     /**
-     * 从编译类路径的解析结果里取**工程依赖的传递闭包**（不含自己）。
+     * 从运行时类路径的解析结果里取**工程依赖的传递闭包**（不含自己）。
      *
-     * 用 `resolutionResult` 而不是 `dependencies`：后者在某些 AGP 版本上拿不到
-     * 实际声明的依赖（样例实测为 0 条），而解析结果里工程依赖与外部模块都在。
+     * 必须用 `runtimeConfiguration` 而不是 `compileConfiguration`：
+     * 上游模块用 `implementation project(":x")` 声明的依赖**不在**下游的编译类路径上，
+     * 只在运行时类路径上。样例实测（library -> resources -> core -> base）：
+     * compile 闭包只有 `[:library, :resources]`，runtime 闭包才是
+     * `[:base, :core, :library, :resources]`——用错会把子模块漏在包外。
+     *
+     * 另外用 `resolutionResult` 而不是 `dependencies`：后者在某些 AGP 版本上传回空集。
      */
     private fun resolveProjectDependencies(
         project: Project,
         variant: Variant,
         excluded: List<String>,
     ): List<String> = runCatching {
-        variant.compileConfiguration.incoming.resolutionResult.allComponents
+        variant.runtimeConfiguration.incoming.resolutionResult.allComponents
             .mapNotNull { component ->
                 (component.id as? org.gradle.api.artifacts.component.ProjectComponentIdentifier)?.projectPath
             }
@@ -215,20 +220,25 @@ internal object MoltObfuscateAarPackageWiring {
         }.getOrElse { false }
 
     /**
-     * 单模块模式的 POM 无法声明工程依赖（project 依赖没有 Maven 坐标），
-     * 交付出去会缺类和资源。这里提前提示，而不是等到消费方 link 失败。
+     * 单模块模式（`mergeProjectDependencies = false` 或全部 exclude）下，运行时依赖里仍有
+     * 工程模块：POM 无法声明它们，交付出去会缺类和资源。这里提前提示，
+     * 而不是等到消费方 link / 运行时才炸。
      */
-    private fun warnUndeclaredProjectDependencies(project: Project, variant: Variant, namespace: String) {
+    private fun warnUndeclaredProjectDependencies(project: Project, variant: Variant) {
         val projectDeps = runCatching {
-            variant.compileConfiguration.dependencies
-                .filterIsInstance<org.gradle.api.artifacts.ProjectDependency>()
-                .map { it.path }
+            variant.runtimeConfiguration.incoming.resolutionResult.allComponents
+                .mapNotNull { component ->
+                    (component.id as? org.gradle.api.artifacts.component.ProjectComponentIdentifier)?.projectPath
+                }
+                .filter { it != project.path }
                 .distinct()
+                .sorted()
         }.getOrElse { emptyList() }
         if (projectDeps.isEmpty()) return
         project.logger.warn(
-            "molt: ${project.path} 的 aarPackage.embed 为空（单模块模式），但它依赖工程 ${projectDeps.joinToString()}。" +
-                "POM 无法声明工程依赖，交付出去会缺类和资源；需要自包含请改用 embed.set(...)。",
+            "molt: ${project.path} 按单模块模式产出，但它（含传递）依赖工程 ${projectDeps.joinToString()}。" +
+                "POM 无法声明工程依赖，交付出去会缺类和资源；" +
+                "需要自包含请把 aarPackage.mergeProjectDependencies 保持为 true。",
         )
     }
 
@@ -237,11 +247,12 @@ internal object MoltObfuscateAarPackageWiring {
      *
      * - 工程依赖没有坐标，写不进 POM（它们已经被合并进 AAR）
      * - 传递依赖交给 Maven 解析，不重复声明
+     * - 用运行时类路径：与合并范围保持一致，`implementation` 依赖也算消费方需要的东西
      * - 用解析结果而不是 `dependencies`：后者在样例上实测为 0 条，会把 POM 清空
      */
     private fun collectPomDependencies(variant: Variant): List<String> =
         runCatching {
-            variant.compileConfiguration.incoming.resolutionResult.root.dependencies
+            variant.runtimeConfiguration.incoming.resolutionResult.root.dependencies
                 .mapNotNull { dependency ->
                     (dependency as? org.gradle.api.artifacts.result.ResolvedDependencyResult)
                         ?.selected?.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier
