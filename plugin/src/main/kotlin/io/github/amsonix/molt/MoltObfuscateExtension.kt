@@ -168,7 +168,7 @@ abstract class MoltObfuscateExtension @Inject constructor(
         project.objects.newInstance(AssetsEncryptExtension::class.java)
 
     /**
-     * AAR 整包模式（fat AAR）：把本模块与 [AarPackageExtension.embed] 声明的依赖合并成
+     * AAR 整包模式（fat AAR）：把本模块与 [AarPackageExtension.mergeProjectDependencies] 声明的依赖合并成
      * 一个 AAR 再统一保护。未开启时 library 模块只提供编译期能力（Junk Code / 资源 overlay / keep 发现），
      * 不产出「受保护的 AAR」——单模块改名无法与整条依赖图保持一致。
      */
@@ -616,7 +616,7 @@ internal fun MoltObfuscateExtension.resolveVariantSettings(
 /**
  * AAR 整包模式（fat AAR）配置。
  *
- * 开启后，本模块不再是"一个单模块 AAR"，而是"本模块 + embed 声明的依赖"合并成的一个 AAR。
+ * 开启后，本模块不再是"一个单模块 AAR"，而是"本模块 + 依赖图里的工程依赖"合并成的一个 AAR。
  * 合并之后所有资源名、类名都在同一个包内，改名不再有跨模块一致性问题。
  */
 abstract class AarPackageExtension @Inject constructor(
@@ -628,12 +628,18 @@ abstract class AarPackageExtension @Inject constructor(
     val enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
 
     /**
-     * 要合并进来的**工程依赖路径**，例如 `[":resources"]`。
+     * 自动把**工程依赖**（传递闭包）合并进整包：
+     * - `true`（默认）：从编译类路径的解析结果里取所有工程依赖，逐个用 `bundle<Variant>Aar` 合并
+     * - `false`：只处理本模块（单模块模式）
      *
-     * 优先级：入口 > embed[0] > embed[1] > …（靠前者优先）。
-     * 外部 Maven AAR 不支持 embed（保持 POM 依赖）。
+     * 工程依赖在 POM 里没有坐标，不合并的话消费方会缺类和资源。
+     * 已经单独发布的模块用 [exclude] 排除；外部 Maven 依赖从不合并（保持 POM 声明）。
      */
-    val embed: ListProperty<String> =
+    val mergeProjectDependencies: Property<Boolean> =
+        project.objects.property(Boolean::class.java).convention(true)
+
+    /** 不参与合并的工程依赖路径，例如 `[":shared"]`（该模块已单独发布）。 */
+    val exclude: ListProperty<String> =
         project.objects.listProperty(String::class.java).convention(emptyList())
 
     /** 产物 AAR 的 artifactId，默认取 `project.name`。 */
