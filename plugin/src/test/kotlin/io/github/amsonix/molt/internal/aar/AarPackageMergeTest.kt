@@ -119,6 +119,60 @@ class AarPackageMergeTest {
     }
 
     @Test
+    fun fileConflictHonoursPolicy() {
+        // values 走的是 AarResValuesMerger，文件/asset/class 走 putOrConflict——两条路径都要各自验证，
+        // 否则其中一条把 fail 写成 firstWins 也不会有测试发现。
+        val dir = Files.createTempDirectory("molt-aar-file-conflict").toFile()
+        val entry = aar(
+            dir, "app", manifest("com.example.app", 24),
+            mapOf("res/drawable/icon.png" to byteArrayOf(1, 1, 1)),
+        )
+        val dep = aar(
+            dir, "lib", manifest("com.example.lib", 24),
+            mapOf("res/drawable/icon.png" to byteArrayOf(2, 2, 2)),
+        )
+        val sources = listOf(
+            AarPackageSource(":app", entry, "com.example.app", 0),
+            AarPackageSource(":lib", dep, "com.example.lib", 1),
+        )
+
+        val failure = runCatching {
+            AarPackageMerger.merge(sources, "com.example.app", AarResourceConflictPolicy.FAIL, File(dir, "f1"))
+        }.exceptionOrNull()
+        assertTrue("文件冲突在 fail 策略下必须报错", failure is AarPackageBuildException)
+        assertTrue("错误信息要点出冲突条目：${failure?.message}", failure?.message.orEmpty().contains("res/drawable/icon.png"))
+
+        val merged = AarPackageMerger.merge(
+            sources, "com.example.app", AarResourceConflictPolicy.FIRST_WINS, File(dir, "f2"),
+        )
+        val kept = File(merged.stageDir, "res/drawable/icon.png").readBytes()
+        assertTrue("firstWins 应保留入口的字节", kept.contentEquals(byteArrayOf(1, 1, 1)))
+        assertTrue("覆盖必须记录", merged.report.contains("override"))
+    }
+
+    @Test
+    fun classConflictHonoursPolicy() {
+        val dir = Files.createTempDirectory("molt-aar-class-conflict").toFile()
+        val sharedClass = "com/example/shared/Dup.class"
+        val entry = aar(
+            dir, "app", manifest("com.example.app", 24),
+            mapOf("classes.jar" to classesJar(mapOf(sharedClass to dupClass(1)))),
+        )
+        val dep = aar(
+            dir, "lib", manifest("com.example.lib", 24),
+            mapOf("classes.jar" to classesJar(mapOf(sharedClass to dupClass(2)))),
+        )
+        val sources = listOf(
+            AarPackageSource(":app", entry, "com.example.app", 0),
+            AarPackageSource(":lib", dep, "com.example.lib", 1),
+        )
+        val failure = runCatching {
+            AarPackageMerger.merge(sources, "com.example.app", AarResourceConflictPolicy.FAIL, File(dir, "c1"))
+        }.exceptionOrNull()
+        assertTrue("类冲突在 fail 策略下必须报错", failure is AarPackageBuildException)
+    }
+
+    @Test
     fun resolvesConflictByPolicy() {
         val dir = Files.createTempDirectory("molt-aar-conflict").toFile()
         val entry = aar(
@@ -451,6 +505,21 @@ class AarPackageMergeTest {
         assertTrue("越界条目必须被拒绝", error is AarPackageBuildException)
         assertTrue("错误信息要指出 zip slip：${error?.message}", error?.message.orEmpty().contains("zip slip"))
         assertFalse("不能真的写到 work 目录外面", File(dir.parentFile, "escaped.txt").exists())
+    }
+
+    /** 同名但内容不同的类（常量不同），用来制造类冲突。 */
+    private fun dupClass(value: Int): ByteArray {
+        val cw = ClassWriter(0)
+        cw.visit(V1_8, ACC_PUBLIC, "com/example/shared/Dup", null, "java/lang/Object", null)
+        cw.visitMethod(ACC_PUBLIC or ACC_STATIC, "value", "()I", null, null).apply {
+            visitCode()
+            visitLdcInsn(value)
+            visitInsn(IRETURN)
+            visitMaxs(0, 0)
+            visitEnd()
+        }
+        cw.visitEnd()
+        return cw.toByteArray()
     }
 
     private fun aar(dir: File, name: String, manifestXml: String, entries: Map<String, ByteArray>): File {
