@@ -247,33 +247,130 @@ internal object AarPackageSelfCheck {
                             "（mode=single 不会打包它，请改成 merge 或把该模块单独发布）"
                     }
                 }
+                // 描述符 / 签名 / 注解里的类型同样构成引用：
+                // 方法参数类型来自未合并模块时，消费方一样会缺类。
+                val collectDescriptor = { descriptor: String? ->
+                    if (!descriptor.isNullOrEmpty()) {
+                        runCatching {
+                            val type = Type.getType(descriptor)
+                            listOf(type) + if (type.sort == Type.METHOD) type.argumentTypes.toList() else emptyList()
+                        }.getOrNull()?.forEach { type ->
+                            when (type.sort) {
+                                Type.OBJECT -> collect(type.internalName)
+                                Type.ARRAY -> {
+                                    var element = type.elementType
+                                    while (element.sort == Type.ARRAY) element = element.elementType
+                                    if (element.sort == Type.OBJECT) collect(element.internalName)
+                                }
+                            }
+                        }
+                    }
+                }
+                val collectAnnotation = { descriptor: String? ->
+                    if (!descriptor.isNullOrEmpty()) collect(descriptor.removePrefix("L").removeSuffix(";"))
+                }
                 ClassReader(input.readBytes()).accept(
                     object : ClassVisitor(Opcodes.ASM9) {
+                        override fun visit(
+                            version: Int,
+                            access: Int,
+                            name: String?,
+                            signature: String?,
+                            superName: String?,
+                            interfaces: Array<out String?>?,
+                        ) {
+                            collect(superName)
+                            interfaces?.forEach { collect(it) }
+                            super.visit(version, access, name, signature, superName, interfaces)
+                        }
+
+                        override fun visitAnnotation(
+                            descriptor: String?,
+                            visible: Boolean,
+                        ): org.objectweb.asm.AnnotationVisitor? {
+                            collectAnnotation(descriptor)
+                            return super.visitAnnotation(descriptor, visible)
+                        }
+
+                        override fun visitField(
+                            access: Int,
+                            name: String?,
+                            descriptor: String?,
+                            signature: String?,
+                            value: Any?,
+                        ): org.objectweb.asm.FieldVisitor? {
+                            collectDescriptor(descriptor)
+                            return super.visitField(access, name, descriptor, signature, value)
+                        }
+
                         override fun visitMethod(
                             access: Int,
                             name: String?,
                             descriptor: String?,
                             signature: String?,
                             exceptions: Array<out String?>?,
-                        ): org.objectweb.asm.MethodVisitor =
-                            object : org.objectweb.asm.MethodVisitor(Opcodes.ASM9) {
+                        ): org.objectweb.asm.MethodVisitor {
+                            collectDescriptor(descriptor)
+                            exceptions?.forEach { collect(it) }
+                            return object : org.objectweb.asm.MethodVisitor(Opcodes.ASM9) {
+                                override fun visitAnnotation(
+                                    descriptor: String?,
+                                    visible: Boolean,
+                                ): org.objectweb.asm.AnnotationVisitor? {
+                                    collectAnnotation(descriptor)
+                                    return super.visitAnnotation(descriptor, visible)
+                                }
+
+                                override fun visitParameterAnnotation(
+                                    parameter: Int,
+                                    descriptor: String?,
+                                    visible: Boolean,
+                                ): org.objectweb.asm.AnnotationVisitor? {
+                                    collectAnnotation(descriptor)
+                                    return super.visitParameterAnnotation(parameter, descriptor, visible)
+                                }
+
+                                override fun visitLdcInsn(value: Any?) {
+                                    if (value is Type && value.sort == Type.OBJECT) collect(value.internalName)
+                                }
+
+                                override fun visitInvokeDynamicInsn(
+                                    name: String?,
+                                    descriptor: String?,
+                                    handle: Handle?,
+                                    vararg arguments: Any?,
+                                ) {
+                                    collectDescriptor(descriptor)
+                                    collect(handle?.owner)
+                                }
+
                                 override fun visitMethodInsn(
                                     opcode: Int,
                                     owner: String?,
                                     name: String?,
                                     descriptor: String?,
                                     isInterface: Boolean,
-                                ) = collect(owner)
+                                ) {
+                                    collect(owner)
+                                    collectDescriptor(descriptor)
+                                }
 
                                 override fun visitFieldInsn(
                                     opcode: Int,
                                     owner: String?,
                                     name: String?,
                                     descriptor: String?,
-                                ) = collect(owner)
+                                ) {
+                                    collect(owner)
+                                    collectDescriptor(descriptor)
+                                }
 
                                 override fun visitTypeInsn(opcode: Int, type: String?) = collect(type)
+
+                                override fun visitMultiANewArrayInsn(descriptor: String?, numDimensions: Int) =
+                                    collectDescriptor(descriptor)
                             }
+                        }
                     },
                     ClassReader.SKIP_DEBUG,
                 )
