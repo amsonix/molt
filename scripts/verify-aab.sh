@@ -26,7 +26,7 @@ mkdir -p "$WORK"
 
 fail() { printf '  \033[31m✗\033[0m %s\n' "$1"; exit 1; }
 ok()   { printf '  \033[32m✓\033[0m %s\n' "$1"; }
-skip() { printf '  \033[33m-\033[0m %s\n' "$1"; exit 0; }
+skip() { printf '  \033[33m-\033[0m %s\n' "$1"; exit 3; }   # 3 = 跳过（不是通过）
 
 echo "== AAB 往返验证（bundletool build-apks）=="
 
