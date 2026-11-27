@@ -2,6 +2,14 @@
 
 ## 1.3.0
 
+### CI
+
+- **打 `v*` tag 会真的跑运行时探针**。之前 `runtime-smoke`（模拟器上装包启动 + 日志断言）
+  只在定时任务和手动触发时跑，`push` 与 tag 都不会执行——等于发版时"唯一能证明混淆后能跑"
+  的检查一次都不跑。现在 tag 触发会带上它，并新增 `release-gate` job 聚合
+  `unit + feature-probe-gate + runtime-smoke`，可作为分支保护的必需检查。
+
+
 发布前新增：`scripts/upgrade-continuity.sh`——用上一版产出的 `r8-mapping.txt` 走
 `aarPackage.mappingFile` 重新构建，验证 `-applymapping` 真的把已分配的名字钉住
 （哨兵成员名必须出现、对照构建必须消失）。注意该脚本只证伪"接线是否生效"；
