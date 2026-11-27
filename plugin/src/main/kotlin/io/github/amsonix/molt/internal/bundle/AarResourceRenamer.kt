@@ -1,5 +1,6 @@
 package io.github.amsonix.molt.internal.bundle
 
+import io.github.amsonix.molt.internal.aar.AarPackageBuildException
 import io.github.amsonix.molt.internal.keep.KeepFilter
 import io.github.amsonix.molt.internal.keep.KeepXmlParser
 import io.github.amsonix.molt.internal.util.ObfuscateNaming
@@ -40,6 +41,9 @@ internal object AarResourceRenamer {
             styleableFields.toSortedMap().forEach { (key, value) -> appendLine("$key -> $value") }
         }
     }
+
+    /** 单个资源最多重试多少次；命中上限说明候选空间真的耗尽了，宁可失败也不挂死。 */
+    private const val MAX_NAME_ATTEMPTS = 10_000
 
     private val FILE_RESOURCE_TYPES = setOf(
         "anim", "animator", "color", "drawable", "font", "interpolator", "layout",
@@ -134,14 +138,25 @@ internal object AarResourceRenamer {
         val used = hashSetOf<String>()
         val entries = candidates.entries.sortedBy { it.key }.map { (key, pair) ->
             val (type, name) = pair
+            // RNG 必须建在循环**外面**：建在里面的话每次重试都拿到同一个值，
+            // 一旦这个值撞上已有的名字（同 type 几千个资源时几乎必然），循环永远出不来。
+            val random = SeedRandom.create(seed, "aar-res-$key")
             var obfuscated: String
+            var attempt = 0
             do {
+                attempt++
                 // 3..5 个字母：AAR 是交付物，短名要经得起「多个混淆包同时被消费」
                 obfuscated = ObfuscateNaming.nextResourceName(
-                    SeedRandom.create(seed, "aar-res-$key"),
+                    random,
                     namePrefix.ifEmpty { type.first().toString() },
                     letters = 3..5,
                 )
+                if (attempt > MAX_NAME_ATTEMPTS) {
+                    throw AarPackageBuildException(
+                        "资源名混淆失败：$type/$name 连续 $MAX_NAME_ATTEMPTS 次都撞名。" +
+                            "这通常意味着某个 type 下的资源数量远超预期，请把该 type 的资源移出混淆范围。",
+                    )
+                }
             } while (!used.add("$type/$obfuscated") || keepRules.any {
                     it.type.equals(type, ignoreCase = true) && it.name == obfuscated
                 })
