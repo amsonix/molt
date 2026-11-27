@@ -108,13 +108,13 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | G2 AGP E2E 探针 | `regression.sh`（不加 `--fast`） | `feature-probe-gate` / `feature-probe-gate-agp802` |
 | G3–G16 产物断言 | `./scripts/regression.sh` | `runtime-smoke`（其中一步） |
 | G17–G19 宿主消费 | `./scripts/regression.sh --consumer` | `runtime-smoke` |
-| G10 AAB 往返 | `./scripts/regression.sh --aab` | 未接（建议加） |
+| G10 AAB 往返 | `./scripts/regression.sh --aab` | `extra-checks` |
 | G20 变异检验 | `./scripts/mutation-check.sh` | `mutation-check` |
-| G21 升级连续性 | `./scripts/upgrade-continuity.sh` | 未接 |
+| G21 升级连续性 | `./scripts/upgrade-continuity.sh` | `extra-checks` |
 | R1–R6 app 运行时 | F19 探针 | `runtime-smoke` |
 | R7–R9 AAR 运行时 | `runtime-acceptance.sh` | `runtime-smoke` |
-| V1 AGP 矩阵 | `regression.sh --agp-matrix` | 未接（本地跑） |
-| V2 发版闸门 | — | `release-gate`（仅 `v*` tag） |
+| V1 AGP 矩阵 | `regression.sh --agp-matrix` | `agp-matrix`（仅定时/手动） |
+| V2 发版闸门 | — | `release-gate`（仅 `v*` tag；含 extra-checks） |
 
 ---
 
@@ -148,7 +148,7 @@ git push origin v1.3.0
 |---|---|---|
 | **M5 首次真实执行** | **未做**。F19 与 `runtime-acceptance.sh` 写了但从未在任何 Android 设备/模拟器上跑过 | 运行期断言（R1–R9）目前属于"未验证代码"；发布前必须跑一次 |
 | F19 预设曾有配置期 bug | 已修（`assetsEncrypt` 闭包写法 → 点号写法），由新增的 build-only 行 `F20` 抓到 | 说明"CI 绿 ≠ 运行时可用" |
-| AAB 往返 / 升级连续性 / AGP 矩阵 | 未进 CI，只在本地跑 | 依赖人工执行，容易漏 |
+| AGP 矩阵只在定时/手动跑 | 不进 PR、不进发版闸门（冷缓存 20–30 分钟） | 发版当次不覆盖跨版本，需看最近一次定时结果 |
 
 ---
 

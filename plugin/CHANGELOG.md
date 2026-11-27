@@ -4,6 +4,15 @@
 
 ### 验证
 
+- **三项"只有本地脚本"的验收接进 CI**：
+  - 新增 `extra-checks` job（定时 / 手动 / `v*` tag）：`publishToMavenLocal` + AAB 往返（G10）
+    + 升级连续性（G21），并纳入 `release-gate` 的 needs
+  - 新增 `agp-matrix` job（仅定时/手动）：四档 AGP 的 AAR E2E（V1）；冷缓存要 20–30 分钟，
+    所以不进 PR、也不进发版闸门
+- **`verify-aab.sh` 的 bundletool 解析加版本回退**（1.17.2 → 1.13.2）并支持离线失败后在线重试：
+  CI 的 Gradle 缓存是冷的，只认离线会让这条检查在 CI 上永远"跳过"（跳过不等于通过）
+- 修两处 `$var` 紧跟全角字符导致 bash 把多字节当变量名的错误（`${var}` 显式闭合）
+
 - **宿主 release 运行时验收（R10）已自动化**：宿主工程的 release 变体补了 debug 签名
   （之前产出 `app-release-unsigned.apk`，`adb install` 会直接拒装，这条验收根本跑不起来），
   并把 `runtime-acceptance.sh --release` 接进 `regression.sh --runtime`。
