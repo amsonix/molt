@@ -285,10 +285,12 @@ class AgpCompatibilityTest {
                 "compile-time rename report must not exist",
                 File(context.projectDir, "build/shell-obfuscate/googleRelease/xml-rename.txt").isFile,
             )
-            val apkDir = File(context.projectDir, "app/build/outputs/apk")
+            // 不要硬编码 outputs/apk：AGP 8.0.2 上产物落在 intermediates 里，
+            // 这个差异只有跑跨版本矩阵才会暴露。用夹具的版本感知查找器。
+            val apk = AgpTestFixture.findReleaseApk(context.projectDir, config.agpVersion)
             assertTrue(
-                "arsc 资源混淆开启后仍应产出 APK: $apkDir",
-                apkDir.walkTopDown().any { it.isFile && it.extension == "apk" },
+                "arsc 资源混淆开启后仍应产出 APK（AGP ${config.agpVersion}）",
+                apk != null,
             )
         } finally {
             AgpTestFixture.cleanup(context)
