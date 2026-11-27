@@ -1,0 +1,75 @@
+# 验证覆盖矩阵（app 回归 + library 验收）
+
+> 对应代码提交：`3af328b`。当前自动化测试：**246 项，0 失败**（AGP 8.13.2 / Gradle 8.13 默认矩阵）。
+
+## 1. 能力 × 测试覆盖
+
+| 能力 | app 侧覆盖 | library 侧覆盖 | 缺口 |
+|------|-----------|---------------|------|
+| Junk Code | `JunkCodeGeneratorTest`、`JunkConfigResolverTest`、`JunkManifestMergerTest`；feature probe F04 | `smoke_libraryAarTransformAgainstConfiguredAgp` 断言 classes.jar 含 `shell/junk/` | 无 |
+| 资源 Overlay | `ResourceObfuscatorTest`、`ImageMetadataAntiDetectProcessorTest`、`ResDirOverlayCacheTest` 等；F01–F04 | 上述 smoke 断言 `:library:moltObfuscateResourcesRelease` 执行；demo 产出 overlay 缓存 | 无 |
+| 资源表/资源名混淆 | `ApkResourceTableRewriterTest`、`ResourcesObfuscatorLifecycleTest`；F05–F08 | `AarResourceRenamerTest` + `smoke_libraryAarResourceNameObfuscation`（含 keep 资源保留、mapping 发布） | 无 |
+| Component 改类名 | `ComponentScannerTest`、`RenameMappingTest`、`DexBinaryPatchWriterTest`；F09 | `AarClassRenamerTest` + `smoke_libraryAarTransformAgainstConfiguredAgp`（Manifest + classes.jar + mapping） | 无 |
+| View 改类名 | `ViewClassScannerTest`、`TextXmlViewClassReplacerTest`；F09 | **新增** smoke 断言：自定义 View 的 layout XML 引用与 classes.jar 条目均改名、view-mapping 生成 | 无 |
+| 字符串加密 | `DexStringEncryptorTest`；F16 / F17 | `AarClassTransformVisitorsTest`（密文可还原）+ `smoke_libraryAarStringEncryptionAndPerturb` | 无 |
+| 控制流扰动 | `DexPerturberTest`；F21 | 单测 + **新增** smoke 断言 AAR class 中注入 nop | 无 |
+| assets 扰动 | `AssetsProtectionEngineTest` | **新增** `smoke_libraryAarAssetsEncryptCallSiteRewrite` 断言注入假 txt 条目 | 无 |
+| assets 加密 | `AssetsEncryptTest`；F20 | `AarAssetsCallSiteVisitor` 单测 + smoke（明文消失、调用点变 FogAssets.open） | 无 |
+| Mapping 合成 | `MappingMergerTest`、`R8MappingAliasExpanderTest`；F00 | smoke 断言 mapping 只在 build 输出目录、AAR 内无 `META-INF/molt/`；demo 实测 | 无 |
+| Baseline Profile | `MoltObfuscateBaselineProfileSyncTest`、`ZipArtProfilePatcherTest`；F13 | 不适用（宿主 app 生成） | N/A |
+| Keep 验包 | `ApkResourceKeepVerifierTest`、`AabResourceKeepVerifierTest`、`MoltObfuscateArtifactVerifyTest`；F11 / F12 | `AarResourceKeepVerifierTest` + smoke 开启 `verifyAarKeep` | 无 |
+| 增量/缓存 | Gradle up-to-date 全量覆盖 | `smoke_libraryAarTransformIsCacheable`（二次构建 UP-TO-DATE / FROM-CACHE） | 无 |
+| app+library 同构建 | — | `smoke_libraryAndAppBothApplyMoltPlugin`、`smoke_appBuildDoesNotTriggerLibraryAarTransform`（APK/AAB 均验） | 无 |
+
+## 2. 三层验证命令
+
+### 第一层：单元 + TestKit 集成（PR 必跑）
+
+```bash
+./gradlew :plugin:test
+```
+
+覆盖 246 项：引擎单测 + library AAR 端到端 smoke + app/library 同构建行为回归。
+
+### 第二层：app 回归（feature probe / E2E）
+
+```bash
+# APK/AAB transform E2E（需显式打开开关）
+RUN_SHELL_TRANSFORM_E2E=1 ./gradlew :plugin:test
+
+# feature probe 矩阵（gate 档为 PR 必跑）
+FEATURE_PROBE_TIER=gate ./gradlew :plugin:moltObfuscateFeatureProbeMatrix
+
+# 跨 AGP 版本
+./gradlew :plugin:test -PtestAgp=8.0.2 -PtestGradle=8.0
+./gradlew :plugin:test -PtestAgp=9.3.1 -PtestGradle=9.5.0
+```
+
+app 侧功能点 F00–F21 在 `tools/feature-probe-matrix.txt` 中逐行定义，gate 档覆盖 baseline、overlay-rename、arsc-apk/aab、rename-apk、string-fog-assets；nightly 档覆盖其余。
+
+### 第三层：library 验收（独立 AAR 交付）
+
+```bash
+# 指定 library 端到端用例
+./gradlew :plugin:test --tests "io.github.amsonix.molt.AgpCompatibilityTest.smoke_library*"
+
+# 跨版本验收（sample 为 AGP 8.0.2）
+./gradlew :plugin:test --tests "io.github.amsonix.molt.AgpCompatibilityTest.smoke_libraryAarTransformAgainstConfiguredAgp" -PtestAgp=8.0.2 -PtestGradle=8.0
+./gradlew :plugin:test --tests "io.github.amsonix.molt.AgpCompatibilityTest.smoke_libraryAarTransformAgainstConfiguredAgp" -PtestAgp=9.3.1 -PtestGradle=9.5.0
+
+# 真实 demo（sample，AGP 8.0.2）
+./gradlew :plugin:publishToMavenLocal
+# 按 sample/library/build.gradle 开启 molt 后：
+./gradlew -p sample :library:assembleRelease
+```
+
+demo 验收产物：
+- `sample/library/build/outputs/aar/library-release.aar`
+- `sample/library/build/shell-obfuscate/release/aar-mapping/`（component/view/resource/mapping）
+- AAR 内**不含**任何 mapping / seed 元数据（防逆向泄露）
+
+## 3. 关键边界（已回归，不要误判）
+
+- `./gradlew :app:assembleRelease` / `:app:bundleRelease` **不会**触发 library AAR transform（AGP 8.0.2 / 8.13.2 / 9.3.1 实测）；library 的编译期任务会执行。
+- 因此 library 的 AAR 保护只在显式构建 library AAR（`:library:assembleRelease` / `bundleReleaseAar` / 发布）时生效。
+- library 侧 `componentRename` / `viewRename` / `renameResourceNames` / `stringEncrypt` / `assetsEncrypt` 默认关闭，验收时必须显式开启。
