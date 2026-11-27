@@ -1,0 +1,156 @@
+# Acceptance Criteria
+
+Chinese: [ACCEPTANCE.zh-CN.md](ACCEPTANCE.zh-CN.md)
+
+**Every item states how it is verified: automatic or manual.** Each row carries a runnable entry point
+and a pass condition, so the whole table can be walked without any material that is not in this repository.
+
+---
+
+## 0. Release gate
+
+| Class | Meaning | If not satisfied |
+|---|---|---|
+| **A** | Automatic check, must be green | **Do not release** |
+| **B** | Cannot be automated; a human must run it and record the result | Do not release (unless the exception is stated in the release notes) |
+| **C** | One-off (first real execution) | Must have happened once before the first release |
+
+**Skip is not pass.** Scripts exit with code `3` when they skip (no device / no tool); the regression
+runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts as not verified.**
+
+---
+
+## 1. Verification matrix
+
+### 1.1 Build time (no device)
+
+| ID | Item | Pass condition | How | Entry point |
+|---|---|---|---|---|
+| **G1** | Unit tests | 293 tests, 0 failures | **auto** | `./gradlew :plugin:test` |
+| **G2** | AGP E2E probes | 8 probes (APK/AAB transform + AAR merge) pass | **auto** | `regression.sh` (skipped by `--fast`) |
+| **G3** | app-channel artifacts | APK and AAB both build | **auto** | `regression.sh` |
+| **G4** | APK resource obfuscation | original name `color_2E79B8` gone from arsc | **auto** | `regression.sh` |
+| **G5** | keep.xml resources | `lib_name` / `library_drawable` keep original names | **auto** | `regression.sh` |
+| **G6** | Class-name obfuscation | `LibraryActivity` gone from dex | **auto** | `regression.sh` |
+| **G7** | APK signature | `apksigner verify` passes | **auto** | `regression.sh` |
+| **G8** | APK alignment | `zipalign -c -v 4` passes | **auto** | `regression.sh` |
+| **G9** | Reproducibility | two builds of the same input are **byte-identical** | **auto** | `regression.sh` |
+| **G10** | AAB round-trip | bundletool rebuilds an APK from the transformed AAB, no original names in arsc | **auto** | `regression.sh --aab` |
+| **G11** | Fat AAR artifacts | AAR / POM / r8-mapping / resource-mapping / merge-report present | **auto** | `regression.sh` |
+| **G12** | Fat AAR resource names | renamed, keep-listed ones preserved | **auto** | `regression.sh` |
+| **G13** | Incremental correctness | task is `UP-TO-DATE` when inputs are unchanged | **auto** | `regression.sh` |
+| **G14** | Consumer rules emitted | merged AAR contains `proguard.txt` | **auto** | `regression.sh` |
+| **G15** | Single-module channel | AAR builds and resource names are obfuscated | **auto** | `regression.sh` |
+| **G16** | Single-module negative case | cross-module references **must fail** and name the resource | **auto** | `regression.sh` |
+| **G17** | Host consumption (compile) | an independent host project compiles against the AAR | **auto** | `regression.sh --consumer` |
+| **G18** | Host R8 (build) | host with `isMinifyEnabled=true` builds | **auto** | `regression.sh --consumer` |
+| **G19** | Consumer rules effective | SDK public API classes survive host R8 (only `proguard.txt` keeps them) | **auto** | `regression.sh --consumer` |
+| **G20** | Mutation check | all 8 mutations killed (0 survivors) | **auto** | `scripts/mutation-check.sh` |
+| **G21** | Upgrade continuity | names from the previous mapping are pinned; control without mapping is not | **auto** | `scripts/upgrade-continuity.sh` |
+
+```bash
+./scripts/regression.sh --consumer --aab    # G1–G19 (~8 min, needs network)
+./scripts/mutation-check.sh                 # G20 (~6 min)
+./scripts/upgrade-continuity.sh             # G21 (~1 min)
+```
+
+### 1.2 Runtime (device/emulator required)
+
+| ID | Item | Pass condition | How | Entry point |
+|---|---|---|---|---|
+| **R1** | app channel launches | installs, starts, no `FATAL`, process alive | **auto** (device) | F19 probe / CI `runtime-smoke` |
+| **R2** | String encryption at runtime | decrypted marker appears in logcat | **auto** (device) | F19 |
+| **R3** | Encrypted asset at runtime | reads `molt-asset-plain:asset-probe-ok` | **auto** (device) | F19 |
+| **R4** | Reflection entry | `reflect=ok:reflective-entry-ok` | **auto** (device) | F19 / `runtime-acceptance.sh --app` |
+| **R5** | ServiceLoader entry | `spi=ok:service-loader-ok` | **auto** (device) | same as R4 |
+| **R6** | Non-launcher component | second (renamed) activity can be `am start`ed | **auto** (device) | F19 |
+| **R7** | AAR keep resource | `getIdentifier("lib_name")` non-zero in the host | **auto** (device) | `runtime-acceptance.sh` |
+| **R8** | AAR renamed component | host starts the renamed component (`sdk-start=ok`) | **auto** (device) | `runtime-acceptance.sh` |
+| **R9** | Provider initialization | the AAR's `ContentProvider` initializes on process start | **auto** (device) | `runtime-acceptance.sh` |
+| **R10** | Host **release** runtime | release (R8 on) host behaves like debug for R7–R9 | **manual** (script supports it, not wired) | `runtime-acceptance.sh --release` |
+
+```bash
+./scripts/regression.sh --consumer --runtime   # R1–R9
+./scripts/runtime-acceptance.sh --release      # R10
+```
+
+### 1.3 Cross-version and release process
+
+| ID | Item | Pass condition | How | Entry point |
+|---|---|---|---|---|
+| **V1** | AGP matrix | AAR E2E passes on 8.0.2 / 8.5.1 / 8.13.2 / 9.3.1 | **auto** | `regression.sh --agp-matrix` |
+| **V2** | Release gate | `release-gate` green (unit + feature-probe-gate + runtime-smoke + mutation-check) | **auto** (CI) | push `v*` tag |
+| **V3** | Version consistency | `moltVersion` / sample plugin version / CHANGELOG agree | **auto** (manual check today) | `grep moltVersion gradle.properties` |
+
+### 1.4 Not automatable (class B, human required)
+
+| ID | Item | Why | How | Record |
+|---|---|---|---|---|
+| **M1** | Baseline Profile **benefit** | needs ART sampling; emulator numbers are not trustworthy | cold-start comparison on a real device, or `cmd package dump` | device model + two timings |
+| **M2** | Crashlytics **upload** | needs the Firebase backend | trigger a crash, confirm the console deobfuscates the stack | screenshot / link |
+| **M3** | **Your own project** | flavors, third-party AARs, JNI, dynamic features — a sample cannot cover them | depend on this version, build, install, exercise key paths | project size + result |
+| **M4** | Vendor ROM differences | needs several devices | run R1–R9 on at least one non-stock ROM | model + Android version |
+| **M5** | First real execution | the device-side checks have never actually run (see §4) | trigger CI `workflow_dispatch` once, or run `--consumer --runtime` | run link / log |
+
+---
+
+## 2. Automatic check ↔ command ↔ CI
+
+| Check | Local command | CI job |
+|---|---|---|
+| G1 unit tests | `./gradlew :plugin:test` | `unit` |
+| G2 AGP E2E probes | `regression.sh` (no `--fast`) | `feature-probe-gate`, `feature-probe-gate-agp802` |
+| G3–G16 artifact assertions | `./scripts/regression.sh` | `runtime-smoke` |
+| G17–G19 host consumption | `./scripts/regression.sh --consumer` | `runtime-smoke` |
+| G10 AAB round-trip | `./scripts/regression.sh --aab` | not wired |
+| G20 mutation check | `./scripts/mutation-check.sh` | `mutation-check` |
+| G21 upgrade continuity | `./scripts/upgrade-continuity.sh` | not wired |
+| R1–R6 app runtime | F19 probe | `runtime-smoke` |
+| R7–R9 AAR runtime | `runtime-acceptance.sh` | `runtime-smoke` |
+| V1 AGP matrix | `regression.sh --agp-matrix` | not wired (local) |
+| V2 release gate | — | `release-gate` (tags only) |
+
+---
+
+## 3. Suggested pre-release sequence
+
+```bash
+# 1) build-time, full
+./scripts/regression.sh --consumer --aab
+./scripts/upgrade-continuity.sh
+./scripts/mutation-check.sh
+
+# 2) cross-AGP (recommended for minor/major releases)
+./scripts/regression.sh --agp-matrix
+
+# 3) runtime (with a device, otherwise leave it to CI)
+./scripts/regression.sh --consumer --runtime
+./scripts/runtime-acceptance.sh --release
+
+# 4) class-B items M1–M4, recorded
+
+# 5) tag and wait for release-gate
+git tag -a v1.3.0 -m "molt 1.3.0" && git push origin v1.3.0
+```
+
+---
+
+## 4. Known unverified items (stated honestly)
+
+| Item | Status | Impact |
+|---|---|---|
+| **M5 first real execution** | **not done** — F19 and `runtime-acceptance.sh` have never run on any device/emulator | R1–R9 are "unverified code" until this happens |
+| F19 preset had a configuration bug | fixed (`assetsEncrypt` closure vs dotted form), caught by the build-only row `F20` | proves "CI green ≠ runtime works" |
+| AAB round-trip / upgrade continuity / AGP matrix | not wired into CI | depend on a human remembering to run them |
+
+---
+
+## 5. Judgement rules
+
+| Question | Rule |
+|---|---|
+| Does `（…skipped）` count as passed? | **No** — treat as unverified |
+| Can we ship on green unit tests alone? | No, that is only G1 |
+| Does passing on the emulator imply real-device safety? | Only that no API is hard-coded; **not** vendor-ROM compatibility (M4) |
+| Does passing on the sample imply my project works? | No, the sample only covers shapes (M3) |
+| How do we know assertions can fail? | G20 mutation check; only a gate dependency makes it continuous |
