@@ -96,6 +96,7 @@ internal object MoltObfuscateAarPackageWiring {
                 )
             }
             publicApiPackages.set(extension.aarPackage.publicApiPackages)
+            keepResources.set(extension.aarPackage.keepResources)
             val junk = extension.resolveJunkConfig(variant.name, namespace)
             junkPackagePrefix.set(if (junk.enabled) junk.packagePrefix else "")
             verifyAarKeep.set(extension.verifyAarKeep)
