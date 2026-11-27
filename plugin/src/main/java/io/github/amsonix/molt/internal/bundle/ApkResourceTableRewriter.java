@@ -41,6 +41,7 @@ final class ApkResourceTableRewriter {
         Map<String, String> directoryNameMap = new HashMap<>();
         if (incrementalMapping != null) {
             seedFromIncrementalMapping(incrementalMapping, entryNameMap, directoryNameMap);
+            dropSeededRenamesForKeptEntries(entryNameMap, keepRules);
         }
         collectMappings(
                 table,
@@ -149,6 +150,31 @@ final class ApkResourceTableRewriter {
                 }
             }
         }
+    }
+
+    /**
+     * 增量 mapping 里已经分配过的名字不能盖过**当前**的 keep 规则。
+     *
+     * 场景：某个资源以前没被 keep，被改名并写进 resources-mapping.txt；之后用户把它加进了
+     * keep.xml。此时增量的旧名字仍然存在，如果照用，keep 就形同虚设——用户必须手动删
+     * mapping 文件才能恢复原名。所以这里把"现在被 keep 覆盖"的种子直接丢掉，让它退回原名。
+     */
+    private static void dropSeededRenamesForKeptEntries(
+            Map<String, String> entryNameMap,
+            List<KeepXmlParser.KeepResource> keepRules
+    ) {
+        if (keepRules.isEmpty() || entryNameMap.isEmpty()) {
+            return;
+        }
+        entryNameMap.keySet().removeIf(key -> {
+            int slash = key.indexOf('/');
+            if (slash <= 0 || slash == key.length() - 1) {
+                return false;
+            }
+            String type = key.substring(0, slash);
+            String name = key.substring(slash + 1);
+            return !KeepFilter.INSTANCE.shouldObfuscate(type, name, keepRules);
+        });
     }
 
     private static Map<String, String> collectFilePathMappings(

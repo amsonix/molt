@@ -70,7 +70,7 @@ fi
 # ---------------------------------------------------------------- 3. app 通道
 step "3/6 app 通道：APK + AAB"
 if "$GRADLEW" -p "$SAMPLE" :app:assembleGoogleRelease :app:bundleGoogleRelease \
-    --console=plain > /tmp/molt-regression-app.log 2>&1; then
+    --console=plain -Dorg.gradle.jvmargs=-Xmx3g > /tmp/molt-regression-app.log 2>&1; then
   ok "APK + AAB 构建通过"
   APK="$SAMPLE/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk"
   if [ -f "$APK" ]; then
@@ -97,7 +97,7 @@ fi
 # ---------------------------------------------------------------- 4. 整包 AAR
 step "4/6 library 整包（mode=merge）：fat AAR"
 if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \
-    --console=plain > /tmp/molt-regression-fat.log 2>&1; then
+    --console=plain -Dorg.gradle.jvmargs=-Xmx3g > /tmp/molt-regression-fat.log 2>&1; then
   AAR="$SAMPLE/library/build/molt-aar/release/library-1.0.0.aar"
   if [ -f "$AAR" ]; then
     ok "整包 AAR 构建通过"
@@ -120,7 +120,7 @@ fi
 # ---------------------------------------------------------------- 5. 单模块 AAR
 step "5/6 library 单模块（mode=single）：无依赖模块"
 if "$GRADLEW" -p "$SAMPLE" :solo:moltAarPackageRelease \
-    --console=plain > /tmp/molt-regression-single.log 2>&1; then
+    --console=plain -Dorg.gradle.jvmargs=-Xmx3g > /tmp/molt-regression-single.log 2>&1; then
   SOLO="$SAMPLE/solo/build/molt-aar/release/solo-1.0.0.aar"
   if [ -f "$SOLO" ]; then
     ok "单模块 AAR 构建通过"
@@ -136,7 +136,7 @@ fi
 # 负向：有工程依赖却用 single → 必须失败
 step "5b 单模块负向：有工程依赖时应当失败"
 if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease -PmoltForceSingle \
-    --console=plain > /tmp/molt-regression-single-negative.log 2>&1; then
+    --console=plain -Dorg.gradle.jvmargs=-Xmx3g > /tmp/molt-regression-single-negative.log 2>&1; then
   bad "有工程依赖的单模块模式竟然成功了（应当 fail）"
 else
   if grep -q "未合并的工程依赖" /tmp/molt-regression-single-negative.log; then
@@ -190,7 +190,7 @@ EOF
 EOF
   if "$GRADLEW" -p "$SAMPLE" :library:moltPublishAarPackageReleaseToMavenLocal \
       --console=plain > /tmp/molt-regression-publish.log 2>&1; then
-    if (cd "$CONSUMER_DIR" && ./gradlew :app:assembleDebug --console=plain --refresh-dependencies \
+    if (cd "$CONSUMER_DIR" && ./gradlew :app:assembleDebug --console=plain --refresh-dependencies -Dorg.gradle.jvmargs=-Xmx2g \
         > /tmp/molt-regression-consumer.log 2>&1); then
       ok "宿主工程消费 AAR 编译通过（keep 资源可解析）"
     else

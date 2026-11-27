@@ -90,6 +90,37 @@ class ApkResourceTableRewriterTest {
         assertNotEquals("dmx9", plan.entryNameMap["dimen/other"])
     }
 
+    @Test
+    fun createPlan_keepRuleOverridesStaleIncrementalSeed() {
+        // 场景：资源以前没被 keep，改名后写进了 resources-mapping.txt；
+        // 之后用户把它加进 keep.xml。旧名字不能盖过新 keep 规则，否则用户必须
+        // 手动删 mapping 才能恢复原名。
+        val incremental = ResourceMapping()
+        incremental.resourceMapping["string/lib_name"] = "sclwp5"
+        incremental.resourceMapping["string/other"] = "oth12"
+        val table = Resources.ResourceTable.newBuilder()
+            .addPackage(
+                Resources.Package.newBuilder()
+                    .setPackageName("com.example")
+                    .addType(
+                        Resources.Type.newBuilder()
+                            .setName("string")
+                            .addEntry(resourceEntry(EntrySpec("lib_name", "res/values/strings.xml")))
+                            .addEntry(resourceEntry(EntrySpec("other", "res/values/strings.xml"))),
+                    ),
+            )
+            .build()
+        val plan = ApkResourceTableRewriter.createPlan(
+            table,
+            listOf(KeepXmlParser.KeepResource("string", "lib_name")),
+            "file",
+            Random(7),
+            incremental,
+        )
+        assertFalse("keep 的条目不应保留旧 seed", plan.entryNameMap.containsKey("string/lib_name"))
+        assertEquals("旧 seed 对未 keep 的条目仍然生效", "oth12", plan.entryNameMap["string/other"])
+    }
+
     private fun createPlan(
         table: Resources.ResourceTable,
         mode: String = "default",
