@@ -1,8 +1,21 @@
+# Feature Probe
+#
+# 触发矩阵：
+#   push(main) / pull_request  -> unit + feature-probe-gate(+agp802)
+#   push(v* tag)               -> 以上 + runtime-smoke(api 30/36 模拟器) + release-gate
+#   schedule(每天 3 点) / 手动 -> 全部（nightly / cross-agp / weekly / runtime-smoke）
+#
+# 发版纪律：**打 tag 会让 runtime-smoke 在模拟器上真的装包启动**，`release-gate` 只有它
+# 也绿了才会绿。这条是"混淆后的代码能跑"的唯一自动化证据，不要跳过。
+# 兜底：若 runner 的 KVM 不可用导致模拟器起不来（job 失败于 emulator 启动而非断言），
+# 按 RELEASE-CHECKLIST.local.md 手工在真机上过一遍，并在发版说明里注明。
 name: Feature Probe
 
 on:
   push:
     branches: [main]
+    # 发版 tag 必须跑全量探针：否则"唯一能证明混淆后能跑"的检查在发布时一次都不会执行。
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
   schedule:
@@ -160,7 +173,11 @@ jobs:
             --no-daemon
 
   runtime-smoke:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # 定时/手动照旧；打 v* tag 时**必须**跑——这是发版前的运行时证据。
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     needs: unit
     strategy:
@@ -209,6 +226,17 @@ jobs:
             plugin/build/test-results/moltObfuscateFeatureProbeTest/
             plugin/build/reports/tests/moltObfuscateFeatureProbeTest/
           if-no-files-found: ignore
+
+  # 发版闸门：只在 v* tag 上执行，把三条必须绿的检查聚成一个可保护的分支规则目标。
+  release-gate:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    needs: [unit, feature-probe-gate, runtime-smoke]
+    steps:
+      - name: All release checks passed
+        run: |
+          echo "release ${GITHUB_REF_NAME}: unit + feature-probe-gate + runtime-smoke 全部通过"
+          echo "运行时证据：runtime-smoke 在 api 30 / 36 的模拟器上装包启动过，日志断言通过。"
 
   feature-probe-weekly:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
