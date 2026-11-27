@@ -50,7 +50,7 @@ internal class AarResValuesMerger(
                 continue
             }
             if (existing.signature == signature) continue
-            if (policy == AarResourceConflictPolicy.HOST_WINS) {
+            if (policy == AarResourceConflictPolicy.FIRST_WINS) {
                 report.overridden("${key.resourceKey} (${qualifierLabel(key.qualifier)}): ${sourceLabel} < ${existing.source}")
                 continue
             }

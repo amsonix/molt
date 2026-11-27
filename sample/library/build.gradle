@@ -3,6 +3,10 @@ plugins {
     id 'io.github.amsonix.molt'
 }
 
+group = 'com.example.shell.lib'
+version = '1.0.0'
+
+
 android {
     namespace 'com.example.shell.lib'
     compileSdk 33
@@ -54,7 +58,6 @@ molt {
 
     aarPackage {
         enabled.set(true)
-        version.set('1.0.0')
-        r8Enabled.set(true)
+        minify.set(true)
     }
 }
