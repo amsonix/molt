@@ -75,7 +75,9 @@ internal object AarClassRenamer {
                         if (mapped != null || needsFieldRewrite || stringEncrypt != null ||
                             perturb != null || assetsCallSite != null
                         ) {
-                            val writer = ClassWriter(0)
+                            // COMPUTE_MAXS：assets 调用点改写会临时多压两层（DUP2_X1），
+                            // 原来的 max_stack 可能不够；只重算 maxs、不动栈帧映射。
+                            val writer = ClassWriter(ClassWriter.COMPUTE_MAXS)
                             var visitor: ClassVisitor = ClassRemapper(writer, remapper)
                             if (assetsCallSite != null) {
                                 visitor = AarAssetsCallSiteVisitor(visitor, assetsCallSite, reader.className)

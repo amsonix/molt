@@ -88,7 +88,9 @@ ok "APK：$(basename "$APK")（$(wc -c < "$APK" | tr -d ' ') bytes）"
 crash_now=""
 echo "== ${MODE} 通道真机验收 =="
 
-"$ADB" logcat -c >/dev/null 2>&1
+# 清**所有** buffer：只清 main 时，crash buffer 里上一次的 FATAL 会被当成这次的失败，
+# 表现为"刚启动就判崩"（真机上就先踩了：crash buffer 还留着上一轮 VerifyError）
+"$ADB" logcat -b all -c >/dev/null 2>&1 || "$ADB" logcat -c >/dev/null 2>&1
 install_out=$(adb_retry 3 "$ADB" install -r "$APK") || true
 case "$install_out" in
   *Success*) ok "安装成功" ;;
@@ -97,7 +99,16 @@ esac
 
 # 清掉旧进程，确保这次看到的是新启动
 adb_retry 2 "$ADB" shell am force-stop "$PKG" >/dev/null 2>&1 || true
-start_out=$(adb_retry 3 "$ADB" shell am start -W -n "$PKG/.MainActivity") || true
+
+# launcher 名不能硬编码：app 通道开了组件改名后 MainActivity 会变成 e1.pc3 之类的短名。
+# 从设备侧解析（真机上第一次跑就是栽在这：Error type 3, Activity class ... does not exist）。
+resolved=$(adb_retry 2 "$ADB" shell cmd package resolve-activity --brief "$PKG" 2>/dev/null | tail -1 | tr -d '\r')
+activity="${resolved#*/}"
+if [ -z "$activity" ] || [ "$activity" = "$resolved" ]; then
+  activity=".MainActivity"
+fi
+ok "launcher: $activity"
+start_out=$(adb_retry 3 "$ADB" shell am start -W -n "$PKG/$activity") || true
 
 # 轮询到出现期望标记为止（最长 45 秒）；一旦看到 FATAL 立刻停止等待，别白等。
 log=""
@@ -106,10 +117,17 @@ while [ "$SECONDS" -lt "$deadline" ]; do
   sleep 1
   log=$(adb_retry 2 "$ADB" logcat -d -s molt-acceptance 2>/dev/null || true)
   crash_now=$(adb_retry 2 "$ADB" logcat -d -b crash 2>/dev/null || true)
-  case "$log" in
-    *keep-resource=*sdk-*) break ;;
-    *reflect=ok*spi=ok*) break ;;
-  esac
+  # 等到"最后那条断言"出现为止。之前用 `*sdk-*` 判停，而 `sdk-component=` 就含 `sdk-`，
+  # 于是启动主组件的那行日志还没刷出来就提前退出了（真机上表现为误报"组件启动失败"）。
+  if [ "$MODE" = "aar" ]; then
+    case "$log" in
+      *sdk-start=*) break ;;
+    esac
+  else
+    case "$log" in
+      *spi=*) break ;;
+    esac
+  fi
   case "$crash_now" in
     *FATAL*) break ;;   # 已经崩了，再等也没用
   esac

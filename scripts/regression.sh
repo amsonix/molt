@@ -366,6 +366,8 @@ public class MainActivity extends Activity {
                 try {
                     startActivity(new Intent().setClassName(getPackageName(), sdkComponent));
                     report.append("sdk-start=ok\n");
+                    // 成功也要打日志：脚本断言看的是 logcat，不是界面文本
+                    Log.i(TAG, "sdk-start=ok");
                 } catch (Throwable error) {
                     report.append("sdk-start=FAILED\n");
                     Log.e(TAG, "sdk-start=FAILED", error);

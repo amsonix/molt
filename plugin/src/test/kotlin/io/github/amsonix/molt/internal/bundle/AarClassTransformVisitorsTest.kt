@@ -99,6 +99,72 @@ class AarClassTransformVisitorsTest {
         )
     }
 
+    @Test
+    fun doesNotRewriteInsideDependencyFogAssetsCopy() {
+        // 整包合并后，依赖模块也会各有一份 <dep-pkg>.shell.fogassets.X。
+        // 它们内部的 getAssets().open() 是解密实现，被改写就会变成对**入口类**的自调用，
+        // 产出的 AAR 一启动就 VerifyError（Pixel 4 / Android 13 实测）。
+        val dir = Files.createTempDirectory("molt-aar-fog-guard").toFile()
+        val input = File(dir, "in.jar")
+        val output = File(dir, "out.jar")
+        JarOutputStream(input.outputStream().buffered()).use { jar ->
+            jar.putNextEntry(JarEntry("fixture/res/shell/fogassets/Fog2.class"))
+            jar.write(assetReaderClass("fixture/res/shell/fogassets/Fog2"))
+            jar.closeEntry()
+        }
+
+        AarClassRenamer.rewriteJar(
+            input,
+            output,
+            RenameMapping.fromForward(emptyMap()),
+            assetsCallSite = AarAssetsCallSiteConfig("Lfixture/lib/shell/fogassets/Fog1;"),
+        )
+
+        val calls = collectMethodInsns(
+            readClass(output, "fixture/res/shell/fogassets/Fog2.class"),
+        )
+        assertTrue(
+            "依赖模块自己的 FogAssets 内部必须保留 AssetManager.open：$calls",
+            calls.any {
+                it.second == "android/content/AssetManager" || it.second == "android/content/res/AssetManager"
+            },
+        )
+        assertFalse(
+            "不得改写成对入口 FogAssets 的调用（会自递归）：$calls",
+            calls.any {
+                it.first == org.objectweb.asm.Opcodes.INVOKESTATIC &&
+                    it.second == "fixture/lib/shell/fogassets/Fog1"
+            },
+        )
+    }
+
+    @Test
+    fun assetsRewriteKeepsStackBalanced() {
+        // 曾经的 bug：参数已在栈上，却先 POP 再 invokestatic，
+        // 弹掉的是 path 而不是 AssetManager → VerifyError。
+        // 正确做法是 SWAP;POP（1 参）后再 invokestatic。
+        val dir = Files.createTempDirectory("molt-aar-callsite-stack").toFile()
+        val input = File(dir, "in.jar")
+        val output = File(dir, "out.jar")
+        JarOutputStream(input.outputStream().buffered()).use { jar ->
+            jar.putNextEntry(JarEntry("fixture/lib/Reader.class"))
+            jar.write(assetReaderClass("fixture/lib/Reader"))
+            jar.closeEntry()
+        }
+        AarClassRenamer.rewriteJar(
+            input,
+            output,
+            RenameMapping.fromForward(emptyMap()),
+            assetsCallSite = AarAssetsCallSiteConfig("Lfixture/lib/shell/fogassets/Fog1;"),
+        )
+
+        val opcodes = collectOpcodes(readClass(output, "fixture/lib/Reader.class"))
+        val swapIndex = opcodes.indexOf(org.objectweb.asm.Opcodes.SWAP)
+        assertTrue("改写必须用 SWAP 丢掉 receiver：$opcodes", swapIndex >= 0)
+        val popIndex = opcodes.drop(swapIndex).indexOf(org.objectweb.asm.Opcodes.POP) + swapIndex
+        assertTrue("SWAP 之后应紧跟 POP：$opcodes", popIndex == swapIndex + 1)
+    }
+
     private fun jarWithSecretClass(tag: String): Pair<File, File> {
         val dir = Files.createTempDirectory("molt-aar-visitors-$tag").toFile()
         val input = File(dir, "in.jar")
@@ -123,9 +189,11 @@ class AarClassTransformVisitorsTest {
         return writer.toByteArray()
     }
 
-    private fun assetReaderClass(): ByteArray {
+    private fun assetReaderClass(
+        className: String = "fixture/lib/Reader",
+    ): ByteArray {
         val writer = ClassWriter(0)
-        writer.visit(V1_8, ACC_PUBLIC, "fixture/lib/Reader", null, "java/lang/Object", null)
+        writer.visit(V1_8, ACC_PUBLIC, className, null, "java/lang/Object", null)
         val method = writer.visitMethod(
             ACC_PUBLIC or ACC_STATIC,
             "read",
@@ -148,6 +216,24 @@ class AarClassTransformVisitorsTest {
         method.visitEnd()
         writer.visitEnd()
         return writer.toByteArray()
+    }
+
+    private fun collectOpcodes(bytes: ByteArray): List<Int> {
+        val result = mutableListOf<Int>()
+        ClassReader(bytes).accept(object : ClassVisitor(ASM9) {
+            override fun visitMethod(
+                access: Int,
+                name: String?,
+                descriptor: String?,
+                signature: String?,
+                exceptions: Array<out String?>?,
+            ): MethodVisitor = object : MethodVisitor(ASM9) {
+                override fun visitInsn(opcode: Int) {
+                    result += opcode
+                }
+            }
+        }, 0)
+        return result
     }
 
     private fun collectMethodInsns(bytes: ByteArray): List<Triple<Int, String, String>> {
