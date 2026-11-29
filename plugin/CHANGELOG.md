@@ -4,6 +4,12 @@
 
 ### 验证
 
+- **M1 Baseline Profile 实测（真实工程 + 真机）**：OnePlus Android 16，10 次冷启动中位数。
+  `speed-profile` vs `verify`：带 molt 818→798 ms（−2.4%），原包 881→812.5 ms（−7.8%）；
+  全量 AOT 参考 714.5 / 722 ms。molt 前后在同等编译状态下差异在噪声内。
+  口径限制已写入 `docs/ACCEPTANCE` §6.2：跨安装的 `verify` 基线本身相差 63 ms，
+  两个百分比不可直接比较，只有同一构建内部的比值可靠。
+
 - **修复：真实工程 release 构建被 package-private 检查拦下**。根因是 post-R8 路径用
   `RenameMapping.resolve`（带「嵌套类跟随外层」回退）给 R8 短名建别名，把组件内部的 lambda
   从默认包搬进组件的新包，触发 `DexClassPublicizeCollector`。
