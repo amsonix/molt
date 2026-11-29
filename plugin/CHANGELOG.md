@@ -4,6 +4,11 @@
 
 ### 验证
 
+- **M4 真机 ROM 差异：通过**。第二台设备 OnePlus PJE110（Android 16 / API 36，ColorOS 非原生 ROM）
+  上跑完 app 通道（反射 + ServiceLoader）与 AAR 通道 debug/release 三段，全部通过；
+  回归 `--runtime` 23 项通过。与 Pixel 4（Android 13 / API 33）结果一致，
+  说明改动没有依赖原生 ROM 的特定行为
+
 - **修复：整包 AAR 在真机上一启动就 `VerifyError`**（Pixel 4 / Android 13 实测）。两个叠加缺陷：
   ① 资产读取改写只跳过**入口**模块的 `shell.fogassets` 类，依赖模块生成的同名副本被改写，
   于是它内部的 `getAssets().open()` 变成对入口类的自调用；

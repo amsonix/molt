@@ -71,7 +71,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **R9** | provider 初始化 | AAR 的 `ContentProvider`（解密入口）随进程启动初始化，无 `ClassNotFoundException` | **自动**（需设备） | `runtime-acceptance.sh`（崩溃即失败） |
 | **R10** | 宿主 release 运行时 | 装宿主 **release**（开 R8）包，R7–R9 与 debug 一致 | **自动**（需设备） | `regression.sh --runtime`（含 debug + release 两段） |
 
-**真机执行记录**：2026-11-29，Pixel 4（Android 13 / API 33），R1–R10 全部通过。首次执行发现并修复了整包 AAR 的 `VerifyError`（详见 §6）。
+**真机执行记录**：2026-11-29，两台设备 R1–R10 全部通过——Pixel 4（Android 13 / API 33，原生）与 OnePlus PJE110（Android 16 / API 36，非原生 ROM）。首次执行发现并修复了整包 AAR 的 `VerifyError`（详见 §6）。
 
 **运行入口**：
 
@@ -97,7 +97,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **M1** | Baseline Profile **实际收益** | 需要 ART 采样 + 启动耗时对比，模拟器拿不到可信数值 | 真机冷启动对比（有/无 profile），或 `cmd package dump` 确认 profile 生效 | 记录机型和两次启动耗时 |
 | **M2** | Crashlytics **上传成功** | 需要 Firebase 后端 | 触发一次崩溃，确认线上控制台能解出可读栈 | 贴控制台截图/链接 |
 | **M3** | **真实工程**跑通 | 自有 App 的 flavors / 三方 AAR / JNI / 动态特性，sample 无法穷举 | 用目标工程依赖本版本，构建 + 装包 + 走关键路径 | 记录工程规模、执行结果 |
-| **M4** | 真机 ROM 差异 | 需要多厂商设备 | 至少一台非原生 ROM 设备跑 R1–R9 | 记录机型 / Android 版本 |
+| **M4** | 真机 ROM 差异 | 已于 2026-11-29 在 OnePlus PJE110（Android 16，非原生 ROM）完成 | 已完成 | OnePlus / API 36 / 三段全过 |
 | **M5** | 首次真实执行 | 已于 2026-11-29 在 Pixel 4（Android 13）完成，详见 §6 | 已完成 | Pixel 4 / API 33 / 三段全过 |
 
 ---
@@ -168,21 +168,22 @@ git push origin v1.3.0
 
 ## 6. 真机验证记录
 
-| 项 | 值 |
-|---|---|
-| 日期 | 2026-11-29 |
-| 设备 | Pixel 4（`flame`），序列号 `9B151FFAZ00HAP` |
-| 系统 | Android 13（API 33），厂商 Google |
-| 命令 | `./scripts/regression.sh --fast --runtime`（含 `--consumer` 生成的宿主工程） |
+| 项 | 设备 A | 设备 B（M4：非原生 ROM） |
+|---|---|---|
+| 日期 | 2026-11-29 | 2026-11-29 |
+| 设备 | Pixel 4（`flame`） | OnePlus PJE110（`OP5CF9L1`） |
+| 系统 | Android 13（API 33），Google 原生 | Android 16（API 36），`PJE110_16.0.5.1301(CN01)` |
+| 命令 | `./scripts/regression.sh --fast --runtime` | 同左 |
+| 结果 | 23 项通过 · 0 失败 | 23 项通过 · 0 失败 |
 
-| 阶段 | 结果 |
-|---|---|
-| app 通道：反射入口（`Class.forName` + `invoke`） | ✅ |
-| app 通道：ServiceLoader 入口（`META-INF/services`） | ✅ |
-| AAR 通道 debug：keep 资源按名可查 / 改名组件可启动 / provider 初始化 | ✅ |
-| AAR 通道 release：宿主开 R8 + consumer rules 下同样三段 | ✅ |
-| 回归汇总 | 23 项通过 · 0 失败 |
-| 单元测试 | 296 条 · 0 失败 · 14 跳过 |
+| 阶段 | Pixel 4 / Android 13 | OnePlus / Android 16 |
+|---|---|---|
+| app 通道：反射入口（`Class.forName` + `invoke`） | ✅ | ✅ |
+| app 通道：ServiceLoader 入口（`META-INF/services`） | ✅ | ✅ |
+| AAR 通道 debug：keep 资源 / 改名组件 / provider 初始化 | ✅ | ✅ |
+| AAR 通道 release：宿主开 R8 + consumer rules 下同样三段 | ✅ | ✅ |
+| 回归汇总 | 23 项通过 · 0 失败 | 23 项通过 · 0 失败 |
+| 单元测试 | 296 条 · 0 失败 · 14 跳过 | 同左（与设备无关） |
 
 **首次执行发现的问题**（都已修复并带回归）：
 
