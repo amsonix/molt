@@ -4,6 +4,17 @@
 
 ### 验证
 
+- **修复：整包 AAR 在真机上一启动就 `VerifyError`**（Pixel 4 / Android 13 实测）。两个叠加缺陷：
+  ① 资产读取改写只跳过**入口**模块的 `shell.fogassets` 类，依赖模块生成的同名副本被改写，
+  于是它内部的 `getAssets().open()` 变成对入口类的自调用；
+  ② 改写时 `POP` 弹错了操作数（参数已在栈上，POP 掉的是 path，留下 AssetManager），
+     `open(String)` 收到 AssetManager → 校验器拒绝。改成 `SWAP;POP`（1 参）/ `DUP2_X1;POP2;POP`（2 参），
+  并把 `ClassWriter` 改为 `COMPUTE_MAXS`（临时多压两层需要重算 max_stack）。
+  新增两条单测（依赖模块副本不被改写、栈操作序列含 SWAP;POP），反向验证过会红
+- **真机验收脚本的三处假设错误**（只有真跑才会暴露）：launcher 名硬编码 `.MainActivity`
+  （组件改名后叫 `e1.pc3`）、等日志用 `sdk-` 判停（`sdk-component=` 就含它，提前退出）、
+  只清 main buffer（crash buffer 里的旧 FATAL 被当成本次失败）；宿主成功启动组件时也不打日志
+
 - **AGP 矩阵补上 single 模式**：新增 `smoke_librarySingleModeFailsOnCrossModuleReference`——
   同一个三模块夹具（library 引用 resources 的 `@color/dep_color`），把 mode 换成 single 后
   必须**构建失败**且错误里点名 `dep_color`。四档（8.0.2 / 8.5.1 / 8.13.2 / 9.3.1）全过；

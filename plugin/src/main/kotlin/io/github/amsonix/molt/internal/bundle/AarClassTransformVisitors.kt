@@ -10,6 +10,9 @@ import org.objectweb.asm.Opcodes.INVOKESTATIC
 import org.objectweb.asm.Opcodes.INVOKEVIRTUAL
 import org.objectweb.asm.Opcodes.NOP
 import org.objectweb.asm.Opcodes.POP
+import org.objectweb.asm.Opcodes.POP2
+import org.objectweb.asm.Opcodes.DUP2_X1
+import org.objectweb.asm.Opcodes.SWAP
 
 /**
  * class 文件层的字符串加密：LDC(String) -> LDC(cipher) + INVOKESTATIC Fog.d。
@@ -112,7 +115,10 @@ internal class AarAssetsCallSiteVisitor(
     ): MethodVisitor? {
         val mv = super.visitMethod(access, name, descriptor, signature, exceptions) ?: return null
         // FogAssets 自身的 getAssets().open() 是解密实现，不能自递归。
-        if (currentClass == fogOwner) return mv
+        // 注意：整包合并后可能有**多个** namespace 的副本（入口模块 + 各依赖模块各生成一份），
+        // 只比对 fogOwner 会漏掉依赖模块那份——那时它会被改写成对入口类的调用，
+        // 产出的 AAR 一启动就 VerifyError（Pixel 4 / Android 13 实测）。
+        if (isFogAssetsClass(currentClass) || currentClass == fogOwner) return mv
         return object : MethodVisitor(ASM9, mv) {
             override fun visitMethodInsn(
                 opcode: Int,
@@ -129,14 +135,33 @@ internal class AarAssetsCallSiteVisitor(
                     super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)
                     return
                 }
-                // invokevirtual 栈：[AssetManager, path, (mode)]；invokestatic 只需 [path, (mode)]
-                super.visitInsn(POP)
+                // invokevirtual 栈：[AssetManager, path, (mode)]，invokestatic 只要 [path, (mode)]。
+                // 直接 POP 弹掉的是 **path**（参数已在栈上），会留下 [AssetManager] 传给
+                // open(String) → VerifyError。1 参用 SWAP;POP；2 参用 DUP2_X1;POP2;POP。
+                when (descriptor) {
+                    "(Ljava/lang/String;)Ljava/io/InputStream;" -> {
+                        super.visitInsn(SWAP)
+                        super.visitInsn(POP)
+                    }
+                    "(Ljava/lang/String;I)Ljava/io/InputStream;" -> {
+                        super.visitInsn(DUP2_X1)
+                        super.visitInsn(POP2)
+                        super.visitInsn(POP)
+                    }
+                }
                 super.visitMethodInsn(INVOKESTATIC, fogOwner, "open", descriptor, false)
             }
         }
     }
 
     private companion object {
+
+        /** 任何 `<pkg>.shell.fogassets.<Class>` 都算——依赖模块也会各自生成一份。 */
+        fun isFogAssetsClass(internalName: String): Boolean {
+            val name = internalName.removePrefix("L").removeSuffix(";")
+            return name.contains("/shell/fogassets/")
+        }
+
         val OPEN_DESCRIPTORS = setOf(
             "(Ljava/lang/String;)Ljava/io/InputStream;",
             "(Ljava/lang/String;I)Ljava/io/InputStream;",
