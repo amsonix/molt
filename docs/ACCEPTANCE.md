@@ -69,6 +69,9 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **R9** | Provider initialization | the AAR's `ContentProvider` initializes on process start | **auto** (device) | `runtime-acceptance.sh` |
 | **R10** | Host **release** runtime | release (R8 on) host behaves like debug for R7–R9 | **auto** (device) | `regression.sh --runtime` (debug + release passes) |
 
+**First device run**: 2026-11-29, Pixel 4 (Android 13 / API 33) — R1–R10 all passed. It exposed and fixed a
+`VerifyError` in the merged AAR (see §6).
+
 ```bash
 ./scripts/regression.sh --consumer --runtime   # R1–R10 (debug pass + release pass)
 ./scripts/runtime-acceptance.sh --release      # R10 only
@@ -90,7 +93,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **M2** | Crashlytics **upload** | needs the Firebase backend | trigger a crash, confirm the console deobfuscates the stack | screenshot / link |
 | **M3** | **Your own project** | flavors, third-party AARs, JNI, dynamic features — a sample cannot cover them | depend on this version, build, install, exercise key paths | project size + result |
 | **M4** | Vendor ROM differences | needs several devices | run R1–R9 on at least one non-stock ROM | model + Android version |
-| **M5** | First real execution | the device-side checks have never actually run (see §4) | trigger CI `workflow_dispatch` once, or run `--consumer --runtime` | run link / log |
+| **M5** | First real execution | done on 2026-11-29 on a Pixel 4 (Android 13); see §6 | done | Pixel 4 / API 33 / all three phases passed |
 
 ---
 
@@ -135,11 +138,11 @@ git tag -a v1.3.0 -m "molt 1.3.0" && git push origin v1.3.0
 
 ---
 
-## 4. Known unverified items (stated honestly)
+## 4. Known issues and unverified items (stated honestly)
 
 | Item | Status | Impact |
 |---|---|---|
-| **M5 first real execution** | **not done** — F19 and `runtime-acceptance.sh` have never run on any device/emulator | R1–R9 are "unverified code" until this happens |
+| `VerifyError` in the merged AAR | **fixed** (`1e1e70d`): the asset-rewrite guard missed dependency-module FogAssets copies, and `POP` dropped the wrong operand | found by the first device run; two unit tests now guard it |
 | F19 preset had a configuration bug | fixed (`assetsEncrypt` closure vs dotted form), caught by the build-only row `F20` | proves "CI green ≠ runtime works" |
 | AGP matrix runs on schedule/manual only | not in PR, not in the release gate (20–30 min cold) | the release itself is not cross-version verified; rely on the latest scheduled run |
 
@@ -154,3 +157,32 @@ git tag -a v1.3.0 -m "molt 1.3.0" && git push origin v1.3.0
 | Does passing on the emulator imply real-device safety? | Only that no API is hard-coded; **not** vendor-ROM compatibility (M4) |
 | Does passing on the sample imply my project works? | No, the sample only covers shapes (M3) |
 | How do we know assertions can fail? | G20 mutation check; only a gate dependency makes it continuous |
+
+---
+
+## 6. Device verification record
+
+| Field | Value |
+|---|---|
+| Date | 2026-11-29 |
+| Device | Pixel 4 (`flame`), serial `9B151FFAZ00HAP` |
+| OS | Android 13 (API 33), Google |
+| Command | `./scripts/regression.sh --fast --runtime` (with the `--consumer` host project) |
+
+| Phase | Result |
+|---|---|
+| app channel: reflection (`Class.forName` + `invoke`) | ✅ |
+| app channel: ServiceLoader (`META-INF/services`) | ✅ |
+| AAR channel debug: keep resource by name / renamed component launches / provider init | ✅ |
+| AAR channel release: same three with host R8 + consumer rules | ✅ |
+| Regression summary | 23 passed · 0 failed |
+| Unit tests | 296 · 0 failed · 14 skipped |
+
+**Issues found by the first run** (all fixed, with regression tests):
+
+1. Merged AAR crashed at startup with `VerifyError` in `...shell.fogassets.Fvnp1.open(String)` —
+   the asset rewrite guard only matched the entry module's FogAssets class, so dependency copies were
+   rewritten into a self-call; and `POP` dropped the argument instead of the receiver. Fixed in `1e1e70d`.
+2. Three wrong assumptions in the acceptance script itself: hard-coded launcher name, `sdk-` as a
+   log-stop condition, and clearing only the main logcat buffer.
+3. The host app logged nothing on successfully starting the SDK component, so the assertion could never match.
