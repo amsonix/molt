@@ -69,8 +69,9 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **R9** | Provider initialization | the AAR's `ContentProvider` initializes on process start | **auto** (device) | `runtime-acceptance.sh` |
 | **R10** | Host **release** runtime | release (R8 on) host behaves like debug for R7–R9 | **auto** (device) | `regression.sh --runtime` (debug + release passes) |
 
-**First device run**: 2026-11-29, Pixel 4 (Android 13 / API 33) — R1–R10 all passed. It exposed and fixed a
-`VerifyError` in the merged AAR (see §6).
+**Device runs**: 2026-11-29, R1–R10 passed on two devices — Pixel 4 (Android 13 / API 33, stock) and
+OnePlus PJE110 (Android 16 / API 36, non-stock ROM). The first run exposed and fixed a `VerifyError`
+in the merged AAR (see §6).
 
 ```bash
 ./scripts/regression.sh --consumer --runtime   # R1–R10 (debug pass + release pass)
@@ -92,7 +93,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **M1** | Baseline Profile **benefit** | needs ART sampling; emulator numbers are not trustworthy | cold-start comparison on a real device, or `cmd package dump` | device model + two timings |
 | **M2** | Crashlytics **upload** | needs the Firebase backend | trigger a crash, confirm the console deobfuscates the stack | screenshot / link |
 | **M3** | **Your own project** | flavors, third-party AARs, JNI, dynamic features — a sample cannot cover them | depend on this version, build, install, exercise key paths | project size + result |
-| **M4** | Vendor ROM differences | needs several devices | run R1–R9 on at least one non-stock ROM | model + Android version |
+| **M4** | Vendor ROM differences | done on 2026-11-29 on a OnePlus PJE110 (Android 16, non-stock ROM) | done | OnePlus / API 36 / all three phases passed |
 | **M5** | First real execution | done on 2026-11-29 on a Pixel 4 (Android 13); see §6 | done | Pixel 4 / API 33 / all three phases passed |
 
 ---
@@ -162,21 +163,22 @@ git tag -a v1.3.0 -m "molt 1.3.0" && git push origin v1.3.0
 
 ## 6. Device verification record
 
-| Field | Value |
-|---|---|
-| Date | 2026-11-29 |
-| Device | Pixel 4 (`flame`), serial `9B151FFAZ00HAP` |
-| OS | Android 13 (API 33), Google |
-| Command | `./scripts/regression.sh --fast --runtime` (with the `--consumer` host project) |
+| Field | Device A | Device B (M4: non-stock ROM) |
+|---|---|---|
+| Date | 2026-11-29 | 2026-11-29 |
+| Device | Pixel 4 (`flame`) | OnePlus PJE110 (`OP5CF9L1`) |
+| OS | Android 13 (API 33), Google stock | Android 16 (API 36), `PJE110_16.0.5.1301(CN01)` |
+| Command | `./scripts/regression.sh --fast --runtime` | same |
+| Result | 23 passed · 0 failed | 23 passed · 0 failed |
 
-| Phase | Result |
-|---|---|
-| app channel: reflection (`Class.forName` + `invoke`) | ✅ |
-| app channel: ServiceLoader (`META-INF/services`) | ✅ |
-| AAR channel debug: keep resource by name / renamed component launches / provider init | ✅ |
-| AAR channel release: same three with host R8 + consumer rules | ✅ |
-| Regression summary | 23 passed · 0 failed |
-| Unit tests | 296 · 0 failed · 14 skipped |
+| Phase | Pixel 4 / Android 13 | OnePlus / Android 16 |
+|---|---|---|
+| app channel: reflection (`Class.forName` + `invoke`) | ✅ | ✅ |
+| app channel: ServiceLoader (`META-INF/services`) | ✅ | ✅ |
+| AAR channel debug: keep resource / renamed component / provider init | ✅ | ✅ |
+| AAR channel release: same three with host R8 + consumer rules | ✅ | ✅ |
+| Regression summary | 23 passed · 0 failed | 23 passed · 0 failed |
+| Unit tests | 296 · 0 failed · 14 skipped | same (device independent) |
 
 **Issues found by the first run** (all fixed, with regression tests):
 
