@@ -94,7 +94,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 
 | 编号 | 验收点 | 为什么不能自动 | 人工怎么做 | 记录要求 |
 |---|---|---|---|---|
-| **M1** | Baseline Profile **实际收益** | 需要 ART 采样 + 启动耗时对比，模拟器拿不到可信数值 | 真机冷启动对比（有/无 profile），或 `cmd package dump` 确认 profile 生效 | 记录机型和两次启动耗时 |
+| **M1** | Baseline Profile **实际收益** | 已于 2026-11-30 实测：OnePlus Android 16，10 次冷启动中位数 | 已完成 | profile 引导 AOT vs 无 AOT：**818→798 ms（−2.4%）**；全量 AOT 参考 714.5 ms |
 | **M2** | Crashlytics **上传成功** | 需要 Firebase 后端 | 触发一次崩溃，确认线上控制台能解出可读栈 | 贴控制台截图/链接 |
 | **M3** | **真实工程**跑通 | 已于 2026-11-30 完成：真实工程（AGP 9.3.1 / Gradle 9.5、多模块 + NDK + flavors + Baseline Profile + Crashlytics）release 构建通过并成功启动，见 §6.1 | 已完成 | 构建通过 · 组件已改名 · 启动无崩溃 |
 | **M4** | 真机 ROM 差异 | 已于 2026-11-29 在 OnePlus PJE110（Android 16，非原生 ROM）完成 | 已完成 | OnePlus / API 36 / 三段全过 |
@@ -246,3 +246,30 @@ IllegalStateException: Package-private DEX member access crosses packages after 
 
 **遗留（已记录，不影响结论）**：产物 dex 里仍残留 1 处旧组件名的字符串（Kotlin `@Metadata` 未随类改名同步），
 属既有行为，未被本次修改放大。
+
+---
+
+## 6.2 Baseline Profile 实测（M1，2026-11-30）
+
+| 项 | 值 |
+|---|---|
+| 设备 | OnePlus PJE110，Android 16（API 36） |
+| 方法 | 关动画；每次 `am force-stop` + `am start -W`，10 次取中位数；用 `cmd package compile -m <filter> -f` 显式控制编译状态 |
+| 两种构建 | 带 molt（组件/资源改名 + R8 产物后处理）与不带 molt，各测三种编译状态 |
+
+| 编译状态 | 带 molt | 不带 molt |
+|---|---|---|
+| `verify`（无 AOT） | 818 ms | 881 ms |
+| `speed-profile`（profile 引导） | **798 ms** | **812.5 ms** |
+| `speed`（全量 AOT，参考上界） | 714.5 ms | 722 ms |
+
+**结论**：
+
+1. **profile 生效且方向一致**：两种构建里 `speed-profile` 都明显快于 `verify`
+   （带 molt −2.4%，原包 −7.8%）。
+2. **收益是个位数百分比**：这个 App 的启动时间主要不在 profile 覆盖的代码路径上
+   （网络初始化、三方 SDK、native 库），profile 只覆盖其中一小段。
+3. **molt 没有引入启动开销**：`speed-profile` 下 798 vs 812.5 ms、`speed` 下 714.5 vs 722 ms，
+   差异在噪声内（甚至略微更快）。
+4. **口径限制（必须写明）**：跨安装比较有噪声——两次构建的 `verify` 基线本身差 63 ms（818 vs 881），
+   所以"profile 收益"的两个百分比不能直接互相比较；同一构建内部的 `speed-profile vs verify` 才是可靠口径。
