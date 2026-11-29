@@ -208,18 +208,22 @@ class MoltObfuscatePlugin : Plugin<Project> {
         wireShrinkKeepValidation(project, extension, androidComponents)
         wireReleaseMinifyValidation(project, extension, android, androidComponents)
 
+        // 与 library 侧一致：onVariants **即时注册**，任务块里只做 addAll。
+        // 之前把 onVariants 放进任务配置块：任务一旦被 realize（例如跑 `./gradlew tasks`）
+        // 就已经在 AGP 9 的变体回调之后，直接抛
+        // "It is too late to add actions as the callbacks already executed"。
+        val plans = mutableListOf<MoltVariantPlanEntry>()
+        androidComponents.onVariants { variant ->
+            plans += MoltVariantPlanEntry(
+                variantName = variant.name,
+                identity = variant.applicationId.orNull ?: "",
+                buildType = variant.buildType.orEmpty(),
+                minifyEnabled = android.buildTypes.findByName(variant.buildType.orEmpty())
+                    ?.isMinifyEnabled ?: false,
+            )
+        }
         project.tasks.register("moltPrintVariantPlan", MoltPrintVariantPlanTask::class.java) {
-            androidComponents.onVariants { variant ->
-                variantPlans.add(
-                    MoltVariantPlanEntry(
-                        variantName = variant.name,
-                        identity = variant.applicationId.orNull ?: "",
-                        buildType = variant.buildType.orEmpty(),
-                        minifyEnabled = android.buildTypes.findByName(variant.buildType.orEmpty())
-                            ?.isMinifyEnabled ?: false,
-                    ),
-                )
-            }
+            this.variantPlans.addAll(plans)
         }
 
         androidComponents.onVariants(androidComponents.selector().all()) { variant ->

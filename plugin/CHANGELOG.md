@@ -4,6 +4,14 @@
 
 ### 验证
 
+- **修复：`./gradlew tasks` 在 AGP 9 上直接配置失败**。`moltPrintVariantPlan` 的任务配置块里调用了
+  `androidComponents.onVariants`，任务一被 realize（跑 `tasks` 就会）就已过变体回调，
+  AGP 9 抛 `It is too late to add actions as the callbacks already executed`，
+  整个工程无法配置。改为与 library 侧一致的即时注册；并把该任务加进 smoke 探针
+- **真实工程接入（M3）**：配置阶段通过；release 构建被 `package-private member access crosses
+  packages after rename` 拦下——真实 R8 产物里存在同包 package-private 访问，
+  molt 改名后跨包即不合法。护栏本身正确，但需要在改名策略上给出退路（待处理）
+
 - **M4 真机 ROM 差异：通过**。第二台设备 OnePlus PJE110（Android 16 / API 36，ColorOS 非原生 ROM）
   上跑完 app 通道（反射 + ServiceLoader）与 AAR 通道 debug/release 三段，全部通过；
   回归 `--runtime` 23 项通过。与 Pixel 4（Android 13 / API 33）结果一致，
