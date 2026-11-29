@@ -71,6 +71,8 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **R9** | provider 初始化 | AAR 的 `ContentProvider`（解密入口）随进程启动初始化，无 `ClassNotFoundException` | **自动**（需设备） | `runtime-acceptance.sh`（崩溃即失败） |
 | **R10** | 宿主 release 运行时 | 装宿主 **release**（开 R8）包，R7–R9 与 debug 一致 | **自动**（需设备） | `regression.sh --runtime`（含 debug + release 两段） |
 
+**真机执行记录**：2026-11-29，Pixel 4（Android 13 / API 33），R1–R10 全部通过。首次执行发现并修复了整包 AAR 的 `VerifyError`（详见 §6）。
+
 **运行入口**：
 
 ```bash
@@ -96,7 +98,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **M2** | Crashlytics **上传成功** | 需要 Firebase 后端 | 触发一次崩溃，确认线上控制台能解出可读栈 | 贴控制台截图/链接 |
 | **M3** | **真实工程**跑通 | 自有 App 的 flavors / 三方 AAR / JNI / 动态特性，sample 无法穷举 | 用目标工程依赖本版本，构建 + 装包 + 走关键路径 | 记录工程规模、执行结果 |
 | **M4** | 真机 ROM 差异 | 需要多厂商设备 | 至少一台非原生 ROM 设备跑 R1–R9 | 记录机型 / Android 版本 |
-| **M5** | 首次真实执行 | 本仓库的设备侧验证从未真跑过（见 §4） | 手动触发一次 CI `workflow_dispatch` 或本地 `--consumer --runtime` | 贴 run 链接或日志 |
+| **M5** | 首次真实执行 | 已于 2026-11-29 在 Pixel 4（Android 13）完成，详见 §6 | 已完成 | Pixel 4 / API 33 / 三段全过 |
 
 ---
 
@@ -142,11 +144,11 @@ git push origin v1.3.0
 
 ---
 
-## 4. 当前已知的未验收项（诚实记录）
+## 4. 已知问题与未验收项（诚实记录）
 
 | 项 | 状态 | 影响 |
 |---|---|---|
-| **M5 首次真实执行** | **未做**。F19 与 `runtime-acceptance.sh` 写了但从未在任何 Android 设备/模拟器上跑过 | 运行期断言（R1–R9）目前属于"未验证代码"；发布前必须跑一次 |
+| 整包 AAR 的 `VerifyError` | **已修复**（`1e1e70d`）：资产改写守卫漏掉依赖模块的 FogAssets 副本，且 `POP` 弹错操作数 | 本次真机首跑才发现；已加两条单测防回归 |
 | F19 预设曾有配置期 bug | 已修（`assetsEncrypt` 闭包写法 → 点号写法），由新增的 build-only 行 `F20` 抓到 | 说明"CI 绿 ≠ 运行时可用" |
 | AGP 矩阵只在定时/手动跑 | 不进 PR、不进发版闸门（冷缓存 20–30 分钟） | 发版当次不覆盖跨版本，需看最近一次定时结果 |
 
@@ -161,3 +163,32 @@ git push origin v1.3.0
 | 模拟器上跑通能不能代表真机？ | 代表"没写死某个 API"，**不代表** ROM 兼容（M4 人工） |
 | sample 上通过能不能代表你的工程？ | 不能，sample 只能覆盖形态（M3 人工） |
 | 断言会不会红，怎么证明？ | G20 变异检验；它进 `release-gate` 才算持续保证 |
+
+---
+
+## 6. 真机验证记录
+
+| 项 | 值 |
+|---|---|
+| 日期 | 2026-11-29 |
+| 设备 | Pixel 4（`flame`），序列号 `9B151FFAZ00HAP` |
+| 系统 | Android 13（API 33），厂商 Google |
+| 命令 | `./scripts/regression.sh --fast --runtime`（含 `--consumer` 生成的宿主工程） |
+
+| 阶段 | 结果 |
+|---|---|
+| app 通道：反射入口（`Class.forName` + `invoke`） | ✅ |
+| app 通道：ServiceLoader 入口（`META-INF/services`） | ✅ |
+| AAR 通道 debug：keep 资源按名可查 / 改名组件可启动 / provider 初始化 | ✅ |
+| AAR 通道 release：宿主开 R8 + consumer rules 下同样三段 | ✅ |
+| 回归汇总 | 23 项通过 · 0 失败 |
+| 单元测试 | 296 条 · 0 失败 · 14 跳过 |
+
+**首次执行发现的问题**（都已修复并带回归）：
+
+1. 整包 AAR 启动即 `VerifyError`：`com...shell.fogassets.Fvnp1.open(String)` 的栈类型不匹配
+   —— 资产改写守卫只认入口模块的 FogAssets 类，依赖模块的副本被自递归改写；
+   且改写时 `POP` 弹掉的是参数而不是 receiver。修复见 `1e1e70d`。
+2. 验收脚本自身三处假设错误：launcher 名硬编码、等日志用 `sdk-` 判停、只清 main buffer
+   —— 均改为从设备/全量 buffer 读取。
+3. 宿主成功启动组件时不打日志，断言永远等不到 `sdk-start=ok`。
