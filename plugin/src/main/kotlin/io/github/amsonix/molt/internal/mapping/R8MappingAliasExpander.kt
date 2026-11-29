@@ -19,7 +19,9 @@ internal object R8MappingAliasExpander {
 
         val extra = linkedMapOf<String, String>()
         for ((original, r8Name) in r8Forward) {
-            val shellTarget = shellMapping.resolve(original) ?: continue
+            // 只认精确条目：post-R8 下嵌套类已有自己的混淆名（l7），
+            // 套用「跟随外层」会把它搬出默认包，且把原名拼进新名。
+            val shellTarget = shellMapping.resolveExact(original) ?: continue
             if (r8Name != shellTarget) {
                 extra.putIfAbsent(r8Name, shellTarget)
             }
