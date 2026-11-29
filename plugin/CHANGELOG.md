@@ -4,6 +4,14 @@
 
 ### 验证
 
+- **修复：真实工程 release 构建被 package-private 检查拦下**。根因是 post-R8 路径用
+  `RenameMapping.resolve`（带「嵌套类跟随外层」回退）给 R8 短名建别名，把组件内部的 lambda
+  从默认包搬进组件的新包，触发 `DexClassPublicizeCollector`。
+  改为只对**精确条目**建别名（`resolveExact`）：组件/View 候选照常改名，嵌套类不跟随
+  （它们已被 R8 改短名，跟随只会搬包并把原名拼进新名）。未混淆路径行为不变。
+- **真实工程接入（M3）完成**：配置 → release 构建 → 安装 → 启动全通，launcher 已是改名的短随机名，
+  无 FATAL；单测 297 条
+
 - **修复：`./gradlew tasks` 在 AGP 9 上直接配置失败**。`moltPrintVariantPlan` 的任务配置块里调用了
   `androidComponents.onVariants`，任务一被 realize（跑 `tasks` 就会）就已过变体回调，
   AGP 9 抛 `It is too late to add actions as the callbacks already executed`，

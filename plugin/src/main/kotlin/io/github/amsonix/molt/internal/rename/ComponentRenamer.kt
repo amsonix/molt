@@ -16,6 +16,16 @@ internal data class ComponentRenameEntry(
 internal class RenameMapping private constructor(
     private val forward: Map<String, String>,
 ) {
+    /**
+     * 只查精确条目，不套用「嵌套类跟随外层」的回退。
+     *
+     * post-R8 路径必须用它：那里的嵌套类已经被 R8 改成短名（`l7`），
+     * 跟随外层只会把它们搬进新包——触碰 protected/包私有的访问边界，
+     * 还会把原始方法名拼进新名字（`$onCreate$5`）反而泄漏。
+     * 未混淆路径仍用 [resolve]，那里需要跟随来防止旧名残留。
+     */
+    fun resolveExact(original: String): String? = forward[original]
+
     fun resolve(original: String): String? {
         forward[original]?.let { return it }
         val dollar = original.indexOf('$')

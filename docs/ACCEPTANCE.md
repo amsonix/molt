@@ -92,7 +92,7 @@ in the merged AAR (see §6).
 |---|---|---|---|---|
 | **M1** | Baseline Profile **benefit** | needs ART sampling; emulator numbers are not trustworthy | cold-start comparison on a real device, or `cmd package dump` | device model + two timings |
 | **M2** | Crashlytics **upload** | needs the Firebase backend | trigger a crash, confirm the console deobfuscates the stack | screenshot / link |
-| **M3** | **A real project** | integrated into one real app (AGP 9.3.1 / Gradle 9.5, multi-module + NDK + flavors + Baseline Profile + Crashlytics); **2 issues found, 1 fixed, 1 open** — see §6.1 | integrate → configure → build | configuration passes; release build blocked by the package-private check |
+| **M3** | **A real project** | done on 2026-11-30: a real app (AGP 9.3.1 / Gradle 9.5, multi-module + NDK + flavors + Baseline Profile + Crashlytics) builds in release and launches, see §6.1 | done | build passes · components renamed · starts without crash |
 | **M4** | Vendor ROM differences | done on 2026-11-29 on a OnePlus PJE110 (Android 16, non-stock ROM) | done | OnePlus / API 36 / all three phases passed |
 | **M5** | First real execution | done on 2026-11-29 on a Pixel 4 (Android 13); see §6 | done | Pixel 4 / API 33 / all three phases passed |
 
@@ -218,5 +218,30 @@ once molt's renaming puts the two classes into different packages, the access is
 so `DexClassPublicizeCollector` refuses (a safety guard, not a crash). The sample never produces
 this shape.
 
-**Verdict**: M3 is **not passed** — configuration works, artifact stage is blocked by real-world
-class-access shapes.
+**Finding 3 (fixed)**: after the two above, the release build failed in `moltObfuscateTransformApk*`:
+
+```
+IllegalStateException: Package-private DEX member access crosses packages after rename
+```
+
+Cause: `R8MappingAliasExpander` used `RenameMapping.resolve` (which has a "nested class follows its
+outer" fallback) to alias R8 short names, so a component's lambda was moved out of the default package
+into the component's new package; that lambda accessed a `protected` member of
+`kotlin.jvm.internal.CallableReference` (R8 name `k11`, not renamed) across packages and the guard
+refused. Fix: the post-R8 path now aliases **exact entries only** (`resolveExact`) — component/view
+candidates are renamed as before, their nested classes (lambda/inner, already short-named by R8) are not;
+the un-obfuscated path keeps the follow behaviour.
+
+**Final result (2026-11-30)**:
+
+| Stage | Result |
+|---|---|
+| Configuration (`:app:tasks`) | ✅ |
+| release build (`:app:assembleGoogleRelease`, Firebase upload excluded) | ✅ passes |
+| component rename effective | ✅ launcher is a short random name |
+| install + launch | ✅ `am start -W` succeeds, no FATAL, process alive |
+| unit tests | 297 / 0 failed |
+
+**Known leftover (recorded, does not change the verdict)**: one stale string of the old component name
+remains in the dex (Kotlin `@Metadata` is not rewritten with the class rename); pre-existing behaviour,
+not amplified by this change.

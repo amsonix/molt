@@ -96,7 +96,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 |---|---|---|---|---|
 | **M1** | Baseline Profile **实际收益** | 需要 ART 采样 + 启动耗时对比，模拟器拿不到可信数值 | 真机冷启动对比（有/无 profile），或 `cmd package dump` 确认 profile 生效 | 记录机型和两次启动耗时 |
 | **M2** | Crashlytics **上传成功** | 需要 Firebase 后端 | 触发一次崩溃，确认线上控制台能解出可读栈 | 贴控制台截图/链接 |
-| **M3** | **真实工程**跑通 | 已接入一个真实工程（AGP 9.3.1 / Gradle 9.5、多模块 + NDK + flavors + Baseline Profile + Crashlytics）；**发现 2 个问题，1 修 1 待修**，见 §6.1 | 接入 → 配置 → 构建 | 配置阶段通过；release 构建被 package-private 检查拦下 |
+| **M3** | **真实工程**跑通 | 已于 2026-11-30 完成：真实工程（AGP 9.3.1 / Gradle 9.5、多模块 + NDK + flavors + Baseline Profile + Crashlytics）release 构建通过并成功启动，见 §6.1 | 已完成 | 构建通过 · 组件已改名 · 启动无崩溃 |
 | **M4** | 真机 ROM 差异 | 已于 2026-11-29 在 OnePlus PJE110（Android 16，非原生 ROM）完成 | 已完成 | OnePlus / API 36 / 三段全过 |
 | **M5** | 首次真实执行 | 已于 2026-11-29 在 Pixel 4（Android 13）完成，详见 §6 | 已完成 | Pixel 4 / API 33 / 三段全过 |
 
@@ -222,4 +222,27 @@ IllegalStateException: Package-private DEX member access crosses packages after 
 该访问不再合法，于是 `DexClassPublicizeCollector` 主动抛错（这是安全护栏，不是崩溃）。
 sample 规模太小，构造不出这种形态。
 
-**结论**：M3 目前**未通过**——配置阶段可用，产物阶段被真实工程的类访问形态阻断。
+**发现 3（已修复）**：修完上面两条后，release 构建在 `moltObfuscateTransformApk*` 失败于
+
+```
+IllegalStateException: Package-private DEX member access crosses packages after rename
+```
+
+根因：`R8MappingAliasExpander` 用 `RenameMapping.resolve`（带「嵌套类跟随外层」回退）为 R8 短名建别名，
+把某个组件内部的 lambda 也从默认包搬进了组件的新包；该 lambda 跨包访问 `kotlin.jvm.internal.CallableReference`
+（R8 名 `k11`，未被改名）的 protected 成员，被 `DexClassPublicizeCollector` 拦下。
+修法：post-R8 路径只对**精确条目**建别名（`resolveExact`）——组件/View 候选照常改名，
+其嵌套类（lambda/内部类，已被 R8 改短名）不再跟随；未混淆路径的跟随行为保持不变。
+
+**最终结果（2026-11-30）**：
+
+| 阶段 | 结果 |
+|---|---|
+| 配置（`:app:tasks`） | ✅ |
+| release 构建（`:app:assembleGoogleRelease`，排除 Firebase 上传） | ✅ 通过 |
+| 组件改名生效 | ✅ launcher 已变为短随机名 |
+| 安装并启动 | ✅ `am start -W` 成功，无 FATAL，进程存活 |
+| 单测 | 297 条 / 0 失败 |
+
+**遗留（已记录，不影响结论）**：产物 dex 里仍残留 1 处旧组件名的字符串（Kotlin `@Metadata` 未随类改名同步），
+属既有行为，未被本次修改放大。
