@@ -92,7 +92,7 @@ in the merged AAR (see §6).
 |---|---|---|---|---|
 | **M1** | Baseline Profile **benefit** | needs ART sampling; emulator numbers are not trustworthy | cold-start comparison on a real device, or `cmd package dump` | device model + two timings |
 | **M2** | Crashlytics **upload** | needs the Firebase backend | trigger a crash, confirm the console deobfuscates the stack | screenshot / link |
-| **M3** | **Your own project** | flavors, third-party AARs, JNI, dynamic features — a sample cannot cover them | depend on this version, build, install, exercise key paths | project size + result |
+| **M3** | **A real project** | integrated into one real app (AGP 9.3.1 / Gradle 9.5, multi-module + NDK + flavors + Baseline Profile + Crashlytics); **2 issues found, 1 fixed, 1 open** — see §6.1 | integrate → configure → build | configuration passes; release build blocked by the package-private check |
 | **M4** | Vendor ROM differences | done on 2026-11-29 on a OnePlus PJE110 (Android 16, non-stock ROM) | done | OnePlus / API 36 / all three phases passed |
 | **M5** | First real execution | done on 2026-11-29 on a Pixel 4 (Android 13); see §6 | done | Pixel 4 / API 33 / all three phases passed |
 
@@ -188,3 +188,35 @@ git tag -a v1.3.0 -m "molt 1.3.0" && git push origin v1.3.0
 2. Three wrong assumptions in the acceptance script itself: hard-coded launcher name, `sdk-` as a
    log-stop condition, and clearing only the main logcat buffer.
 3. The host app logged nothing on successfully starting the SDK component, so the assertion could never match.
+
+---
+
+## 6.1 Real-project integration record (M3, project details redacted)
+
+| Item | Value |
+|---|---|
+| Shape | Large multi-module app: AGP 9.3.1 / Gradle 9.5, NDK, multiple flavors, Baseline Profile, Crashlytics |
+| Integration | Plugin from the local repository, enabled only for the release variant (`enabledBuildTypes = ["release"]`) |
+| Configuration | ✅ passes (`:app:tasks` runs, all molt tasks registered) |
+| Release build | ❌ blocked, see below |
+
+**Finding 1 (fixed)**: `onVariants` was registered inside the `moltPrintVariantPlan` task
+configuration block. As soon as the task is realized (e.g. `./gradlew tasks`), AGP 9 throws
+`It is too late to add actions as the callbacks already executed` and the whole build cannot be
+configured. Changed to eager registration (same pattern as the library path) and added
+`:app:moltPrintVariantPlan` to the smoke probe; restoring the old code turns it red.
+
+**Finding 2 (open)**: the release build fails in `moltObfuscateTransformApk*`:
+
+```
+IllegalStateException: Package-private DEX member access crosses packages after rename:
+  <caller> -> <defining>;-><member>
+```
+
+The R8 output of a real app contains **package-private member access within the same package**;
+once molt's renaming puts the two classes into different packages, the access is no longer legal,
+so `DexClassPublicizeCollector` refuses (a safety guard, not a crash). The sample never produces
+this shape.
+
+**Verdict**: M3 is **not passed** — configuration works, artifact stage is blocked by real-world
+class-access shapes.

@@ -28,6 +28,10 @@ class AgpCompatibilityTest {
                         ":app:moltObfuscatePrepareMappingGoogleRelease",
                         ":app:moltObfuscateResourcesGoogleRelease",
                         ":app:moltObfuscateGenerateJunkKeep",
+                        // 显式执行 moltPrintVariantPlan：它会 realize 这个任务。
+                        // 之前 onVariants 写在该任务的配置块里，任务一 realize 就在 AGP 9
+                        // 变体回调之后 -> "It is too late to add actions"（真实工程接入时暴露）。
+                        ":app:moltPrintVariantPlan",
                         AgpTestFixture.CRASHLYTICS_ASSERT_SMOKE,
                     ),
                 ),

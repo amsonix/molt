@@ -96,7 +96,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 |---|---|---|---|---|
 | **M1** | Baseline Profile **实际收益** | 需要 ART 采样 + 启动耗时对比，模拟器拿不到可信数值 | 真机冷启动对比（有/无 profile），或 `cmd package dump` 确认 profile 生效 | 记录机型和两次启动耗时 |
 | **M2** | Crashlytics **上传成功** | 需要 Firebase 后端 | 触发一次崩溃，确认线上控制台能解出可读栈 | 贴控制台截图/链接 |
-| **M3** | **真实工程**跑通 | 自有 App 的 flavors / 三方 AAR / JNI / 动态特性，sample 无法穷举 | 用目标工程依赖本版本，构建 + 装包 + 走关键路径 | 记录工程规模、执行结果 |
+| **M3** | **真实工程**跑通 | 已接入一个真实工程（AGP 9.3.1 / Gradle 9.5、多模块 + NDK + flavors + Baseline Profile + Crashlytics）；**发现 2 个问题，1 修 1 待修**，见 §6.1 | 接入 → 配置 → 构建 | 配置阶段通过；release 构建被 package-private 检查拦下 |
 | **M4** | 真机 ROM 差异 | 已于 2026-11-29 在 OnePlus PJE110（Android 16，非原生 ROM）完成 | 已完成 | OnePlus / API 36 / 三段全过 |
 | **M5** | 首次真实执行 | 已于 2026-11-29 在 Pixel 4（Android 13）完成，详见 §6 | 已完成 | Pixel 4 / API 33 / 三段全过 |
 
@@ -193,3 +193,33 @@ git push origin v1.3.0
 2. 验收脚本自身三处假设错误：launcher 名硬编码、等日志用 `sdk-` 判停、只清 main buffer
    —— 均改为从设备/全量 buffer 读取。
 3. 宿主成功启动组件时不打日志，断言永远等不到 `sdk-start=ok`。
+
+---
+
+## 6.1 真实工程接入记录（M3，项目信息脱敏）
+
+| 项 | 值 |
+|---|---|
+| 工程形态 | 大型多模块 App：AGP 9.3.1 / Gradle 9.5、NDK、多 flavor、Baseline Profile、Crashlytics |
+| 接入方式 | 插件从本地仓库引入，仅对 release 变体启用（`enabledBuildTypes = ["release"]`） |
+| 配置阶段 | ✅ 通过（`:app:tasks` 可执行，molt 任务全部注册） |
+| release 构建 | ❌ 被拦下，见下 |
+
+**发现 1（已修复）**：`onVariants` 被写在 `moltPrintVariantPlan` 的任务配置块里。
+任务一旦被 realize（例如用户跑 `./gradlew tasks`），AGP 9 会抛
+`It is too late to add actions as the callbacks already executed`，**整个构建无法配置**。
+已改为与 library 侧一致的即时注册；并把 `:app:moltPrintVariantPlan` 加进 smoke 探针，
+反向验证（还原成旧写法）会红。
+
+**发现 2（待修）**：release 构建在 `moltObfuscateTransformApk*` 失败：
+
+```
+IllegalStateException: Package-private DEX member access crosses packages after rename:
+  <caller> -> <defining>;-><member>
+```
+
+真实工程的 R8 产物里存在**同包内的 package-private 成员访问**；molt 的改名把两个类分到不同包后，
+该访问不再合法，于是 `DexClassPublicizeCollector` 主动抛错（这是安全护栏，不是崩溃）。
+sample 规模太小，构造不出这种形态。
+
+**结论**：M3 目前**未通过**——配置阶段可用，产物阶段被真实工程的类访问形态阻断。
