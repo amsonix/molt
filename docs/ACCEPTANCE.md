@@ -90,7 +90,7 @@ in the merged AAR (see §6).
 
 | ID | Item | Why | How | Record |
 |---|---|---|---|---|
-| **M1** | Baseline Profile **benefit** | needs ART sampling; emulator numbers are not trustworthy | cold-start comparison on a real device, or `cmd package dump` | device model + two timings |
+| **M1** | Baseline Profile **benefit** | measured on 2026-11-30: OnePlus Android 16, median of 10 cold starts | done | profile-guided AOT vs no AOT: **818→798 ms (−2.4%)**; full AOT for reference 714.5 ms |
 | **M2** | Crashlytics **upload** | needs the Firebase backend | trigger a crash, confirm the console deobfuscates the stack | screenshot / link |
 | **M3** | **A real project** | done on 2026-11-30: a real app (AGP 9.3.1 / Gradle 9.5, multi-module + NDK + flavors + Baseline Profile + Crashlytics) builds in release and launches, see §6.1 | done | build passes · components renamed · starts without crash |
 | **M4** | Vendor ROM differences | done on 2026-11-29 on a OnePlus PJE110 (Android 16, non-stock ROM) | done | OnePlus / API 36 / all three phases passed |
@@ -245,3 +245,31 @@ the un-obfuscated path keeps the follow behaviour.
 **Known leftover (recorded, does not change the verdict)**: one stale string of the old component name
 remains in the dex (Kotlin `@Metadata` is not rewritten with the class rename); pre-existing behaviour,
 not amplified by this change.
+
+---
+
+## 6.2 Baseline Profile measurement (M1, 2026-11-30)
+
+| Item | Value |
+|---|---|
+| Device | OnePlus PJE110, Android 16 (API 36) |
+| Method | animations off; `am force-stop` + `am start -W` × 10, median; compilation state forced with `cmd package compile -m <filter> -f` |
+| Builds | with molt (component/resource rename + post-R8 dex rewrite) and without molt, each in three compilation states |
+
+| Compilation state | with molt | without molt |
+|---|---|---|
+| `verify` (no AOT) | 818 ms | 881 ms |
+| `speed-profile` (profile-guided) | **798 ms** | **812.5 ms** |
+| `speed` (full AOT, upper bound) | 714.5 ms | 722 ms |
+
+**Findings**:
+
+1. **The profile works and the direction is consistent**: `speed-profile` beats `verify` in both builds
+   (−2.4% with molt, −7.8% without).
+2. **The benefit is single-digit percent**: startup is dominated by code the profile does not cover
+   (network init, third-party SDKs, native libraries).
+3. **molt adds no measurable startup cost**: 798 vs 812.5 ms under `speed-profile`, 714.5 vs 722 ms under
+   `speed` — within noise (slightly faster, if anything).
+4. **Caveat (must be stated)**: cross-install comparisons are noisy — the two builds' `verify` baselines
+   differ by 63 ms (818 vs 881), so the two "profile benefit" percentages are not directly comparable;
+   only the within-build `speed-profile vs verify` ratio is a reliable measure.
