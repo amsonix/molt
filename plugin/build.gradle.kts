@@ -372,16 +372,21 @@ tasks.register<Test>("moltObfuscateFeatureProbeTest") {
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
     filter.includeTestsMatching("io.github.amsonix.molt.FeatureProbeTest.featureProbeRunsConfiguredRow")
+    // 缺参数时不要在这里 error：任务配置会在**任何**构建里被 realize（例如 publishPlugins），
+    // 那样连发布都被挡住。改成 onlyIf 跳过 + 执行期再报错。
     val feature = providers.gradleProperty("moltFeature")
         .orElse(providers.environmentVariable("MOLT_FEATURE_PROBE"))
         .orNull
-        ?: error("Set -PmoltFeature=<feature_id> or MOLT_FEATURE_PROBE")
     val testAgp = providers.gradleProperty("testAgp").orElse("8.13.2")
     val testGradle = providers.gradleProperty("testGradle").orElse("8.13")
-    inputs.property("feature", feature)
+    inputs.property("feature", feature ?: "")
     inputs.property("agp", testAgp)
     inputs.property("gradle", testGradle)
+    onlyIf("moltFeature 或 MOLT_FEATURE_PROBE 已设置") { feature != null }
     doFirst {
+        checkNotNull(feature) {
+            "Set -PmoltFeature=<feature_id> or MOLT_FEATURE_PROBE"
+        }
         systemProperty("MOLT_FEATURE_PROBE", feature)
         systemProperty("MOLT_TEST_AGP", testAgp.get())
         systemProperty("MOLT_TEST_GRADLE", testGradle.get())
