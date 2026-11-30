@@ -62,11 +62,11 @@ T_ALL=""
 mutate "冲突永不报错（FAIL 策略失效）" \
   plugin/src/main/kotlin/io/github/amsonix/molt/internal/aar/AarPackageMerger.kt \
   '        if (policy == AarResourceConflictPolicy.FIRST_WINS) {
-            report.overridden("$what $key：$sourceLabel 的版本被更高优先级条目覆盖")
+            report.overridden("$what ${key}：$sourceLabel 的版本被更高优先级条目覆盖")
             return
         }' \
   '        if (true) {
-            report.overridden("$what $key：$sourceLabel 的版本被更高优先级条目覆盖")
+            report.overridden("$what ${key}：$sourceLabel 的版本被更高优先级条目覆盖")
             return
         }' \
   "$([ -n "$FULL" ] && echo "$T_ALL" || echo "$T_MERGE")"
