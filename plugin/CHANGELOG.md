@@ -4,6 +4,12 @@
 
 ### 验证
 
+- **M2 Crashlytics 上传实测（真实工程 + 真机）**：release 构建时 `uploadCrashlyticsMappingFile` 上传的是
+  molt 合并后的 mapping（约 246 MB，含组件/View 改名与 `sourceFile` 行号）；
+  在宿主 Activity 的 `onCreate` 里 `recordException` 一条非致命异常，
+  控制台解出 `<Activity>.onCreate(<Activity>.java:341)` —— 类名与行号都被还原，不是混淆名。
+  至此 M1–M5 全部人工验收完成。
+
 - **M1 Baseline Profile 实测（真实工程 + 真机）**：OnePlus Android 16，10 次冷启动中位数。
   `speed-profile` vs `verify`：带 molt 818→798 ms（−2.4%），原包 881→812.5 ms（−7.8%）；
   全量 AOT 参考 714.5 / 722 ms。molt 前后在同等编译状态下差异在噪声内。

@@ -95,7 +95,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | 编号 | 验收点 | 为什么不能自动 | 人工怎么做 | 记录要求 |
 |---|---|---|---|---|
 | **M1** | Baseline Profile **实际收益** | 已于 2026-11-30 实测：OnePlus Android 16，10 次冷启动中位数 | 已完成 | profile 引导 AOT vs 无 AOT：**818→798 ms（−2.4%）**；全量 AOT 参考 714.5 ms |
-| **M2** | Crashlytics **上传成功** | 需要 Firebase 后端 | 触发一次崩溃，确认线上控制台能解出可读栈 | 贴控制台截图/链接 |
+| **M2** | Crashlytics **上传成功** | 已于 2026-11-30 实测：mapping 上传后控制台解出可读栈（类名 + 行号） | 已完成 | 非致命异常解出 `<Activity>.onCreate(<Activity>.java:341)`，见 §6.3 |
 | **M3** | **真实工程**跑通 | 已于 2026-11-30 完成：真实工程（AGP 9.3.1 / Gradle 9.5、多模块 + NDK + flavors + Baseline Profile + Crashlytics）release 构建通过并成功启动，见 §6.1 | 已完成 | 构建通过 · 组件已改名 · 启动无崩溃 |
 | **M4** | 真机 ROM 差异 | 已于 2026-11-29 在 OnePlus PJE110（Android 16，非原生 ROM）完成 | 已完成 | OnePlus / API 36 / 三段全过 |
 | **M5** | 首次真实执行 | 已于 2026-11-29 在 Pixel 4（Android 13）完成，详见 §6 | 已完成 | Pixel 4 / API 33 / 三段全过 |
@@ -273,3 +273,33 @@ IllegalStateException: Package-private DEX member access crosses packages after 
    差异在噪声内（甚至略微更快）。
 4. **口径限制（必须写明）**：跨安装比较有噪声——两次构建的 `verify` 基线本身差 63 ms（818 vs 881），
    所以"profile 收益"的两个百分比不能直接互相比较；同一构建内部的 `speed-profile vs verify` 才是可靠口径。
+
+---
+
+## 6.3 Crashlytics 上传实测（M2，2026-11-30）
+
+| 项 | 值（已脱敏） |
+|---|---|
+| 构建 | 真实工程 release（bundletool 无关），带 molt，`uploadCrashlyticsMappingFile` 正常执行 |
+| 上传的 mapping | `app/build/outputs/mapping/<variant>/shell-obfuscate-mapping.txt`（约 246 MB，含 molt 改名与行号） |
+| 触发方式 | 在宿主 Activity 的 `onCreate` 里调用 `recordException(new Throwable("API 错误测试"))`（**非致命**） |
+| mappingFileId | `ab6e0c8e6b344130b14feebae8ef534d` |
+| 控制台回读 | 类名与行号都被还原 |
+
+控制台返回的栈（**已脱敏**，真实包名与类名已隐去）：
+
+```
+Non-fatal Exception: java.lang.Throwable: API 错误测试
+    at <真实工程>.<Activity>.onCreate(<Activity>.java:341)
+    at android.app.Activity.performCreate(...)
+    ...
+```
+
+**判据成立**：
+
+1. 构建产物里该 Activity 是混淆名（mapping 里 `<Activity> -> <短随机名>`）；
+2. 上传的 mapping 是 molt **合并后**的那份（含组件/View 改名与 `sourceFile`）；
+3. 控制台显示的是**可读类名 + 行号 341**，不是 `<短随机名>.java`。
+
+**结论**：molt 的 `hookCrashlyticsMappingUpload` 在真实工程上端到端成立——
+改映射 → 上传 → 控制台解混淆。
