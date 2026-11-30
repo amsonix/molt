@@ -4,6 +4,11 @@
 
 ### 验证
 
+- **跨 AGP 矩阵纳入发版闸门**：`agp-matrix` 从「仅定时/手动」改为「定时/手动/发版 tag」，
+  并加入 `release-gate` 的 needs。此前 release-gate 绿**不覆盖**跨版本，
+  跨版本证据只来自本地或最近一次定时结果。代价是每次发版多 20–30 分钟（冷缓存要拉 4 个 AGP + 3 个 Gradle）。
+- 文档 `ACCEPTANCE` 中英两份同步：V1 的触发方式与 V2 闸门包含项。
+
 - **修复 `--agp-matrix` 在 bash 下直接崩**：`ok "... Gradle $gr（合并 ..."` —— `$gr` 后面紧跟全角括号，
   bash 把多字节字符吃进变量名，报 `gr?: unbound variable`（`set -u` 下直接退出）。
   改成 `${gr}`；同时扫掉 `mutation-check.sh` 里两处同类写法。
