@@ -36,6 +36,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :plugin:moltObfuscateCheck --no-daemon
 
   feature-probe-gate:
@@ -76,16 +77,38 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+      # 缓存 Gradle 依赖：12 个 job 同时冷启动会一起向 Maven Central 要同一批
+      # kotlin-stdlib / KGP，实测被限流成 429 Too Many Requests。
+      - uses: gradle/actions/setup-gradle@v4
 
       - name: Feature probe row
         id: probe
         continue-on-error: true
+        shell: bash
         run: |
-          ./gradlew :plugin:moltObfuscateFeatureProbeTest \
-            -PmoltFeature=${{ matrix.feature }} \
-            -PtestAgp=${{ matrix.agp }} \
-            -PtestGradle=${{ matrix.gradle }} \
-            --no-daemon
+          set -o pipefail
+          log="$(mktemp)"
+          for attempt in 1 2 3; do
+            echo "::group::attempt ${attempt}"
+            if ./gradlew :plugin:moltObfuscateFeatureProbeTest \
+                -PmoltFeature=${{ matrix.feature }} \
+                -PtestAgp=${{ matrix.agp }} \
+                -PtestGradle=${{ matrix.gradle }} \
+                --no-daemon 2>&1 | tee "${log}"; then
+              echo "::endgroup::"
+              exit 0
+            fi
+            echo "::endgroup::"
+            # 只对"网络限流/传输"这类瞬态失败重试；真正的构建失败立刻退出。
+            if [ "${attempt}" -lt 3 ] && grep -qE "status code 429|Too Many Requests|Connection reset|Read timed out" "${log}"; then
+              echo "::warning::transient network failure on attempt ${attempt}, retrying in 30s"
+              sleep 30
+              continue
+            fi
+            exit 1
+          done
+          exit 1
 
       - name: Fail if required row failed
         if: matrix.required == '1' && steps.probe.outcome != 'success'
@@ -116,6 +139,7 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
       - run: |
           MOLT_FEATURE_AGP=8.0.2 MOLT_FEATURE_GRADLE=8.0 FEATURE_PROBE_TIER=gate ./tools/feature-probe.sh
       - name: Upload probe results on failure
@@ -140,6 +164,7 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
       - run: FEATURE_PROBE_TIER=nightly ./tools/feature-probe.sh
 
   feature-probe-cross-agp:
@@ -166,6 +191,7 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
       - run: |
           ./gradlew :plugin:moltObfuscateFeatureProbeTest \
             -PmoltFeature=${{ matrix.feature }} \
@@ -194,6 +220,7 @@ jobs:
       # ubuntu-latest 默认不把 runner 用户放进 kvm 组。emulator-runner 探测 KVM 失败后会
       # 强制 "-accel off"（x86_64 纯软件模拟）：启动 >6 分钟、且 adb 操作随机失败。
       # 这是 reactivecircus/android-emulator-runner README 记载的官方修复方式。
+      - uses: gradle/actions/setup-gradle@v4
       - name: Enable KVM group perms
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -250,6 +277,7 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
       - name: Publish plugin to mavenLocal
         run: ./gradlew :plugin:publishToMavenLocal --no-daemon
       - name: AAB round-trip (bundletool)
@@ -275,6 +303,7 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
       - name: AGP matrix (8.0.2 / 8.5.1 / 8.13.2 / 9.3.1)
         run: ./scripts/regression.sh --agp-matrix
 
@@ -293,6 +322,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
       - name: Mutation check
         run: ./scripts/mutation-check.sh
 
@@ -319,5 +349,6 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :plugin:publishToMavenLocal
       - run: FEATURE_PROBE_TIER=weekly ./tools/feature-probe.sh
