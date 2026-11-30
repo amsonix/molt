@@ -5,7 +5,7 @@
 [![license](https://img.shields.io/github/license/amsonix/molt)](LICENSE)
 [![build](https://img.shields.io/github/actions/workflow/status/amsonix/molt/feature-probe.yml?branch=main&label=build)](https://github.com/amsonix/molt/actions/workflows/feature-probe.yml)
 [![AGP 8.0.2 – 9.3.1](https://img.shields.io/badge/AGP-8.0.2%20%E2%80%93%209.3.1-blue)](docs/COMPATIBILITY.zh-CN.md)
-[![release](https://img.shields.io/github/v/tag/amsonix/molt?label=release)](https://github.com/amsonix/molt/tags)
+[![release](https://img.shields.io/github/v/release/amsonix/molt?label=release)](https://github.com/amsonix/molt/releases)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/amsonix/molt/pulls)
 
 为 Android **代码与资源**提供构建期混淆保护：在常规 `assemble` / `bundle` 流程中自动注入 Junk Code、改写资源与 DEX，并输出完整 mapping。**无需额外 Gradle 任务**。
