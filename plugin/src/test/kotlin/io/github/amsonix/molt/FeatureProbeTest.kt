@@ -270,7 +270,11 @@ class FeatureProbeTest {
             val activities = listActivitiesFromApk(apk)
             assertTrue("packaged manifest must declare activities (got $activities)", activities.isNotEmpty())
             val launcherSimpleName = activity?.substringAfterLast('.')
-            val secondary = activities.filter { it.substringAfterLast('.') != launcherSimpleName }
+            // 只尝试 exported 的：adb shell 的 uid 2000 启动非 exported 组件会被系统拒绝
+            // （SecurityException: not exported from uid），那不是产物的问题。
+            val secondary = activities
+                .filter { it.exported && it.name.substringAfterLast('.') != launcherSimpleName }
+                .map { it.name }
             for (candidate in secondary) {
                 val startOther = exec(adb, "shell", "am", "start", "-W", "-n", "$pkg/$candidate")
                 if (startOther.contains("Error") || startOther.contains("Exception")) {
@@ -313,7 +317,9 @@ class FeatureProbeTest {
      *
      * 名字可能已被改名，所以不能硬编码；用 aapt2 dump 拿编译后的真实值。
      */
-    private fun listActivitiesFromApk(apk: File?): List<String> {
+    private data class ApkActivity(val name: String, val exported: Boolean)
+
+    private fun listActivitiesFromApk(apk: File?): List<ApkActivity> {
         if (apk == null) return emptyList()
         val aapt2 = resolveAapt2() ?: return emptyList()
         val dump = runCatching {
@@ -324,19 +330,29 @@ class FeatureProbeTest {
             process.waitFor()
             text
         }.getOrDefault("")
-        val names = mutableListOf<String>()
+        val result = linkedMapOf<String, Boolean>()   // name -> exported
         var currentIsActivity = false
+        var currentName: String? = null
         for (line in dump.lineSequence()) {
             val trimmed = line.trim()
-            if (trimmed.startsWith("E: activity")) currentIsActivity = true
-            else if (trimmed.startsWith("E: ")) currentIsActivity = false
-            else if (currentIsActivity && trimmed.contains("android:name")) {
-                Regex("""android:name\S*\(""" + "\"" + """([^\"]+)""").find(trimmed)
+            if (trimmed.startsWith("E: activity")) {
+                currentIsActivity = true
+                currentName = null
+            } else if (trimmed.startsWith("E: ")) {
+                currentIsActivity = false
+                currentName = null
+            } else if (currentIsActivity && trimmed.contains("android:name")) {
+                // aapt2 dump 的实际格式是：android:name(0x01010003)="e1.pc3" (Raw: "e1.pc3")
+                // 旧正则要求 name 后面紧跟 '(' 再跟引号，永远匹配不到 -> activities 恒为空。
+                Regex("""android:name[^\"]*"([^"]+)"""").find(trimmed)
                     ?.groupValues?.get(1)
-                    ?.let { names += it }
+                    ?.let { currentName = it; result.putIfAbsent(it, false) }
+            } else if (currentIsActivity && currentName != null && trimmed.contains("android:exported")) {
+                // adb shell（uid 2000）只能启动 exported 的组件；非 exported 会被系统拒绝。
+                result[currentName] = trimmed.contains("=true")
             }
         }
-        return names.distinct()
+        return result.map { ApkActivity(it.key, it.value) }
     }
 
     private fun resolveAapt2(): String? {
