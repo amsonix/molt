@@ -1,5 +1,11 @@
 # Molt Gradle Plugin
 
+[![license](https://img.shields.io/github/license/amsonix/molt)](LICENSE)
+[![build](https://img.shields.io/github/actions/workflow/status/amsonix/molt/feature-probe.yml?branch=main&label=build)](https://github.com/amsonix/molt/actions/workflows/feature-probe.yml)
+[![AGP 8.0.2 – 9.3.1](https://img.shields.io/badge/AGP-8.0.2%20%E2%80%93%209.3.1-blue)](docs/COMPATIBILITY.md)
+[![release](https://img.shields.io/github/v/tag/amsonix/molt?label=release)](https://github.com/amsonix/molt/tags)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/amsonix/molt/pulls)
+
 Build-time obfuscation for Android code & resources: inject junk code, rewrite resources and DEX during normal `assemble` / `bundle`, and emit a merged mapping file. **No extra Gradle tasks required.**
 
 Applies to **application** modules (protecting APK/AAB) or **library** modules (protecting an AAR you deliver separately), with the same `molt { }` configuration.

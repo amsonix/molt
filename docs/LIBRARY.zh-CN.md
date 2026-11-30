@@ -1,5 +1,7 @@
 # Library / SDK 独立交付
 
+> English: [LIBRARY.md](LIBRARY.md)
+
 把一个 Android library 模块打包成**受保护的、可独立发布的 AAR**。
 
 ---
