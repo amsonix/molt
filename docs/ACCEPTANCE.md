@@ -91,7 +91,7 @@ in the merged AAR (see §6).
 | ID | Item | Why | How | Record |
 |---|---|---|---|---|
 | **M1** | Baseline Profile **benefit** | measured on 2026-11-30: OnePlus Android 16, median of 10 cold starts | done | profile-guided AOT vs no AOT: **818→798 ms (−2.4%)**; full AOT for reference 714.5 ms |
-| **M2** | Crashlytics **upload** | needs the Firebase backend | trigger a crash, confirm the console deobfuscates the stack | screenshot / link |
+| **M2** | Crashlytics **upload** | measured on 2026-11-30: mapping uploaded and the console deobfuscated the stack (class + line) | done | non-fatal resolved to `<Activity>.onCreate(<Activity>.java:341)`, see §6.3 |
 | **M3** | **A real project** | done on 2026-11-30: a real app (AGP 9.3.1 / Gradle 9.5, multi-module + NDK + flavors + Baseline Profile + Crashlytics) builds in release and launches, see §6.1 | done | build passes · components renamed · starts without crash |
 | **M4** | Vendor ROM differences | done on 2026-11-29 on a OnePlus PJE110 (Android 16, non-stock ROM) | done | OnePlus / API 36 / all three phases passed |
 | **M5** | First real execution | done on 2026-11-29 on a Pixel 4 (Android 13); see §6 | done | Pixel 4 / API 33 / all three phases passed |
@@ -273,3 +273,33 @@ not amplified by this change.
 4. **Caveat (must be stated)**: cross-install comparisons are noisy — the two builds' `verify` baselines
    differ by 63 ms (818 vs 881), so the two "profile benefit" percentages are not directly comparable;
    only the within-build `speed-profile vs verify` ratio is a reliable measure.
+
+---
+
+## 6.3 Crashlytics upload measurement (M2, 2026-11-30)
+
+| Item | Value (redacted) |
+|---|---|
+| Build | real project, release variant, with molt; `uploadCrashlyticsMappingFile` ran normally |
+| Mapping uploaded | `app/build/outputs/mapping/<variant>/shell-obfuscate-mapping.txt` (~246 MB, molt renames + line info) |
+| Trigger | `recordException(new Throwable("API 错误测试"))` inside the host Activity's `onCreate` (**non-fatal**) |
+| mappingFileId | `ab6e0c8e6b344130b14feebae8ef534d` |
+| Console readback | class name and line number restored |
+
+Stack returned by the console (**redacted**; real package/class names removed):
+
+```
+Non-fatal Exception: java.lang.Throwable: API 错误测试
+    at <project>.<Activity>.onCreate(<Activity>.java:341)
+    at android.app.Activity.performCreate(...)
+    ...
+```
+
+**Criteria met**:
+
+1. the Activity is an obfuscated name in the APK (`<Activity> -> <short random name>` in the mapping);
+2. the uploaded mapping is molt's **merged** one (component/view renames + `sourceFile`);
+3. the console shows a **readable class name and line 341**, not `<short random name>.java`.
+
+**Verdict**: `hookCrashlyticsMappingUpload` works end to end on a real project —
+rewrite the mapping → upload → console deobfuscation.
