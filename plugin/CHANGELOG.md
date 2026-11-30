@@ -4,6 +4,11 @@
 
 ### 验证
 
+- **修复 `--agp-matrix` 在 bash 下直接崩**：`ok "... Gradle $gr（合并 ..."` —— `$gr` 后面紧跟全角括号，
+  bash 把多字节字符吃进变量名，报 `gr?: unbound variable`（`set -u` 下直接退出）。
+  改成 `${gr}`；同时扫掉 `mutation-check.sh` 里两处同类写法。
+  四档矩阵重跑：8.0.2 / 8.5.1 / 8.13.2 / 9.3.1 各 4 条全过（24 项通过 · 0 失败）
+
 - **M2 Crashlytics 上传实测（真实工程 + 真机）**：release 构建时 `uploadCrashlyticsMappingFile` 上传的是
   molt 合并后的 mapping（约 246 MB，含组件/View 改名与 `sourceFile` 行号）；
   在宿主 Activity 的 `onCreate` 里 `recordException` 一条非致命异常，

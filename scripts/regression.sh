@@ -189,7 +189,7 @@ if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \
             --tests "*AgpCompatibilityTest.smoke_librarySingleModeFailsOnCrossModuleReference*" \
             -PtestAgp="$agp" -PtestGradle="$gr" --rerun-tasks --console=plain \
             > "/tmp/molt-regression-agp-$agp.log" 2>&1; then
-          ok "AAR 通道 @ AGP $agp / Gradle $gr（合并 + 装配 + arsc 边界 + single 拦截）"
+          ok "AAR 通道 @ AGP $agp / Gradle ${gr}（合并 + 装配 + arsc 边界 + single 拦截）"
         else
           bad "AAR 通道 @ AGP $agp 失败 → /tmp/molt-regression-agp-$agp.log"
         fi
