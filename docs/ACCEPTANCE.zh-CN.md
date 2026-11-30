@@ -86,7 +86,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 
 | 编号 | 验收点 | 判定标准 | 方式 | 执行入口 |
 |---|---|---|---|---|
-| **V1** | AGP 兼容矩阵 | 四档（8.0.2 / 8.5.1 / 8.13.2 / 9.3.1）各跑四条：整包合并 + library/app 装配 + arsc 改名边界 + **single 模式跨模块拦截** | **自动**（本地/定时 CI） | `regression.sh --agp-matrix` |
+| **V1** | AGP 兼容矩阵 | 四档（8.0.2 / 8.5.1 / 8.13.2 / 9.3.1）各跑四条：整包合并 + library/app 装配 + arsc 改名边界 + **single 模式跨模块拦截** | **自动**（本地/定时/发版 tag） | `regression.sh --agp-matrix` |
 | **V2** | 发版闸门 | `release-gate` 绿（unit + feature-probe-gate + runtime-smoke + mutation-check） | **自动**（CI） | 打 `v*` tag |
 | **V3** | 打包版本号 | `moltVersion` / sample 插件版本 / CHANGELOG 三处一致 | **自动**（人工核对可，脚本未做） | `grep moltVersion gradle.properties` |
 
@@ -115,8 +115,8 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | G21 升级连续性 | `./scripts/upgrade-continuity.sh` | `extra-checks` |
 | R1–R6 app 运行时 | F19 探针 | `runtime-smoke` |
 | R7–R9 AAR 运行时 | `runtime-acceptance.sh` | `runtime-smoke` |
-| V1 AGP 矩阵 | `regression.sh --agp-matrix` | `agp-matrix`（仅定时/手动） |
-| V2 发版闸门 | — | `release-gate`（仅 `v*` tag；含 extra-checks） |
+| V1 AGP 矩阵 | `regression.sh --agp-matrix` | `agp-matrix`（定时/手动 + `v*`/数字 tag，并纳入 `release-gate`） |
+| V2 发版闸门 | — | `release-gate`（tag；含 extra-checks + agp-matrix） |
 
 ---
 
@@ -150,7 +150,7 @@ git push origin v1.3.0
 |---|---|---|
 | 整包 AAR 的 `VerifyError` | **已修复**（`1e1e70d`）：资产改写守卫漏掉依赖模块的 FogAssets 副本，且 `POP` 弹错操作数 | 本次真机首跑才发现；已加两条单测防回归 |
 | F19 预设曾有配置期 bug | 已修（`assetsEncrypt` 闭包写法 → 点号写法），由新增的 build-only 行 `F20` 抓到 | 说明"CI 绿 ≠ 运行时可用" |
-| AGP 矩阵只在定时/手动跑 | 不进 PR、不进发版闸门（冷缓存 20–30 分钟） | 发版当次不覆盖跨版本，需看最近一次定时结果 |
+| AGP 矩阵不进 PR | 只在定时/手动/发版 tag 跑（冷缓存 20–30 分钟，进 PR 太慢） | 提交级跨版本覆盖缺失，但发版当次有覆盖 |
 
 ---
 

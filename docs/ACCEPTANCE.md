@@ -82,7 +82,7 @@ in the merged AAR (see §6).
 
 | ID | Item | Pass condition | How | Entry point |
 |---|---|---|---|---|
-| **V1** | AGP matrix | per version (8.0.2 / 8.5.1 / 8.13.2 / 9.3.1) four probes: AAR merge + library/app apply + arsc-rename boundary + **single-mode cross-module rejection** | **auto** | `regression.sh --agp-matrix` |
+| **V1** | AGP matrix | per version (8.0.2 / 8.5.1 / 8.13.2 / 9.3.1) four probes: AAR merge + library/app apply + arsc-rename boundary + **single-mode cross-module rejection** | **auto** (local / scheduled / release tags) | `regression.sh --agp-matrix` |
 | **V2** | Release gate | `release-gate` green (unit + feature-probe-gate + runtime-smoke + mutation-check) | **auto** (CI) | push `v*` tag |
 | **V3** | Version consistency | `moltVersion` / sample plugin version / CHANGELOG agree | **auto** (manual check today) | `grep moltVersion gradle.properties` |
 
@@ -111,8 +111,8 @@ in the merged AAR (see §6).
 | G21 upgrade continuity | `./scripts/upgrade-continuity.sh` | `extra-checks` |
 | R1–R6 app runtime | F19 probe | `runtime-smoke` |
 | R7–R9 AAR runtime | `runtime-acceptance.sh` | `runtime-smoke` |
-| V1 AGP matrix | `regression.sh --agp-matrix` | `agp-matrix` (schedule/manual only) |
-| V2 release gate | — | `release-gate` (tags only; includes extra-checks) |
+| V1 AGP matrix | `regression.sh --agp-matrix` | `agp-matrix` (schedule/manual + version tags; part of `release-gate`) |
+| V2 release gate | — | `release-gate` (tags; includes extra-checks + agp-matrix) |
 
 ---
 
@@ -145,7 +145,7 @@ git tag -a v1.3.0 -m "molt 1.3.0" && git push origin v1.3.0
 |---|---|---|
 | `VerifyError` in the merged AAR | **fixed** (`1e1e70d`): the asset-rewrite guard missed dependency-module FogAssets copies, and `POP` dropped the wrong operand | found by the first device run; two unit tests now guard it |
 | F19 preset had a configuration bug | fixed (`assetsEncrypt` closure vs dotted form), caught by the build-only row `F20` | proves "CI green ≠ runtime works" |
-| AGP matrix runs on schedule/manual only | not in PR, not in the release gate (20–30 min cold) | the release itself is not cross-version verified; rely on the latest scheduled run |
+| AGP matrix is not in PRs | only schedule/manual/release tags (20–30 min cold is too slow per commit) | no per-commit cross-version coverage, but the release itself is covered |
 
 ---
 
