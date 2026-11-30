@@ -1,5 +1,7 @@
 # Library / SDK delivery
 
+> 中文文档：[LIBRARY.zh-CN.md](LIBRARY.zh-CN.md)
+
 Package an Android library module into a **protected, independently publishable AAR**.
 
 ---
