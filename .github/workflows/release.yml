@@ -1,0 +1,61 @@
+name: Release
+
+# 打 tag 自动建 GitHub Release（此前只推了 tag、没建 Release，1.3.0 就是这样漏掉的）。
+# 也支持手动指定 tag 补发：Actions → Release → Run workflow → 填 tag。
+on:
+  push:
+    tags: ["v*", "[0-9]*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要发布的 tag（必须已存在），例如 1.3.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          if [ -n "${INPUT_TAG}" ]; then
+            TAG="${INPUT_TAG}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "resolved tag: ${TAG}"
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          NOTES="docs/releases/${TAG}.md"
+          if [ -f "${NOTES}" ]; then
+            echo "using curated notes: ${NOTES}"
+            CREATE_ARGS=(--notes-file "${NOTES}")
+            EDIT_ARGS=(--notes-file "${NOTES}")
+          else
+            echo "no ${NOTES}, falling back to generated notes"
+            CREATE_ARGS=(--generate-notes)
+            EDIT_ARGS=(--generate-notes)
+          fi
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" --title "${TAG}" "${EDIT_ARGS[@]}"
+            echo "updated existing release ${TAG}"
+          else
+            gh release create "${TAG}" --title "${TAG}" --verify-tag "${CREATE_ARGS[@]}"
+            echo "created release ${TAG}"
+          fi
