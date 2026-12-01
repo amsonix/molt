@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Callable;
+import io.github.amsonix.molt.internal.util.BuildLog;
 
 /**
  * post-R8 DEX 类名改包（四大组件 + 自定义 View 共用）：
@@ -82,7 +83,7 @@ public final class DexInPlaceRenameEngine {
 
     public static byte[] remapBytes(byte[] input, RenameMapping mapping, DexRewritePlan rewritePlan)
             throws IOException {
-        return remapBytes(input, mapping, rewritePlan, null);
+        return remapBytes(input, mapping, rewritePlan, null, null, null, null);
     }
 
     public static byte[] remapBytes(
@@ -91,7 +92,7 @@ public final class DexInPlaceRenameEngine {
             DexRewritePlan rewritePlan,
             DexStringEncryptionConfig stringConfig
     ) throws IOException {
-        return remapBytes(input, mapping, rewritePlan, stringConfig, null, null);
+        return remapBytes(input, mapping, rewritePlan, stringConfig, null, null, null);
     }
 
     public static byte[] remapBytes(
@@ -101,7 +102,7 @@ public final class DexInPlaceRenameEngine {
             DexStringEncryptionConfig stringConfig,
             DexPerturbationConfig dexPerturb
     ) throws IOException {
-        return remapBytes(input, mapping, rewritePlan, stringConfig, dexPerturb, null);
+        return remapBytes(input, mapping, rewritePlan, stringConfig, dexPerturb, null, null);
     }
 
     public static byte[] remapBytes(
@@ -110,7 +111,8 @@ public final class DexInPlaceRenameEngine {
             DexRewritePlan rewritePlan,
             DexStringEncryptionConfig stringConfig,
             DexPerturbationConfig dexPerturb,
-            AssetsEncryptConfig assetsEncrypt
+            AssetsEncryptConfig assetsEncrypt,
+            BuildLog log
     ) throws IOException {
         boolean needsRename = !mapping.entries().isEmpty();
         boolean needsEncrypt = stringConfig != null;
@@ -133,7 +135,8 @@ public final class DexInPlaceRenameEngine {
                 plan.getPublicClassDescriptors(),
                 stringConfig,
                 dexPerturb,
-                assetsEncrypt
+                assetsEncrypt,
+                log
         );
     }
 

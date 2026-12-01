@@ -160,7 +160,7 @@ class AssetsEncryptTest {
         )
         val input = buildDex(clazz)
         val emptyMapping = io.github.amsonix.molt.internal.rename.RenameMapping.fromForward(emptyMap())
-        val output = DexInPlaceRenameEngine.remapBytes(input, emptyMapping, null, null, null, config)
+        val output = DexInPlaceRenameEngine.remapBytes(input, emptyMapping, null, null, null, config, null)
         assertFalse("assets-only dex must still be rewritten", output.contentEquals(input))
 
         val parsed = openDex(output)

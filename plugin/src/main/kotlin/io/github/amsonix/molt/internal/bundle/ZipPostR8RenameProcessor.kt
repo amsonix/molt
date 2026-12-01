@@ -7,6 +7,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import io.github.amsonix.molt.internal.util.buildLogOf
 
 /**
  * R8 之后对 APK/AAB zip 统一补丁。
@@ -101,6 +102,7 @@ internal object ZipPostR8RenameProcessor {
                     stringEncrypt,
                     config.dexPerturb,
                     config.assetsEncrypt,
+                    buildLogOf(info = config.onInfo, warn = config.onWarning),
                 )
             }
         } else {
