@@ -28,5 +28,21 @@ public class MainActivity extends Activity {
 
         // 反射 + ServiceLoader：实现见 resources 模块的 ProbeRuntime（与 probe 夹具共用）
         com.example.shell.res.ProbeRuntime.run(TAG);
+        // res/raw 加密验收：这份文件在 APK 里应是密文（MAGIC + KEY + XOR），
+        // 必须经 RawAssets 还原后才能读出明文。
+        try {
+            java.io.InputStream in = getResources().openRawResource(R.raw.molt_raw_probe);
+            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+            byte[] tmp = new byte[256];
+            int n;
+            while ((n = in.read(tmp)) > 0) {
+                buf.write(tmp, 0, n);
+            }
+            in.close();
+            String text = buf.toString("UTF-8").trim();
+            android.util.Log.i(TAG, "raw=" + (text.contains("raw-probe-ok") ? "ok" : "bad") + ":" + text);
+        } catch (Throwable error) {
+            android.util.Log.i(TAG, "raw=error:" + error.getClass().getSimpleName());
+        }
     }
 }

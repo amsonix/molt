@@ -453,7 +453,16 @@ internal object ZipAssetEncryptor {
         }
     }
 
-    fun patchZipInPlace(zipFile: File, config: AssetsEncryptConfig, assetsPrefix: String): Result {
+    /**
+     * @param rawCodec true = 用 `res/raw` 的格式（MAGIC + KEY + XOR），而不是 assets 的纯 XOR。
+     *   两者密钥都按路径派生，但 raw 需要文件头 —— 运行时只有资源 id，拿不到路径。
+     */
+    fun patchZipInPlace(
+        zipFile: File,
+        config: AssetsEncryptConfig,
+        assetsPrefix: String,
+        rawCodec: Boolean = false,
+    ): Result {
         if (config.filePatterns.isEmpty()) return Result(0, 0)
         val temp = File.createTempFile("molt-assets-encrypt", ".zip", zipFile.parentFile)
         var encrypted = 0
@@ -486,8 +495,16 @@ internal object ZipAssetEncryptor {
                             inAssets && matches(entry.name, config.filePatterns) -> {
                                 val bytes = zipIn.getInputStream(entry).use { it.readBytes() }
                                 warnOnWebViewReferences(entry.name, bytes, webViewWarnings)
-                                // 密钥按相对 assets 的路径派生（与运行时 FogAssets.open(path) 一致）。
-                                val encryptedBytes = encryptBytes(relativePath, bytes, config.seed)
+                                // 密钥按相对路径派生：assets 走 FogAssets.open(path)，
+                                // res/raw 走 RawAssets.open(res,id)（密钥随文件头带走）。
+                                val encryptedBytes = if (rawCodec) {
+                                    RawAssetCodec.encrypt(
+                                        bytes,
+                                        RawAssetCodec.keyFor(config.seed, relativePath),
+                                    )
+                                } else {
+                                    encryptBytes(relativePath, bytes, config.seed)
+                                }
                                 io.github.amsonix.molt.internal.bundle.ZipEntryWriter.writeBytes(
                                     zipOut = zipOut,
                                     source = entry,

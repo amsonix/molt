@@ -634,6 +634,18 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
         PostR8ConfigFactory.assetsEncryptConfig(postR8Inputs(), seed.get())?.let { assetsEncryptConfig ->
             val assetResult = ZipAssetEncryptor.patchZipInPlace(unsignedOut, assetsEncryptConfig, "assets/")
             assetResult.warnings.forEach { logger.warn("$name: $it") }
+            // res/raw：同一条 AssetManager 通道的另一个入口，用带 MAGIC 头的格式加密，
+            // 运行时由 RawAssets.open(res, id) 探测并解密。
+            if (assetsEncryptConfig.rawAssetsHelper != null) {
+                val rawResult = ZipAssetEncryptor.patchZipInPlace(
+                    unsignedOut,
+                    assetsEncryptConfig,
+                    "res/raw/",
+                    rawCodec = true,
+                )
+                logger.info("$name: res/raw 加密 ${rawResult.encrypted} 个文件")
+                rawResult.warnings.forEach { logger.warn("$name: $it") }
+            }
         }
         val alignedOut = File(workDir, "aligned.apk")
         ApkZipAligner.align(unsignedOut, alignedOut)
