@@ -30,6 +30,8 @@ internal data class AssetsEncryptConfig(
     val seed: Int,
     val filePatterns: List<String>,
     val fogAssetsDescriptor: String,
+    /** 非 null 时把 `Resources.openRawResource(I)` 改写到该 helper（res/raw 加密）。 */
+    val rawAssetsHelper: String? = null,
 )
 
 /** FogAssets 解密 + ContentProvider 初始化源码生成（与 Fog 同密钥体系）。 */

@@ -287,6 +287,10 @@ abstract class MoltObfuscateGenerateFogAssetsTask : DefaultTask() {
     @get:Input
     abstract val mediaExtensions: ListProperty<String>
 
+    /** 是否同时生成 `res/raw` 的解密入口 RawAssets。 */
+    @get:Input
+    abstract val rawAssetsEnabled: Property<Boolean>
+
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
 
@@ -320,6 +324,17 @@ abstract class MoltObfuscateGenerateFogAssetsTask : DefaultTask() {
             packageDir,
             io.github.amsonix.molt.internal.bundle.FogAssetsSource.fogAssetsInitializerClassName(fogAssetsSeed) + ".java",
         ).writeText(initializer)
+        if (rawAssetsEnabled.getOrElse(false)) {
+            File(
+                packageDir,
+                io.github.amsonix.molt.internal.bundle.RawAssetsSource.className() + ".java",
+            ).writeText(
+                io.github.amsonix.molt.internal.bundle.RawAssetsSource.buildSource(
+                    io.github.amsonix.molt.internal.bundle.FogAssetsSource
+                        .fogAssetsPackagePrefix(applicationId.get()),
+                ),
+            )
+        }
     }
 }
 

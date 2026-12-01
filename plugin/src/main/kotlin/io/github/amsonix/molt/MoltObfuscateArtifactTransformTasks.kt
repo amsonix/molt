@@ -194,6 +194,10 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
     abstract val fogAssetsDescriptor: Property<String>
 
     @get:Input
+    @get:Optional
+    abstract val rawAssetsHelperDescriptor: Property<String>
+
+    @get:Input
     abstract val assetsProtectEnabled: Property<Boolean>
 
     @get:Input
@@ -333,6 +337,7 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
         assetsEncryptEnabled = assetsEncryptEnabled,
         assetsEncryptFilePatterns = assetsEncryptFilePatterns,
         fogAssetsDescriptor = fogAssetsDescriptor,
+        rawAssetsHelperDescriptor = rawAssetsHelperDescriptor,
     )
 
     private fun loadPostR8Config(): ZipPostR8RenameProcessor.Config =
@@ -505,6 +510,10 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
 
     @get:Input
     abstract val fogAssetsDescriptor: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val rawAssetsHelperDescriptor: Property<String>
 
     @get:Input
     abstract val assetsProtectEnabled: Property<Boolean>
@@ -693,6 +702,7 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
         assetsEncryptEnabled = assetsEncryptEnabled,
         assetsEncryptFilePatterns = assetsEncryptFilePatterns,
         fogAssetsDescriptor = fogAssetsDescriptor,
+        rawAssetsHelperDescriptor = rawAssetsHelperDescriptor,
     )
 
     private fun loadPostR8Config(): ZipPostR8RenameProcessor.Config =

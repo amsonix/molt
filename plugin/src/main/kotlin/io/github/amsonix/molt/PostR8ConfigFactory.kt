@@ -38,6 +38,8 @@ internal data class PostR8ConfigInputs(
     val assetsEncryptEnabled: Property<Boolean>,
     val assetsEncryptFilePatterns: ListProperty<String>,
     val fogAssetsDescriptor: Property<String>,
+    /** `res/raw` 的 helper 描述符；null = 不改写 openRawResource。 */
+    val rawAssetsHelperDescriptor: Property<String>,
 )
 
 internal object PostR8ConfigFactory {
@@ -87,6 +89,7 @@ internal object PostR8ConfigFactory {
             seed = seed,
             filePatterns = inputs.assetsEncryptFilePatterns.get(),
             fogAssetsDescriptor = inputs.fogAssetsDescriptor.get(),
+            rawAssetsHelper = inputs.rawAssetsHelperDescriptor.orNull,
         )
     }
 
