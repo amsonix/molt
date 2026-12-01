@@ -637,15 +637,28 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
             assetResult.warnings.forEach { logger.warn("$name: $it") }
             // res/raw：同一条 AssetManager 通道的另一个入口，用带 MAGIC 头的格式加密，
             // 运行时由 RawAssets.open(res, id) 探测并解密。
+            //
+            // 关键：不能用 "res/raw/" 前缀匹配 —— molt 自己的资源名混淆会把
+            // res/raw/x.txt 改名并搬出该目录（实测变成 res/ajb6/rblv2.txt），前缀一条都命中不了。
+            // 必须按资源映射文件里的「旧路径 → 新路径」定位。
             if (assetsEncryptConfig.rawAssetsHelper != null) {
-                val rawResult = ZipAssetEncryptor.patchZipInPlace(
-                    unsignedOut,
-                    assetsEncryptConfig,
-                    "res/raw/",
-                    rawCodec = true,
+                val rawPaths = io.github.amsonix.molt.internal.bundle.RawResourcePaths.fromResourceMapping(
+                    mappingOutputDirectory.get().asFile.resolve("resources-mapping.txt"),
+                    assetsEncryptConfig.filePatterns,
                 )
-                logger.info("$name: res/raw 加密 ${rawResult.encrypted} 个文件")
-                rawResult.warnings.forEach { logger.warn("$name: $it") }
+                if (rawPaths.isEmpty()) {
+                    logger.info("$name: res/raw 无可加密条目（清单未命中或路径映射缺失）")
+                } else {
+                    val rawResult = ZipAssetEncryptor.patchZipInPlace(
+                        unsignedOut,
+                        assetsEncryptConfig,
+                        "res/raw/",
+                        rawCodec = true,
+                        explicitEntries = rawPaths,
+                    )
+                    logger.info("$name: res/raw 加密 ${rawResult.encrypted} 个文件（命中 ${rawPaths.size} 条）")
+                    rawResult.warnings.forEach { logger.warn("$name: $it") }
+                }
             }
         }
         val alignedOut = File(workDir, "aligned.apk")
