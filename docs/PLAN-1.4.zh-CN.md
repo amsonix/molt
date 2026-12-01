@@ -210,6 +210,44 @@ dex 里仍残留：<Lcom/example/app/accountdelete/AccountDeleteActivity;
 
 ### P0 — `res/raw` 纳入 assets 加密
 
+> **进度：1/3 与 2/3 已完成，3/3 未做。功能当前不可用——开 `assetsEncrypt` 不会加密任何
+> `res/raw` 文件，行为与 1.3.0 一致。**
+
+| 步 | 内容 | 状态 |
+|---|---|---|
+| 1 | DEX 调用点改写：`Resources.openRawResource(I)` → `RawAssets.open(Resources,I)`（同形参静态替换） | ✅ `RawResourceOpenRewriter` |
+| 2 | 从改写后的 `resources.arsc` 生成 `id → 最终文件路径` | ✅ `RawResourceIndex` |
+| 3 | 运行时 `RawAssets` 类 + 打包阶段加密 + 接进 DEX 改写链 | ❌ |
+
+#### 第 3 步的设计决定（已定，未实现）
+
+**问题**：运行时怎么知道某个 `id` 对应的文件被加密了？
+
+| 方案 | 结论 |
+|---|---|
+| 内置 `id → 路径` 静态表 | ❌ 走不通：类在**编译期**生成，此时资源 id 尚未分配 |
+| 表写进 assets 运行时读 | ❌ 引入额外文件，且表本身要保护，绕回原点 |
+| **文件头魔数 + 每文件密钥** | ✅ 采用 |
+
+**格式**：`MAGIC(8 字节) + KEY(4 字节) + XOR(数据)`，密钥按文件派生（seed ^ path.hashCode()），
+运行时读前 12 字节判断：
+
+- 命中魔数 → 用头里的 KEY 解密剩余字节
+- 未命中 → `reset()` 后原样返回该流（保证明文文件行为不变）
+
+**为什么这样最稳**：不需要任何 build→runtime 的元数据传递；`BufferedInputStream` 的 mark/reset
+足以完成探测；每条记录自带密钥，避免全包同一 keystream。
+
+**必须验证的三件事**（未验证前不得接线）：
+
+1. `openRawResource` 返回的流在 `BufferedInputStream` 包装下 mark/reset 可靠
+2. aapt2 对这些条目的压缩策略不影响读取（密文压缩率低，但不影响正确性）
+3. 端到端：sample 加一个 `res/raw` 夹具 → 构建 → 产物是密文 → 装到设备 → 运行时读回明文
+
+**风险**：这是唯一一处"运行期解密"新路径。1.3.0 的 `VerifyError` 教训是
+——字节码层面的改动只有真机能证伪，所以第 3 步必须配真机三段验收，不能只看构建期断言。
+
+
 **问题**：`res/raw/xxx` 运行时确实走 `Resources.openRawResource()`，底层仍是 AssetManager，但 molt 目前只处理 `assets/**`。同一个包里一半资产加密了、一半没加密，是可被识别的不一致。
 
 **做法**：
