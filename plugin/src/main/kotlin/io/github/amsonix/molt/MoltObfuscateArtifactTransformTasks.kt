@@ -631,6 +631,7 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
                 ),
             )
         }
+        logger.debug("$name: rawAssetsHelper=${rawAssetsHelperDescriptor.orNull}")
         PostR8ConfigFactory.assetsEncryptConfig(postR8Inputs(), seed.get())?.let { assetsEncryptConfig ->
             val assetResult = ZipAssetEncryptor.patchZipInPlace(unsignedOut, assetsEncryptConfig, "assets/")
             assetResult.warnings.forEach { logger.warn("$name: $it") }
