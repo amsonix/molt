@@ -462,6 +462,13 @@ internal object ZipAssetEncryptor {
         config: AssetsEncryptConfig,
         assetsPrefix: String,
         rawCodec: Boolean = false,
+        /**
+         * 指定要加密的**完整 zip 条目名**。为 null 时按 [assetsPrefix] + [AssetsEncryptConfig.filePatterns] 匹配。
+         *
+         * res/raw 必须走这条路：molt 自己的资源名混淆会把 `res/raw/x.txt` 改名搬家
+         * （实测变成 `res/xm.json`），按目录前缀匹配一个都命中不了。
+         */
+        explicitEntries: Set<String>? = null,
     ): Result {
         if (config.filePatterns.isEmpty()) return Result(0, 0)
         val temp = File.createTempFile("molt-assets-encrypt", ".zip", zipFile.parentFile)
@@ -482,17 +489,24 @@ internal object ZipAssetEncryptor {
                             )
                             return@forEach
                         }
-                        val inAssets = entry.name.startsWith(assetsPrefix)
-                        val relativePath = if (inAssets) entry.name.removePrefix(assetsPrefix) else entry.name
+                        val inAssets = explicitEntries?.contains(entry.name)
+                            ?: entry.name.startsWith(assetsPrefix)
+                        val relativePath = if (entry.name.startsWith(assetsPrefix)) {
+                            entry.name.removePrefix(assetsPrefix)
+                        } else {
+                            entry.name
+                        }
+                        // 显式集合已经精确指定文件，不再走 glob（目录被改名后 glob 无意义）。
+                        val patternHit = if (explicitEntries != null) inAssets else matches(entry.name, config.filePatterns)
                         when {
-                            inAssets && matches(entry.name, config.filePatterns) && isAaptNoCompressAsset(relativePath) -> {
+                            inAssets && patternHit && isAaptNoCompressAsset(relativePath) -> {
                                 // 意图层：AAPT 媒体扩展名 = openFd/mmap 友好文件，加密必破坏场景。
                                 mediaSkipped++
                                 io.github.amsonix.molt.internal.bundle.ZipEntryWriter.copy(
                                     zipOut, zipIn, entry, entry.name,
                                 )
                             }
-                            inAssets && matches(entry.name, config.filePatterns) -> {
+                            inAssets && patternHit -> {
                                 val bytes = zipIn.getInputStream(entry).use { it.readBytes() }
                                 warnOnWebViewReferences(entry.name, bytes, webViewWarnings)
                                 // 密钥按相对路径派生：assets 走 FogAssets.open(path)，
