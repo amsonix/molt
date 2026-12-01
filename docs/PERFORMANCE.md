@@ -80,28 +80,49 @@ How to read it:
 
 ---
 
-## 4. Measure your own project
+## 4. How to reproduce
+
+### 4.1 Sample (bundled — relative tier cost only)
 
 ```bash
-# inside this repo, against the sample (4 configs × cold/incremental)
-./scripts/bench-build-overhead.sh
-
-# fast smoke: app configs only
-./scripts/bench-build-overhead.sh --quick
-
-# against your own project (it must already be wired up with both on/off configs)
-./scripts/bench-build-overhead.sh \
-    --project /path/to/your/app \
-    --task :app:assembleRelease
+./scripts/bench-build-overhead.sh           # A/B/C/D × cold/incremental
+./scripts/bench-build-overhead.sh --quick   # app configs only
 ```
 
-Output: `build/bench-build-overhead.csv` (each row carries machine / JDK / Gradle / core count) and a
-summary table on the console.
+The script appends a temporary `molt { ... }` override to `sample/app/build.gradle` and restores it
+on exit.
 
-> For the sample the script appends a temporary `molt { ... }` override and restores it on exit.
-> For `--project` it does **not** touch your sources — prepare the on/off configurations yourself.
+> ⚠️ **A sample build takes 1–8 s**, and two consecutive runs of the *same* config were measured
+> 66% apart. It can answer "which tier costs more" and nothing else. The mode below is the one that
+> means anything.
 
----
+### 4.2 Your own project (the one that matters)
+
+The script cannot know how molt is wired into your project (`plugins` block, `apply from`, version
+catalog, or a patch), so this mode **requires two explicit switch commands**:
+
+```bash
+./scripts/bench-build-overhead.sh \
+    --project /path/to/your/app \
+    --task :app:assembleRelease \
+    --off-cmd 'git checkout -- settings.gradle.kts app/build.gradle.kts' \
+    --on-cmd  'git apply /tmp/molt-on.patch'
+```
+
+- `--off-cmd` / `--on-cmd` are arbitrary shell snippets executed in the `--project` directory
+- Order is **off → on → on → off** (ABBA); each run is preceded by `clean`, and one **untimed warm-up**
+  build runs first (the first build includes daemon start-up and would otherwise skew the first pair)
+- Uses the target project's **own** `gradlew`, not this repo's wrapper
+- Reports per-pair deltas, the mean, and the **same-config drift**; when the drift exceeds the delta it
+  says "no measurable overhead" instead of inventing a number
+
+Missing `--off-cmd` or `--on-cmd` makes the script **exit 2 with usage** — rather than running four
+cells that all measure the same build, which is exactly the false data this benchmark exists to prevent.
+
+### 4.3 Output
+
+- `build/bench-build-overhead.csv`: config / phase / ms / machine / JDK / Gradle / cores
+- a summary table on the console (ABBA pairs in external-project mode)
 
 ## 5. Known limits
 
@@ -110,7 +131,8 @@ summary table on the console.
 | One machine | No cross-machine or CI data; absolute numbers are not portable, only ratios are |
 | CI cold cache not measured | Dependency download dominates there; molt's own work is the same order, but unmeasured |
 | Very large dex counts untested | 8 dex / 10348 classes here; post-R8 rewriting grows linearly, upper bound unverified |
-| Sample is noisy | 1–3 s builds: even a median only pins down ±20%. Do **not** quote the sample ratios as a conclusion |
+| Sample is noisy | 1–8 s builds; two consecutive runs of the same config were 66% apart. Do **not** quote sample ratios as a conclusion |
+| External mode needs your switch commands | The script will not guess how molt is wired in; omitting `--off-cmd`/`--on-cmd` exits with usage |
 
 ---
 

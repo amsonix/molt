@@ -78,30 +78,46 @@
 
 ---
 
-## 四、如果要为自己的工程测
+## 四、复跑方式
+
+### 4.1 sample（本仓库自带，只用来比较各档相对成本）
 
 ```bash
-# 在本仓库内对 sample 跑（四组 × 冷/热）
-./scripts/bench-build-overhead.sh
-
-# 只跑 app 两组，快速冒烟
-./scripts/bench-build-overhead.sh --quick
-
-# 对**你自己的工程**跑（需要该工程已经接入 molt，并配置好两组开关）
-./scripts/bench-build-overhead.sh \
-    --project /path/to/your/app \
-    --task :app:assembleRelease
+./scripts/bench-build-overhead.sh           # A/B/C/D 四组 × 冷/增量
+./scripts/bench-build-overhead.sh --quick   # 只跑 app 两组
 ```
 
-输出：
+脚本会临时往 `sample/app/build.gradle` 追加 `molt { ... }` 覆盖块，退出时自动还原。
 
-- `build/bench-build-overhead.csv`（每行含机器 / JDK / Gradle / 核数，便于横向对比）
-- 控制台汇总表
+> ⚠️ **sample 单次构建只有 1–8 秒**，实测同一配置的相邻两次能差 66%。
+> 它只能回答"哪一档更贵"，**不能**用来判断"开了会不会更慢"。下面的外部工程模式才有意义。
 
-> 脚本会临时往 `sample/app/build.gradle` 追加 `molt { ... }` 覆盖块，退出时自动还原。
-> 对 `--project` 指定的外部工程，脚本**不会**修改其源码 —— 需要你自己准备好"开/关"两组配置。
+### 4.2 你自己的工程（真正有用的那个）
 
----
+脚本**不可能**知道你的工程用哪种方式接入 molt（`plugins` 块、`apply from`、版本目录、还是 patch），
+所以外部工程模式要求你**显式给出两条切换命令**：
+
+```bash
+./scripts/bench-build-overhead.sh \
+    --project /path/to/your/app \
+    --task :app:assembleRelease \
+    --off-cmd 'git checkout -- settings.gradle.kts app/build.gradle.kts' \
+    --on-cmd  'git apply /tmp/molt-on.patch'
+```
+
+- `--off-cmd` / `--on-cmd` 是任意 shell 片段，在 `--project` 目录下执行
+- 脚本按 **off → on → on → off** 跑四次（ABBA），每次前 `clean`，并**先跑一次不计时的预热**
+  （首次构建包含 daemon 启动，直接计入会让第一对读数严重偏大）
+- 用目标工程**自己的** `gradlew`，不借用本仓库的 wrapper
+- 结果给出逐对差值、均值和**同配置漂移**；漂移大于差值时脚本会直接说明"测不出显著开销"
+
+缺 `--off-cmd` 或 `--on-cmd` 时脚本**直接报错退出**（exit 2），而不是跑完四组才发现
+它们测的是同一个构建 —— 那正是这套基准存在的意义。
+
+### 4.3 输出
+
+- `build/bench-build-overhead.csv`：每行含配置 / 阶段 / 毫秒 / 机器 / JDK / Gradle / 核数
+- 控制台汇总表（外部工程模式为 ABBA 配对表）
 
 ## 五、已知限制
 
@@ -110,7 +126,8 @@
 | 单机单次 | 没有跨机器、跨 CI 的数据；绝对值不可移植，**只有比例可参考** |
 | 未测 CI 冷缓存 | CI 上依赖下载占大头，molt 的增量部分（dex/zip 改写）与本地同量级，但未实测 |
 | 未测极大 dex | 真实工程 8 个 dex / 10348 个类；更多 dex 时 post-R8 改写是线性增长，未验证上界 |
-| sample 噪声大 | 1–3 秒的构建，中位数也只能压到 ±20%；**不要引用 sample 的倍数当结论** |
+| sample 噪声大 | 1–8 秒的构建，实测同配置相邻两次可差 66%；**不要引用 sample 的倍数当结论** |
+| 外部工程需自备切换命令 | 脚本不会猜你怎么接入 molt；不给 `--off-cmd`/`--on-cmd` 会直接报错 |
 
 ---
 
