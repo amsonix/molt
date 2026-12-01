@@ -174,7 +174,7 @@ class DexPerturberTest {
         val emptyMapping = io.github.amsonix.molt.internal.rename.RenameMapping.fromForward(emptyMap())
         val config = DexPerturbationConfig(seed = 7, intensity = "light")
 
-        val output = DexInPlaceRenameEngine.remapBytes(input, emptyMapping, null, null, config, null)
+        val output = DexInPlaceRenameEngine.remapBytes(input, emptyMapping, null, null, config, null, null)
 
         assertFalse("perturb-only dex must be rewritten (regression: stringConfig==null NPE)", output.contentEquals(input))
         val parsed = openDex(output)

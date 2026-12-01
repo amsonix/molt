@@ -17,6 +17,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.Set;
+import io.github.amsonix.molt.internal.util.BuildLog;
 
 /**
  * Rewrites one input dex into one output dex with dexlib2.
@@ -30,7 +31,7 @@ final class DexBinaryPatchWriter {
     }
 
     static byte[] patch(byte[] input, RenameMapping mapping) throws IOException {
-        return patch(input, mapping, Collections.emptySet(), null, null);
+        return patch(input, mapping, Collections.emptySet(), null, null, null, null);
     }
 
     static byte[] patch(
@@ -38,7 +39,7 @@ final class DexBinaryPatchWriter {
             RenameMapping mapping,
             Set<String> publicClassDescriptors
     ) throws IOException {
-        return patch(input, mapping, publicClassDescriptors, null, null);
+        return patch(input, mapping, publicClassDescriptors, null, null, null, null);
     }
 
     static byte[] patch(
@@ -47,7 +48,7 @@ final class DexBinaryPatchWriter {
             Set<String> publicClassDescriptors,
             DexStringEncryptionConfig stringConfig
     ) throws IOException {
-        return patch(input, mapping, publicClassDescriptors, stringConfig, null, null);
+        return patch(input, mapping, publicClassDescriptors, stringConfig, null, null, null);
     }
 
     static byte[] patch(
@@ -57,7 +58,7 @@ final class DexBinaryPatchWriter {
             DexStringEncryptionConfig stringConfig,
             DexPerturbationConfig dexPerturb
     ) throws IOException {
-        return patch(input, mapping, publicClassDescriptors, stringConfig, dexPerturb, null);
+        return patch(input, mapping, publicClassDescriptors, stringConfig, dexPerturb, null, null);
     }
 
     static byte[] patch(
@@ -66,7 +67,8 @@ final class DexBinaryPatchWriter {
             Set<String> publicClassDescriptors,
             DexStringEncryptionConfig stringConfig,
             DexPerturbationConfig dexPerturb,
-            AssetsEncryptConfig assetsEncrypt
+            AssetsEncryptConfig assetsEncrypt,
+            BuildLog log
     ) throws IOException {
         if (mapping.entries().isEmpty()
                 && publicClassDescriptors.isEmpty()
@@ -94,6 +96,8 @@ final class DexBinaryPatchWriter {
         };
         DexRewriter dexRewriter = new DexRewriter(module);
         DexPool pool = new DexPool(dexFile.getOpcodes());
+        int metadataRewritten = 0;
+        java.util.LinkedHashSet<String> metadataResidual = new java.util.LinkedHashSet<>();
         for (ClassDef classDef : dexFile.getClasses()) {
             ClassDef rewritten = dexRewriter.getClassDefRewriter().rewrite(classDef);
             if (publicClassDescriptors.contains(classDef.getType())
@@ -111,11 +115,28 @@ final class DexBinaryPatchWriter {
             if (assetsEncrypt != null) {
                 rewritten = DexAssetEncryptor.INSTANCE.rewriteClass(rewritten, assetsEncrypt);
             }
+            // kotlin.Metadata 的 d2 里存的是原始 JVM 描述符，类改名后必须同步，
+            // 否则旧类名从注解泄漏（真机产物实测）。d1 靠下标引用 d2，不动 d1。
+            KotlinMetadataRewriter.Outcome meta =
+                    KotlinMetadataRewriter.INSTANCE.rewrite(rewritten, mapping);
+            rewritten = meta.getClassDef();
+            metadataRewritten += meta.getRewritten();
+            metadataResidual.addAll(meta.getResidual());
             pool.internClass(rewritten);
         }
 
         MemoryDataStore store = new MemoryDataStore();
         pool.writeTo(store);
+        if (log != null) {
+            if (metadataRewritten > 0) {
+                log.info("molt: kotlin.Metadata 同步改名 " + metadataRewritten + " 处");
+            }
+            if (!metadataResidual.isEmpty()) {
+                log.warn("molt: " + metadataResidual.size()
+                        + " 个 kotlin.Metadata 条目仍含已改名类的原始名（无法安全推断，保持原样）: "
+                        + metadataResidual.stream().limit(5).reduce((x, y) -> x + ", " + y).orElse(""));
+            }
+        }
         return store.getData();
     }
 
