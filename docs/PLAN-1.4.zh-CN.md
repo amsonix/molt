@@ -47,9 +47,9 @@
 
 | 档 | 功能 | 补哪个缺口 | 工程量（估） | 风险 |
 |---|---|---|---|---|
-| **P0′** | 发 Maven Central | 现在只发 Gradle Plugin Portal，`repo1.maven.org` 是 404 | 1 天 + 账号 | 低 |
-| **P0′** | Kotlin `@Metadata` 同步改名 | 组件已改名，但 `kotlin.Metadata` 里的旧类名原样残留——**现存缺陷** | 3–5 天 | 中 |
-| **P0′** | 构建开销基准 | 文档没有任何"开了 molt 会慢多少"的数据 | 2–3 天 | 极低 |
+| **P0′** | 发 Maven Central | 现在只发 Gradle Plugin Portal，`repo1.maven.org` 是 404 | 1 天 + 账号 | 低（**待账号/密钥**） |
+| **P0′** | ~~Kotlin `@Metadata` 同步改名~~ | 组件已改名，但 `kotlin.Metadata` 里的旧类名原样残留——**现存缺陷** | 3–5 天 | 中 · ✅ **已完成** |
+| **P0′** | ~~构建开销基准~~ | 文档没有任何"开了 molt 会慢多少"的数据 | 2–3 天 | 极低 · ✅ **已完成**（`docs/PERFORMANCE`） |
 | **P0** | `res/raw` 纳入 assets 加密 | 资产加密只覆盖 `assets/**`，`res/raw` 是同一个 AssetManager 通道却漏了 | 1–2 周 | 低 |
 | **P1** | 指令替换 + 不透明谓词（控制流 L1/L2） | `dexPerturb` 只是 nop 注入，**不是**控制流混淆 | 2–4 周 | 低 |
 | **P2** | `declare-styleable` / `style` 名混淆 | 属性维度前进一小步（安全子集） | 2–3 周 | 低 |
