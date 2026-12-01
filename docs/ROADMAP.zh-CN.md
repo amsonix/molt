@@ -15,8 +15,8 @@
 | 方向 | 服务定位 | 成本 | 状态 |
 |------|----------|------|------|
 | ~~配置内联化~~（已否决：保护强度不增——解密函数同在 dex 可提取；字符串常量常驻内存 GC 不回收、dex 膨胀。assets 加密按需解密内存可控，保留为唯一方案） | — | — | 已否决 |
-| 全插件 java.util.logging → Gradle logger 收编（AssetsProtectionEngine 等 8 处） | 告警可见性 | 半天 | 待排期 |
-| cross-agp 9.3.0 探针行升 gate | 兼容性回归 | 半小时 | 待排期 |
+| ~~全插件 java.util.logging → Gradle logger 收编~~ | 告警可见性 | 半天 | ✅ 1.4.0 完成（`BuildLog` 显式注入，5 处 JUL 清零） |
+| ~~cross-agp 9.3.0 探针行升 gate~~ | 兼容性回归 | 半小时 | ✅ 1.4.0 完成（`feature-probe-cross-agp` 纳入 PR） |
 
 
 
