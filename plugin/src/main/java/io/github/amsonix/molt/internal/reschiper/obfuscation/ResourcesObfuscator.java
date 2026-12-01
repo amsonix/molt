@@ -22,11 +22,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.logging.Logger;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipFile;
+import io.github.amsonix.molt.internal.util.BuildLog;
 
 /**
  * The `ResourcesObfuscator` class is responsible for obfuscating resources in an Android AppBundle.
@@ -35,12 +35,12 @@ import java.util.zip.ZipFile;
 public class ResourcesObfuscator implements Closeable {
     public static final String RESOURCE_ANDROID_PREFIX = "android:";
     public static final String FILE_MAPPING_NAME = "resources-mapping.txt";
-    private static final Logger logger = Logger.getLogger(ResourcesObfuscator.class.getName());
     private final AppBundle rawAppBundle;
     private final Set<String> whiteListRules;
     private final Path outputMappingPath;
     private final ZipFile bundleZipFile;
     private final ResourceMapping resourceMapping;
+    private final BuildLog log;
     private boolean closed;
 
     public enum MODE {
@@ -67,7 +67,8 @@ public class ResourcesObfuscator implements Closeable {
      * @param mappingPath          The path to the resource mapping file (can be null).
      * @throws IOException If an I/O error occurs during initialization.
      */
-    public ResourcesObfuscator(Path bundlePath, AppBundle rawAppBundle, Set<String> whiteListRules, Path outputLogLocationDir, Path mappingPath) throws IOException {
+    public ResourcesObfuscator(Path bundlePath, AppBundle rawAppBundle, Set<String> whiteListRules, Path outputLogLocationDir, Path mappingPath, BuildLog log) throws IOException {
+        this.log = log;
         if (mappingPath != null && mappingPath.toFile().exists())
             resourceMapping = new ResourcesMappingParser(mappingPath).parse();
         else
@@ -75,7 +76,7 @@ public class ResourcesObfuscator implements Closeable {
 
         outputMappingPath = new File(outputLogLocationDir.toFile(), FILE_MAPPING_NAME).toPath();
         if (Files.exists(outputMappingPath)) {
-            logger.warning(" Mapping File Cleanup:\n" +
+            log.warn(" Mapping File Cleanup:\n" +
                     "- Deleted existing mapping file: " + outputMappingPath);
             Files.delete(outputMappingPath);
         }

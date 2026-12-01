@@ -11,6 +11,7 @@ import io.github.amsonix.molt.internal.resource.ZipImageEntryPatcher
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import io.github.amsonix.molt.internal.util.buildLogOf
 
 /**
  * 封装 vendored ResChiper 核心，对已完成签名的 AAB 做 ResourceTable + 路径混淆并重签名。
@@ -73,6 +74,7 @@ internal object BundleResourceObfuscateEngine {
             config.whiteList,
             outputPath.parent,
             config.mappingFile?.toPath(),
+            buildLogOf(warn = { config.onInfo(it) }),
         ).use { obfuscator ->
             obfuscator.withMode(obfuscator.getMode(config.obfuscationMode))
             val obfuscatedBundle = obfuscator.obfuscate()

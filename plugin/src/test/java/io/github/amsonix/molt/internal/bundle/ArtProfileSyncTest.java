@@ -8,6 +8,7 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.zip.ZipFile;
+import io.github.amsonix.molt.internal.util.BuildLog;
 
 public class ArtProfileSyncTest {
 
@@ -56,7 +57,8 @@ public class ArtProfileSyncTest {
             int beforeSize = readBaselineProfSize(workingCopy);
             ArtProfileSync.Result result = ArtProfileSync.syncZipInPlace(
                     workingCopy,
-                    new ArtProfileSync.Config(humanReadable, mapping)
+                    new ArtProfileSync.Config(humanReadable, mapping),
+                    BuildLog.NONE
             );
             int afterSize = readBaselineProfSize(workingCopy);
             Assert.assertTrue(result.message, result.synced);

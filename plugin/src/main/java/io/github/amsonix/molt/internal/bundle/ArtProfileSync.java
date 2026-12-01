@@ -14,19 +14,18 @@ import com.android.tools.profgen.ObfuscationMapKt;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import io.github.amsonix.molt.internal.util.BuildLog;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.logging.Logger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /** post-R8 DEX 改写后，用 AGP 内置 profgen 按 HRF + 最终 dex + 混淆 mapping 重编 baseline.prof。 */
 public final class ArtProfileSync {
 
-    private static final Logger LOGGER = Logger.getLogger(ArtProfileSync.class.getName());
 
     private ArtProfileSync() {
     }
@@ -67,7 +66,7 @@ public final class ArtProfileSync {
         }
     }
 
-    public static Result syncZipInPlace(File zipFile, Config config) throws IOException {
+    public static Result syncZipInPlace(File zipFile, Config config, BuildLog log) throws IOException {
         if (!zipFile.isFile()) {
             throw new IllegalArgumentException("zip not found: " + zipFile.getPath());
         }
@@ -78,7 +77,7 @@ public final class ArtProfileSync {
             // 产物无 baseline.prof：跳过不是失败（否则默认 failOnSyncFailure=true 会误杀构建）。
             return new Result(true, "artifact has no baseline.prof entry, skip profile sync");
         }
-        CompiledProfile compiled = compileProfile(zipFile, config);
+        CompiledProfile compiled = compileProfile(zipFile, config, log);
         if (compiled == null) {
             return new Result(false, "failed to compile baseline profile from HRF");
         }
@@ -86,25 +85,25 @@ public final class ArtProfileSync {
         return new Result(true, "baseline profile recompiled (" + compiled.baselineProf.length + " bytes prof)");
     }
 
-    public static CompiledProfile compileProfile(File zipFile, Config config) {
+    public static CompiledProfile compileProfile(File zipFile, Config config, BuildLog log) {
         Diagnostics diagnostics = message ->
-                LOGGER.warning("ArtProfileSync: profgen diagnostic=" + message);
+                log.warn("ArtProfileSync: profgen diagnostic=" + message);
         HumanReadableProfile humanReadable = HumanReadableProfileKt.HumanReadableProfile(
                 config.humanReadableProfile,
                 diagnostics
         );
         if (humanReadable == null) {
-            LOGGER.warning("ArtProfileSync: unable to parse " + config.humanReadableProfile.getPath());
+            log.warn("ArtProfileSync: unable to parse " + config.humanReadableProfile.getPath());
             return null;
         }
         ObfuscationMap obfuscationMap;
         try {
             obfuscationMap = loadObfuscationMap(config.obfuscationMapping);
         } catch (IOException exception) {
-            LOGGER.warning("ArtProfileSync: mapping load failed error=" + exception.getMessage());
+            log.warn("ArtProfileSync: mapping load failed error=" + exception.getMessage());
             return null;
         }
-        ArtProfile profile = compileArtProfile(zipFile, humanReadable, obfuscationMap, config.packageName);
+        ArtProfile profile = compileArtProfile(zipFile, humanReadable, obfuscationMap, config.packageName, log);
         if (profile == null) {
             return null;
         }
@@ -114,7 +113,7 @@ public final class ArtProfileSync {
                     save(profile, ArtProfileSerializer.METADATA_0_0_2)
             );
         } catch (IOException exception) {
-            LOGGER.warning("ArtProfileSync: save failed error=" + exception.getMessage());
+            log.warn("ArtProfileSync: save failed error=" + exception.getMessage());
             return null;
         }
     }
@@ -123,7 +122,8 @@ public final class ArtProfileSync {
             File zipFile,
             HumanReadableProfile humanReadable,
             ObfuscationMap obfuscationMap,
-            String packageName
+            String packageName,
+            BuildLog log
     ) {
         try {
             if (isAabLayout(zipFile)) {
@@ -139,7 +139,7 @@ public final class ArtProfileSync {
                     DexDataKt.Apk(zipFile, zipFile.getName())
             );
         } catch (Exception error) {
-            LOGGER.warning("ArtProfileSync: compile failed error=" + error.getMessage());
+            log.warn("ArtProfileSync: compile failed error=" + error.getMessage());
             return null;
         }
     }

@@ -7,6 +7,7 @@ import java.io.Closeable
 import java.io.File
 import java.nio.file.Files
 import java.util.zip.ZipOutputStream
+import io.github.amsonix.molt.internal.util.BuildLog
 
 class ResourcesObfuscatorLifecycleTest {
 
@@ -55,6 +56,7 @@ class ResourcesObfuscatorLifecycleTest {
                 emptySet(),
                 directory.toPath(),
                 null,
+                BuildLog.NONE,
             )
             block(obfuscator)
         } finally {
