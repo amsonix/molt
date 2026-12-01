@@ -5,10 +5,19 @@
 # 用户无法回答"我 200 个模块的工程开了它会变成多少"。
 # 而没有脚本的基准数据半年后就没人信 —— 所以数据必须可复跑。
 #
+# 两种模式：
+#   1) sample 模式（默认）：A/B/C/D 四组 × 冷/增量，只用于比较各档相对成本
+#   2) 外部工程模式：ABBA 四次（off/on/on/off），用于回答"我的工程开了会慢多少"
+#      必须显式给出 --off-cmd 与 --on-cmd（脚本不猜你怎么接入 molt）
+#
 # 用法：
-#   ./scripts/bench-build-overhead.sh              # 全部四组 × 冷/热
-#   ./scripts/bench-build-overhead.sh --quick      # 只跑 app 两组（快）
-#   ./scripts/bench-build-overhead.sh --task :app:assembleGoogleRelease
+#   ./scripts/bench-build-overhead.sh              # sample：全部四组
+#   ./scripts/bench-build-overhead.sh --quick      # sample：只跑 app 两组
+#   ./scripts/bench-build-overhead.sh \\
+#       --project /path/to/your/app \\
+#       --task :app:assembleRelease \\
+#       --off-cmd 'git checkout -- settings.gradle.kts app/build.gradle.kts' \\
+#       --on-cmd  'git apply /tmp/molt-on.patch'
 #
 # 输出：build/bench-build-overhead.csv + 控制台表格
 #
@@ -25,6 +34,8 @@ CSV="$OUT_DIR/bench-build-overhead.csv"
 QUICK=0
 REPS="${REPS:-3}"
 PROJECT=""
+OFF_CMD=""
+ON_CMD=""
 TASK_APP=":app:assembleGoogleRelease"
 TASK_LIB=":library:moltAarPackageRelease"
 TASK_LIB_BASE=":library:assembleRelease"
@@ -34,13 +45,37 @@ while [ $# -gt 0 ]; do
     --quick) QUICK=1; shift ;;
     --task) TASK_APP="$2"; shift 2 ;;
     --project) PROJECT="$2"; shift 2 ;;
+    --off-cmd) OFF_CMD="$2"; shift 2 ;;
+    --on-cmd) ON_CMD="$2"; shift 2 ;;
     --out) CSV="$2"; shift 2 ;;
     -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "未知参数: $1" >&2; exit 2 ;;
   esac
 done
 
-if [ -n "$PROJECT" ]; then TARGET="$(cd "$PROJECT" && pwd)"; fi
+if [ -n "$PROJECT" ]; then
+  TARGET="$(cd "$PROJECT" && pwd)" || { echo "无法进入 --project 目录: $PROJECT" >&2; exit 2; }
+  # 用目标工程自己的 wrapper：版本与本仓库不同，借用会得到错误的 Gradle 行为
+  if [ -x "$TARGET/gradlew" ]; then GRADLEW="$TARGET/gradlew"; fi
+fi
+
+# 外部工程模式：脚本**不可能**知道怎么在你的工程里开关 molt（改哪个文件、用 patch 还是属性），
+# 所以必须由你给出两条命令。没给就直接报错，而不是"跑完发现四组测的是同一个构建"。
+if [ -n "$PROJECT" ] && { [ -z "$OFF_CMD" ] || [ -z "$ON_CMD" ]; }; then
+  cat >&2 <<'USAGE'
+外部工程模式需要显式给出"关闭 / 开启 molt"两条命令，例如：
+
+  ./scripts/bench-build-overhead.sh \
+      --project /path/to/your/app \
+      --task :app:assembleRelease \
+      --off-cmd 'git checkout -- settings.gradle.kts app/build.gradle.kts' \
+      --on-cmd  'git checkout molt-bench && git apply /tmp/molt.patch'
+
+为什么必须显式给：脚本不知道你的工程用哪种方式接入 molt（plugins 块、apply from、
+版本目录、还是 patch），猜错就会四组都测同一个构建 —— 那正是这套基准要防的假数据。
+USAGE
+  exit 2
+fi
 
 mkdir -p "$(dirname "$CSV")"
 
@@ -151,6 +186,72 @@ APP_GRADLE="$SAMPLE/app/build.gradle"
 LIB_GRADLE="$SAMPLE/library/build.gradle"
 cp "$APP_GRADLE" "$APP_GRADLE.benchbak"
 [ -f "$LIB_GRADLE" ] && cp "$LIB_GRADLE" "$LIB_GRADLE.benchbak"
+
+# ============ 外部工程模式：ABBA 四次（off / on / on / off） ============
+if [ -n "$PROJECT" ]; then
+  echo "== 外部工程 ABBA =="
+  echo "  工程: $TARGET"
+  echo "  任务: $TASK_APP"
+  echo "  关闭: $OFF_CMD"
+  echo "  开启: $ON_CMD"
+  echo ""
+
+  run_cmd_build() { # label
+    local label="$1" start end ms rc
+    start=$(now_ms)
+    if ! ( cd "$TARGET" && eval "$GRADLEW $TASK_APP --console=plain --no-build-cache" ) \
+        > "/tmp/bench-ext-$label.log" 2>&1; then
+      echo "  ✗ $label 失败 → /tmp/bench-ext-$label.log" >&2
+      tail -20 "/tmp/bench-ext-$label.log" >&2
+      return 1
+    fi
+    end=$(now_ms)
+    ms=$((end - start))
+    echo "  $label: ${ms} ms"
+    record "$label" "cold" "$ms" ""
+  }
+
+  run_phase() { # label, switch-command
+    ( cd "$TARGET" && eval "$2" ) >/dev/null 2>&1
+    cold
+    run_cmd_build "$1"
+  }
+
+  # 预热：第一次构建包含 Gradle daemon 启动与配置缓存建立，
+  # 直接计入会让第一对读数严重偏大（实测漂移可达 66%）。预热一次、不计时。
+  echo "  （预热，不计时）"
+  ( cd "$TARGET" && eval "$OFF_CMD" ) >/dev/null 2>&1
+  ( cd "$TARGET" && eval "$GRADLEW $TASK_APP --console=plain --no-build-cache" ) >/tmp/bench-ext-warmup.log 2>&1 || true
+
+  run_phase "off-1" "$OFF_CMD" || exit 1
+  run_phase "on-1"  "$ON_CMD"  || exit 1
+  run_phase "on-2"  "$ON_CMD"  || exit 1
+  run_phase "off-2" "$OFF_CMD" || exit 1
+  ( cd "$TARGET" && eval "$OFF_CMD" ) >/dev/null 2>&1
+
+  echo ""
+  echo "== 结果（ABBA 配对） =="
+  python3 - "$CSV" <<'PY'
+import csv, sys
+rows = {r["config"]: int(r["ms"]) for r in csv.DictReader(open(sys.argv[1]))}
+off1, on1 = rows.get("off-1"), rows.get("on-1")
+on2, off2 = rows.get("on-2"), rows.get("off-2")
+if None in (off1, on1, on2, off2):
+    print("  数据不完整"); raise SystemExit(1)
+pairs = [(off1, on1), (on2, off2)]
+print(f"  {'':12}{'molt 关':>12}{'molt 开':>12}{'差值':>12}")
+for i, (a, b) in enumerate(pairs, 1):
+    print(f"  第 {i} 对{ '':8}{a:>10}ms{b:>10}ms{(b - a):>+11}ms")
+mean_off = (off1 + off2) / 2
+mean_on = (on1 + on2) / 2
+drift = abs(off1 - off2) / max(off1, off2) * 100
+print(f"  均值      {mean_off:>10.0f}ms{mean_on:>10.0f}ms{(mean_on - mean_off):>+11.0f}ms")
+print(f"  同配置漂移: {drift:.1f}%（差值小于漂移时只能说'测不出显著开销'）")
+PY
+  echo ""
+  echo "  明细已写入 $CSV"
+  exit 0
+fi
 
 # ---- A. 基线：关闭 molt ----
 echo "-- A 基线（molt 关闭）"
