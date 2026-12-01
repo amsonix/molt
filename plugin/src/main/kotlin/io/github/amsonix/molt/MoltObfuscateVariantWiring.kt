@@ -159,6 +159,7 @@ internal object MoltObfuscateVariantWiring {
                 mediaExtensions.set(
                     io.github.amsonix.molt.internal.bundle.ZipAssetEncryptor.AAPT_NO_COMPRESS_EXTENSIONS.toList(),
                 )
+                rawAssetsEnabled.set(extension.assetsEncrypt.includeRawResources)
                 outputDirectory.set(
                     project.layout.buildDirectory.dir("generated/shell-obfuscate/$variantName/fogassets"),
                 )

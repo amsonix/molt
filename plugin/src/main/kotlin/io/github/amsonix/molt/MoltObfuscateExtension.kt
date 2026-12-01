@@ -407,6 +407,15 @@ abstract class AssetsEncryptExtension @Inject constructor(
 
     /** 声明清单（文件名 glob，如 `*.json`）；命中的 assets 文件加密并走 FogAssets 解密。 */
     val filePatterns: ListProperty<String> = project.objects.listProperty(String::class.java)
+
+    /**
+     * 把 `res/raw/` 下命中 [filePatterns] 的文件也纳入加密（默认 false）。
+     *
+     * `res/raw` 走 `Resources.openRawResource(int)`，与 assets 不是同一条调用路径，
+     * 因此需要额外的运行期 helper；开启后调用点会被改写到该 helper。
+     */
+    val includeRawResources: Property<Boolean> =
+        project.objects.property(Boolean::class.java).convention(false)
 }
 
 abstract class AssetsEncryptVariantOverrideExtension @Inject constructor(

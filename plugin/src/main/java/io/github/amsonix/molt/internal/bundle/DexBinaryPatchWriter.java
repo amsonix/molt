@@ -97,6 +97,8 @@ final class DexBinaryPatchWriter {
         DexRewriter dexRewriter = new DexRewriter(module);
         DexPool pool = new DexPool(dexFile.getOpcodes());
         int metadataRewritten = 0;
+        int rawCallSites = 0;
+        int rawTwoArg = 0;
         java.util.LinkedHashSet<String> metadataResidual = new java.util.LinkedHashSet<>();
         for (ClassDef classDef : dexFile.getClasses()) {
             ClassDef rewritten = dexRewriter.getClassDefRewriter().rewrite(classDef);
@@ -115,6 +117,15 @@ final class DexBinaryPatchWriter {
             if (assetsEncrypt != null) {
                 rewritten = DexAssetEncryptor.INSTANCE.rewriteClass(rewritten, assetsEncrypt);
             }
+            // res/raw 加密：把 Resources.openRawResource(I) 改写到同形参的静态 helper。
+            // helper 未命中魔数时原样透传，所以即便条目没加密也不会改变行为。
+            if (assetsEncrypt != null && assetsEncrypt.getRawAssetsHelper() != null) {
+                RawResourceOpenRewriter.Outcome rawOutcome = RawResourceOpenRewriter.INSTANCE
+                        .rewrite(rewritten, assetsEncrypt.getRawAssetsHelper());
+                rewritten = rawOutcome.getClassDef();
+                rawCallSites += rawOutcome.getRewritten();
+                rawTwoArg += rawOutcome.getTwoArgCallSites();
+            }
             // kotlin.Metadata 的 d2 里存的是原始 JVM 描述符，类改名后必须同步，
             // 否则旧类名从注解泄漏（真机产物实测）。d1 靠下标引用 d2，不动 d1。
             KotlinMetadataRewriter.Outcome meta =
@@ -128,6 +139,13 @@ final class DexBinaryPatchWriter {
         MemoryDataStore store = new MemoryDataStore();
         pool.writeTo(store);
         if (log != null) {
+            if (rawCallSites > 0) {
+                log.info("molt: res/raw 调用点已改写 " + rawCallSites + " 处");
+            }
+            if (rawTwoArg > 0) {
+                log.warn("molt: " + rawTwoArg + " 处 openRawResource(int, TypedValue) 无法同形替换，"
+                        + "这些调用仍读原始文件——相应条目请保持明文");
+            }
             if (metadataRewritten > 0) {
                 log.info("molt: kotlin.Metadata 同步改名 " + metadataRewritten + " 处");
             }
