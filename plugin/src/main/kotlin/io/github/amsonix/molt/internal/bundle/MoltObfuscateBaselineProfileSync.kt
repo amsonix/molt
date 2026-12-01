@@ -2,6 +2,7 @@ package io.github.amsonix.molt.internal.bundle
 
 import org.gradle.api.logging.Logger
 import java.io.File
+import io.github.amsonix.molt.internal.util.buildLogOf
 
 internal object MoltObfuscateBaselineProfileSync {
 
@@ -79,6 +80,7 @@ internal object MoltObfuscateBaselineProfileSync {
                     humanReadable,
                     obfuscationMapping?.takeIf { it.isFile },
                 ),
+                buildLogOf(warn = { logInfo(it) }, error = { logInfo(it) }),
             )
         } catch (e: Exception) {
             val message = "molt: baseline profile sync failed (${e.message}; artifact=${zipFile.name})"

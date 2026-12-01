@@ -12,6 +12,7 @@ import org.jetbrains.annotations.NotNull;
 import java.io.IOException;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+import io.github.amsonix.molt.internal.util.BuildLog;
 
 /**
  * Utility methods for working with Android App Bundles (AABs).
@@ -26,10 +27,10 @@ public class AppBundleUtils {
      * @param bundleModule  The BundleModule containing the entry.
      * @return The size of the entry in bytes.
      */
-    public static long getZipEntrySize(@NotNull ZipFile bundleZipFile, @NotNull ModuleEntry entry, @NotNull BundleModule bundleModule) {
+    public static long getZipEntrySize(@NotNull ZipFile bundleZipFile, @NotNull ModuleEntry entry, @NotNull BundleModule bundleModule, BuildLog log) {
         String path = String.format("%s/%s", bundleModule.getName().getName(), entry.getPath().toString());
         ZipEntry bundleConfigEntry = bundleZipFile.getEntry(path);
-        return FileOperation.getZipPathFileSize(bundleZipFile, bundleConfigEntry);
+        return FileOperation.getZipPathFileSize(bundleZipFile, bundleConfigEntry, log);
     }
 
     /**
@@ -39,10 +40,10 @@ public class AppBundleUtils {
      * @param zipPath       The ZipPath of the entry.
      * @return The size of the entry in bytes.
      */
-    public static long getZipEntrySize(@NotNull ZipFile bundleZipFile, @NotNull ZipPath zipPath) {
+    public static long getZipEntrySize(@NotNull ZipFile bundleZipFile, @NotNull ZipPath zipPath, BuildLog log) {
         String path = zipPath.toString();
         ZipEntry bundleConfigEntry = bundleZipFile.getEntry(path);
-        return FileOperation.getZipPathFileSize(bundleZipFile, bundleConfigEntry);
+        return FileOperation.getZipPathFileSize(bundleZipFile, bundleConfigEntry, log);
     }
 
     /**

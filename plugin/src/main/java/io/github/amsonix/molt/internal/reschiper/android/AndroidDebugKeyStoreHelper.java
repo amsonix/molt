@@ -4,8 +4,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
 import java.nio.file.Path;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * Helper class for managing the Android debug keystore and its configurations.
@@ -14,7 +12,6 @@ public class AndroidDebugKeyStoreHelper {
 
     public static final String DEFAULT_PASSWORD = "android";
     public static final String DEFAULT_ALIAS = "AndroidDebugKey";
-    private static final Logger logger = Logger.getLogger(AndroidDebugKeyStoreHelper.class.getName());
 
     /**
      * Retrieves the debug signing configuration for Android.
@@ -43,8 +40,14 @@ public class AndroidDebugKeyStoreHelper {
             String folder = AndroidLocation.getFolder();
             return folder + "debug.keystore";
         } catch (AndroidLocation.AndroidLocationException e) {
-            logger.log(Level.SEVERE, "Error getting keystore folder", e);
-            return null;
+            // 原来是 logger.log(SEVERE) 后返回 null —— JUL 在 Gradle 里不可见，
+            // 于是"拿不到 debug keystore"会退化成后续某处的空指针，且没有任何线索。
+            // 改成抛出带原因的异常：构建失败但能定位。
+            throw new IllegalStateException(
+                    "molt: 无法定位 Android debug keystore 目录（aarPackage 需要它给 AAB 签名）。"
+                            + " 原因: " + e.getMessage(),
+                    e
+            );
         }
     }
 }

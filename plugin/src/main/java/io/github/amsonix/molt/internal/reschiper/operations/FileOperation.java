@@ -10,18 +10,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.DecimalFormat;
 import java.util.Enumeration;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 import static com.android.tools.build.bundletool.model.utils.files.FilePreconditions.checkFileExistsAndReadable;
+import io.github.amsonix.molt.internal.util.BuildLog;
 
 /**
  * Utility class for various file operations.
  */
 public class FileOperation {
-    private static final Logger logger = Logger.getLogger(FileOperation.class.getName());
     private static final int BUFFER = 8192;
 
     /**
@@ -125,7 +123,7 @@ public class FileOperation {
      * @param f The file to get the size of.
      * @return The file size in bytes.
      */
-    public static long getFileSizes(@NotNull File f) {
+    public static long getFileSizes(@NotNull File f, BuildLog log) {
         long size = 0;
         if (f.exists() && f.isFile()) {
             FileInputStream fis = null;
@@ -133,14 +131,14 @@ public class FileOperation {
                 fis = new FileInputStream(f);
                 size = fis.available();
             } catch (IOException e) {
-                logger.log(Level.WARNING, "Unable to get FileSize", e);
+                log.warn("Unable to get FileSize: " + e.getMessage());
             } finally {
                 try {
                     if (fis != null) {
                         fis.close();
                     }
                 } catch (IOException e) {
-                    logger.log(Level.WARNING, "Unable to get file size", e);
+                    log.warn("Unable to get file size: " + e.getMessage());
                 }
             }
         }
@@ -154,7 +152,7 @@ public class FileOperation {
      * @param zipEntry  The ZIP entry representing the file.
      * @return The size of the file in bytes.
      */
-    public static long getZipPathFileSize(ZipFile zipFile, ZipEntry zipEntry) {
+    public static long getZipPathFileSize(ZipFile zipFile, ZipEntry zipEntry, BuildLog log) {
         if (zipEntry == null) {
             return 0;
         }
@@ -171,7 +169,7 @@ public class FileOperation {
             }
             return total;
         } catch (IOException e) {
-            logger.log(Level.WARNING, "Unable to get ZipPath file size", e);
+            log.warn("Unable to get ZipPath file size: " + e.getMessage());
             return 0;
         }
     }

@@ -1,6 +1,5 @@
 package io.github.amsonix.molt.internal.reschiper.android;
 
-import com.google.common.base.Joiner;
 import io.github.amsonix.molt.internal.reschiper.utils.FileUtils;
 import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
@@ -10,7 +9,6 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.logging.Logger;
 
 import static com.android.tools.build.bundletool.model.utils.files.FilePreconditions.checkFileExistsAndReadable;
 
@@ -18,7 +16,6 @@ public class OpenJDKJarSigner {
 
     private static final String jarSignerExec = PlatformDetector.currentPlatform() == PlatformDetector.PLATFORM_WINDOWS
             ? "jarsigner.exe" : "jarsigner";
-    private static final Logger logger = Logger.getLogger(OpenJDKJarSigner.class.getName());
 
     public void sign(@NotNull File toBeSigned, JarSigner.@NotNull Signature signature) throws IOException, InterruptedException {
         checkFileExistsAndReadable(toBeSigned.toPath());
@@ -51,7 +48,6 @@ public class OpenJDKJarSigner {
             args.add(signature.keyAlias());
         File errorLog = File.createTempFile("error", ".log");
         File outputLog = File.createTempFile("output", ".log");
-        logger.fine("Invoking " + Joiner.on(" ").join(args));
         Process process = start(new ProcessBuilder(args).redirectError(errorLog).redirectOutput(outputLog));
         int exitCode = process.waitFor();
         if (exitCode != 0) {
