@@ -411,6 +411,15 @@ internal object MoltObfuscateVariantWiring {
                     io.github.amsonix.molt.internal.bundle.FogAssetsSource
                         .fogAssetsDescriptor(variant.applicationId.get(), seedValue),
                 )
+                // res/raw 加密开启时才给出 helper 描述符；否则为 null，调用点保持原样。
+                if (extension.assetsEncrypt.includeRawResources.getOrElse(false)) {
+                    rawAssetsHelperDescriptor.set(
+                        io.github.amsonix.molt.internal.bundle.RawAssetsSource.descriptor(
+                            io.github.amsonix.molt.internal.bundle.FogAssetsSource
+                                .fogAssetsPackagePrefix(variant.applicationId.get()),
+                        ),
+                    )
+                }
                 signing.storeFile?.let(signingStoreFile::set)
                 signingStorePassword.set(signing.storePassword.orEmpty())
                 signingKeyAlias.set(signing.keyAlias.orEmpty())
@@ -502,6 +511,15 @@ internal object MoltObfuscateVariantWiring {
                     io.github.amsonix.molt.internal.bundle.FogAssetsSource
                         .fogAssetsDescriptor(variant.applicationId.get(), seedValue),
                 )
+                // res/raw 加密开启时才给出 helper 描述符；否则为 null，调用点保持原样。
+                if (extension.assetsEncrypt.includeRawResources.getOrElse(false)) {
+                    rawAssetsHelperDescriptor.set(
+                        io.github.amsonix.molt.internal.bundle.RawAssetsSource.descriptor(
+                            io.github.amsonix.molt.internal.bundle.FogAssetsSource
+                                .fogAssetsPackagePrefix(variant.applicationId.get()),
+                        ),
+                    )
+                }
                 wireIncrementalMappingInputs(
                     project = project,
                     collection = incrementalMappingFiles,
