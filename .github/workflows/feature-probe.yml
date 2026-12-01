@@ -168,7 +168,12 @@ jobs:
       - run: FEATURE_PROBE_TIER=nightly ./tools/feature-probe.sh
 
   feature-probe-cross-agp:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # AGP 9.3.0 的 3 条探针之前只在定时/手动跑 —— 相当于「AGP 9 兼容性」不进 PR 回归。
+    # 现在纳入 PR：多 3 个 job（与 gate 并行，冷缓存约 7 分钟）。
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     needs: unit
     strategy:
