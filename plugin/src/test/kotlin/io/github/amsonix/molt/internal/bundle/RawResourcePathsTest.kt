@@ -139,7 +139,8 @@ class RawResourcePathsTest {
 
     private fun writeMapping(content: String): File =
         Files.createTempFile("raw-resource-paths-", ".txt").toFile().also { file ->
-            file.writeText(content)
+            // 映射文件真实格式：section 顶格、数据行以 tab 开头；源码里用 4 空格避免字面 tab
+            file.writeText(content.replace(Regex("(?m)^ {4}"), "\t"))
             file.deleteOnExit()
         }
 }
