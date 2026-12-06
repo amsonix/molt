@@ -16,7 +16,8 @@ Discussed directions not yet scheduled, ordered by value.
 |-----------|--------|------|--------|
 | ~~Config inlining~~ (rejected: no stronger protection — decrypt functions live in the same dex and are extractable; string constants are resident in memory (GC never frees) and bloat the dex. assets encryption decrypts on demand with bounded memory; stays the only scheme) | — | — | rejected |
 | Collect remaining java.util.logging sites (AssetsProtectionEngine etc., 8 files) into Gradle logger | Warning visibility | half day | unscheduled |
-| Promote cross-agp 9.3.0 probe rows to gate | Compatibility regression | 30 min | unscheduled |
+| Promote cross-agp 9.3.0 probe rows to gate | Compatibility regression | 30 min | done in 1.4.0 (PR probes) |
+| Full L2 substitution (split `2addr` arithmetic) | Control-flow coverage | 1 week | unscheduled: needs liveness analysis to find a scratch register; 1.4.0 only does register-free equivalent rewrites |
 
 
 
@@ -37,3 +38,34 @@ Discussed directions not yet scheduled, ordered by value.
 - Transparent AssetManager hook (ArtMethod replacement — AOSP-verified: entry-point offsets differ across three eras (44/28/24 on 7.0 / 8.0-11 / 12+), and 12+ ART Mainline makes the on-device ART version unpredictable; policy grey zone + unrecoverable native crashes, commercial budget item)
 - 7z secondary compression (Play disallows LZMA for incremental updates; strong fingerprint signature)
 - Heavy image transforms beyond existing lossy micro-compression (WebP / resource tightening belong to build configuration)
+
+## Competitive positioning (from PLAN-1.4 §1.2)
+
+| Competitor | Status | Relevance to molt |
+|---|---|---|
+| R8 | Active, built into AGP | **Layering target**, not an opponent |
+| DexGuard | Active (9.x) | VMP / native / RASP / resource content encryption; commercial, no public pricing |
+| AndResGuard | Upstream dormant, community fork 2.0.4 | APK-only; ineffective once AAB is mandatory on Play |
+| AabResGuard | Upstream dormant, community fork supports Gradle 9 | AAB-only |
+| Obfuscapk | Archived 2024-07 | Research-grade, no threat |
+| Chinese packers (Bangcle/iJiami/360/LeGu) | Active, 4th-gen VMP | Runtime hardening, different track |
+
+**Positioning**: build-time, free, verifiable. **Only dimension with a clear lead**: verifiability (unit tests / artifact assertions / device assertions / cross-version matrix / mutation checks — competitors are mostly black boxes). **Explicitly not pursued**: VMP, native `.so` protection, RASP (see above).
+
+## Admission criteria for new features (from PLAN-1.4 §6)
+
+| # | Criterion | Notes |
+|---|---|---|
+| 1 | **Reverse assertion** | Turning the feature off must restore the baseline (byte-level or metric-level); otherwise it is not a feature, just "looks more obfuscated" |
+| 2 | **Device three-stage** | Plug into `runtime-acceptance.sh` (reflection / SPI / components / provider) |
+| 3 | **No performance regression** | Measure with `am start -W` median; record the threshold in acceptance |
+| 4 | **Docs in sync** | Update `docs/CONFIG`, `docs/ACCEPTANCE`, `CHANGELOG` together |
+| 5 | **CI coverage** | Wire into `release-gate` where possible; only device checks may stay manual |
+
+**#1 is the hard gate.** 1.3.0 lesson: `dexPerturb` had tests and a switch, but nobody could answer "how much harder is reverse engineering now" — no falsifiable metric.
+
+## Boundaries of completeness (from PLAN-1.4 §8)
+
+- Protection coverage is complete **on known shapes**; the missing 5% is the explicitly-not-pursued directions (VMP / native / RASP).
+- The real completeness test is the **second and third real project**: JNI-heavy, Compose, dynamic features, KMP — none verified yet.
+- 1.3.0 fact: sample stayed green for months; the first real project exposed 3 problems in one day (AGP 9 config failure, AAR `VerifyError`, package-private cross-package). "sample green" ≠ "usable in a project".

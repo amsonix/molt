@@ -19,7 +19,7 @@ class ModuleScanDescriptorTest {
                 writeText("<manifest />")
             }
             val layoutDir = File(moduleDir, "src/main/res/layout").apply { mkdirs() }
-            val descriptorFile = File(moduleDir, "build/shell-obfuscate/module-scan.descriptor")
+            val descriptorFile = File(moduleDir, "build/molt/module-scan.descriptor")
 
             ModuleScanDescriptor(
                 moduleDir = moduleDir,

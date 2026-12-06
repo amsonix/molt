@@ -124,8 +124,9 @@ while [ "$SECONDS" -lt "$deadline" ]; do
       *sdk-start=*) break ;;
     esac
   else
+    # app 通道最后一条断言是 res/raw 解密（MainActivity 在 SPI 之后打 raw=...）。
     case "$log" in
-      *spi=*) break ;;
+      *raw=*|*spi=FAILED*) break ;;
     esac
   fi
   case "$crash_now" in
@@ -172,6 +173,14 @@ else
     *spi=FAILED*) diagnostic; fail "ServiceLoader 找不到实现（META-INF/services 里的名字被改或实现被删）" ;;
     *) diagnostic; fail "没有 SPI 的日志" ;;
   esac
+  # res/raw：产物里是密文，运行时必须经 RawAssets 还原成明文。
+  case "$log" in
+    *raw=ok:*) ok "res/raw 密文在真机还原为明文（raw=ok）" ;;
+    *raw=bad:*) diagnostic; fail "res/raw 读到了但内容不对（raw=bad）" ;;
+    *raw=error:StackOverflowError*) diagnostic; fail "RawAssets 自递归（StackOverflowError）——调用点改写漏了 helper 自身" ;;
+    *raw=error:*) diagnostic; fail "res/raw 解密/读取失败（见 molt-acceptance）" ;;
+    *) diagnostic; fail "没有 res/raw 探针日志（MainActivity 是否还在读 R.raw.molt_raw_probe？）" ;;
+  esac
 fi
 
 if printf '%s' "$crash" | grep -q "FATAL"; then
@@ -193,5 +202,5 @@ echo
 if [ "$MODE" = "aar" ]; then
   echo "  通过：AAR 通道在真机上的三段（keep 资源 / 改名组件 / provider 初始化）都成立。"
 else
-  echo "  通过：app 通道在真机上的反射入口 / ServiceLoader 入口都活下来了。"
+  echo "  通过：app 通道在真机上的反射入口 / ServiceLoader 入口 / res/raw 解密都活下来了。"
 fi

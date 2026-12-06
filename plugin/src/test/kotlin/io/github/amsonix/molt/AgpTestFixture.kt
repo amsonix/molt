@@ -108,8 +108,8 @@ object AgpTestFixture {
             tasks.register('assertCrashlyticsShellMappingAfterMerge') {
                 dependsOn 'moltObfuscateMergeMappingGoogleRelease'
                 doLast {
-                    def shellMapping = file('build/outputs/mapping/googleRelease/shell-obfuscate-mapping.txt')
-                    assert shellMapping.isFile() : "shell-obfuscate-mapping.txt missing at ${'$'}shellMapping"
+                    def shellMapping = file('build/outputs/mapping/googleRelease/molt-mapping.txt')
+                    assert shellMapping.isFile() : "molt-mapping.txt missing at ${'$'}shellMapping"
                     def upload = tasks.named('uploadCrashlyticsMappingFileGoogleRelease').get()
                     def merge = tasks.named('moltObfuscateMergeMappingGoogleRelease').get()
                     def wired = false
@@ -739,6 +739,41 @@ object AgpTestFixture {
                     release {
                         signingConfig signingConfigs.debug
                         minifyEnabled
+            """.trimIndent(),
+        )
+    }
+
+    /** 给 AGP 矩阵夹具加一个 CFF 探针类 + 开关。 */
+    fun configureCffFixture(root: File) {
+        val probe = File(root, "app/src/main/java/fixture/app/CffProbe.java")
+        probe.parentFile.mkdirs()
+        probe.writeText(
+            """
+            package fixture.app;
+
+            public final class CffProbe {
+                private CffProbe() {
+                }
+
+                public static int compute(int value) {
+                    if (value > 0) {
+                        return value * 2;
+                    }
+                    return -value;
+                }
+            }
+            """.trimIndent(),
+        )
+        val appGradle = File(root, "app/build.gradle")
+        ensureReleaseUsesDebugSigning(appGradle.readText()).let { appGradle.writeText(it) }
+        appGradle.appendText(
+            """
+
+            molt {
+                allowUnsignedOutput.set(true)
+                cff.enabled.set(true)
+                cff.includeClasses.set(["fixture/app/CffProbe"])
+            }
             """.trimIndent(),
         )
     }

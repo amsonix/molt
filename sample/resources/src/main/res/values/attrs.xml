@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- P2 夹具：declare-styleable / style 名混淆，attr 名默认保留（obfuscateAttrNames=false）。 -->
+<resources>
+    <declare-styleable name="MoltProbeView">
+        <attr name="moltProbeColor" format="color" />
+        <attr name="moltProbeLabel" format="string" />
+    </declare-styleable>
+    <style name="MoltProbeTheme" parent="android:Theme">
+        <item name="android:textColor">#FF00FF00</item>
+    </style>
+</resources>

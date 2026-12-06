@@ -1,0 +1,365 @@
+package io.github.amsonix.molt.internal.cff
+
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.Opcodes
+import org.objectweb.asm.Type
+import org.objectweb.asm.tree.AbstractInsnNode
+import org.objectweb.asm.tree.ClassNode
+import org.objectweb.asm.tree.InsnList
+import org.objectweb.asm.tree.InsnNode
+import org.objectweb.asm.tree.IntInsnNode
+import org.objectweb.asm.tree.FrameNode
+import org.objectweb.asm.tree.JumpInsnNode
+import org.objectweb.asm.tree.LineNumberNode
+import org.objectweb.asm.tree.LabelNode
+import org.objectweb.asm.tree.LookupSwitchInsnNode
+import org.objectweb.asm.tree.MethodNode
+import org.objectweb.asm.tree.TableSwitchInsnNode
+import org.objectweb.asm.tree.VarInsnNode
+import org.objectweb.asm.tree.analysis.Analyzer
+import org.objectweb.asm.tree.analysis.BasicInterpreter
+import org.objectweb.asm.tree.analysis.BasicValue
+
+/**
+ * ASM 层的块级控制流平坦化（P3 的正确实现层：class 文件，有完整栈图与局部变量槽）。
+ *
+ * 只处理 **显式 include 的类**，且跳过：构造器、try/catch、switch、monitor、JSR/RET、
+ * 指令数超过 120 或基本块超过 12 的方法。做法：
+ *
+ * ```
+ * state = 0
+ * dispatch: switch (state) { case i: goto B_i }
+ * B0: ...; state = next; goto dispatch
+ * ```
+ *
+ * 条件跳转拆成 taken/fall 两个 state 赋值 + goto dispatch；返回/抛出保持原样。
+ * 栈图由 ASM `COMPUTE_FRAMES` 重算，不手写寄存器/帧。
+ */
+internal object CffClassTransformer {
+
+    data class Result(
+        val bytes: ByteArray,
+        val methods: Int,
+        val loopMethods: List<String> = emptyList(),
+        val candidates: Int = 0,
+        val skippedLoops: Int = 0,
+        val skippedOther: Int = 0,
+        val skippedUnsupported: Int = 0,
+        val skippedTooLarge: Int = 0,
+        val skippedAnalysis: Int = 0,
+        val skippedTooManyBlocks: Int = 0,
+        val skippedStack: Int = 0,
+    )
+
+    fun transform(
+        classBytes: ByteArray,
+        includeClasses: Set<String>,
+        excludeMethods: List<Regex> = emptyList(),
+        maxInstructions: Int = 120,
+        maxBlocks: Int = 12,
+        skipLoops: Boolean = false,
+        maxMethods: Int = Int.MAX_VALUE,
+    ): Result {
+        val reader = ClassReader(classBytes)
+        val node = ClassNode()
+        reader.accept(node, ClassReader.SKIP_FRAMES)
+        if (node.name !in includeClasses) return Result(classBytes, 0)
+
+        var count = 0
+        var candidates = 0
+        var skippedLoops = 0
+        var skippedOther = 0
+        var skippedUnsupported = 0
+        var skippedTooLarge = 0
+        var skippedAnalysis = 0
+        var skippedTooManyBlocks = 0
+        var skippedStack = 0
+        val loopMethods = mutableListOf<String>()
+        node.methods.forEach { method ->
+            if (count >= maxMethods) return@forEach
+            if (method.name == "<init>" || method.name == "<clinit>") return@forEach
+            candidates++
+            val key = "${node.name}#${method.name}"
+            if (excludeMethods.any { it.containsMatchIn(key) }) {
+                skippedOther++
+                return@forEach
+            }
+            // 必须在 flatten 前判断：ASM `InsnList.toArray()` 对刚重建的列表会越界。
+            when (classifySkip(method, maxInstructions, maxBlocks)) {
+                "unsupported" -> { skippedUnsupported++; return@forEach }
+                "tooLarge" -> { skippedTooLarge++; return@forEach }
+                "analysis" -> { skippedAnalysis++; return@forEach }
+                "blocks" -> { skippedTooManyBlocks++; return@forEach }
+                "stack" -> { skippedStack++; return@forEach }
+                else -> Unit
+            }
+            val loop = hasBackwardJump(method)
+            if (skipLoops && loop) {
+                skippedLoops++
+                return@forEach
+            }
+            if (flatten(method, maxInstructions, maxBlocks)) {
+                count++
+                if (loop) loopMethods += key
+            } else {
+                skippedOther++
+            }
+        }
+        if (count == 0) return Result(classBytes, 0, candidates = candidates, skippedLoops = skippedLoops, skippedOther = skippedOther, skippedUnsupported = skippedUnsupported, skippedTooLarge = skippedTooLarge, skippedAnalysis = skippedAnalysis, skippedTooManyBlocks = skippedTooManyBlocks, skippedStack = skippedStack)
+
+        val writer = object : ClassWriter(COMPUTE_FRAMES) {
+            override fun getCommonSuperClass(type1: String, type2: String): String =
+                try {
+                    super.getCommonSuperClass(type1, type2)
+                } catch (_: Throwable) {
+                    "java/lang/Object"
+                }
+        }
+        node.accept(writer)
+        return Result(writer.toByteArray(), count, loopMethods, candidates, skippedLoops, skippedOther, skippedUnsupported, skippedTooLarge, skippedAnalysis)
+    }
+
+    private fun flatten(method: MethodNode, maxInstructions: Int, maxBlocks: Int): Boolean {
+        if (method.access and (Opcodes.ACC_ABSTRACT or Opcodes.ACC_NATIVE) != 0) return false
+        if (method.name == "<init>" || method.name == "<clinit>") return false
+        if (method.tryCatchBlocks?.isNotEmpty() == true) return false
+        // 带局部变量的方法：在入口按类型初始化，保证 dispatcher 目标块里 locals 不是 top。
+        // 只初始化类型，不重置运行中的值；后续跳转仍保留真实值。
+        val paramSlots = parameterSlots(method)
+        val localTypes = localTypes(method, paramSlots) ?: return false
+        // 去掉行号/旧栈图节点：平坦化后它们的位置不再成立，且会干扰块边界判断。
+        val iterator = method.instructions.iterator()
+        while (iterator.hasNext()) {
+            val node = iterator.next()
+            if (node is LineNumberNode || node is FrameNode) iterator.remove()
+        }
+        val insns = method.instructions.toArray()
+        if (insns.size < 4 || insns.size > maxInstructions) return false
+        if (insns.any { it is TableSwitchInsnNode || it is LookupSwitchInsnNode }) return false
+        if (insns.any { it.opcode == Opcodes.MONITORENTER || it.opcode == Opcodes.MONITOREXIT }) return false
+        if (insns.any { it.opcode == Opcodes.JSR || it.opcode == Opcodes.RET }) return false
+
+        val labelIndex = HashMap<LabelNode, Int>()
+        insns.forEachIndexed { index, insn -> if (insn is LabelNode) labelIndex[insn] = index }
+        val leaders = sortedSetOf(0)
+        for (index in insns.indices) {
+            val insn = insns[index]
+            if (insn is JumpInsnNode) {
+                leaders.add(labelIndex[insn.label] ?: return false)
+                if (index + 1 < insns.size) leaders.add(index + 1)
+            }
+        }
+        val starts = leaders.toList()
+        if (starts.size < 2 || starts.size > 12) {
+            return false
+        }
+        val blockOfStart = HashMap<Int, Int>()
+        starts.forEachIndexed { id, start -> blockOfStart[start] = id }
+        // 每个块入口都造一个新 label；原 label 不再被跳转引用（条件跳转已改成 state 赋值）。
+        val blockLabels = starts.map { LabelNode() }
+
+        val state = method.maxLocals
+        method.maxLocals += 1
+        val dispatch = LabelNode()
+        val out = InsnList()
+        for (slot in paramSlots until state) {
+            val type = localTypes[slot] ?: continue
+            when (type.sort) {
+                Type.BOOLEAN, Type.BYTE, Type.CHAR, Type.SHORT, Type.INT -> {
+                    out.add(InsnNode(Opcodes.ICONST_0))
+                    out.add(VarInsnNode(Opcodes.ISTORE, slot))
+                }
+                Type.FLOAT -> {
+                    out.add(InsnNode(Opcodes.FCONST_0))
+                    out.add(VarInsnNode(Opcodes.FSTORE, slot))
+                }
+                Type.LONG -> {
+                    out.add(InsnNode(Opcodes.LCONST_0))
+                    out.add(VarInsnNode(Opcodes.LSTORE, slot))
+                }
+                Type.DOUBLE -> {
+                    out.add(InsnNode(Opcodes.DCONST_0))
+                    out.add(VarInsnNode(Opcodes.DSTORE, slot))
+                }
+                Type.OBJECT, Type.ARRAY -> {
+                    out.add(InsnNode(Opcodes.ACONST_NULL))
+                    out.add(VarInsnNode(Opcodes.ASTORE, slot))
+                }
+                else -> return false
+            }
+        }
+        out.add(InsnNode(Opcodes.ICONST_0))
+        out.add(VarInsnNode(Opcodes.ISTORE, state))
+        out.add(dispatch)
+        out.add(VarInsnNode(Opcodes.ILOAD, state))
+        out.add(
+            TableSwitchInsnNode(
+                0,
+                starts.size - 1,
+                blockLabels[0],
+                *blockLabels.toTypedArray(),
+            ),
+        )
+
+        for (id in starts.indices) {
+            val start = starts[id]
+            var end = if (id + 1 < starts.size) starts[id + 1] - 1 else insns.size - 1
+            while (end > start && insns[end] is LabelNode) end--
+            out.add(blockLabels[id])
+            for (index in start..end) {
+                val insn = insns[index]
+                if (index != end) {
+                    out.add(insn)
+                    continue
+                }
+                when {
+                    insn is JumpInsnNode && insn.opcode == Opcodes.GOTO -> {
+                        val target = blockOfStart[labelIndex[insn.label] ?: return false]
+                        if (target == null) {
+                            return false
+                        }
+                        out.add(push(target))
+                        out.add(VarInsnNode(Opcodes.ISTORE, state))
+                        out.add(JumpInsnNode(Opcodes.GOTO, dispatch))
+                    }
+                    insn is JumpInsnNode -> {
+                        if (id + 1 >= starts.size) {
+                            return false
+                        }
+                        val target = blockOfStart[labelIndex[insn.label] ?: return false]
+                        if (target == null) {
+                            return false
+                        }
+                        val taken = LabelNode()
+                        insn.label = taken
+                        out.add(insn)
+                        out.add(push(id + 1))
+                        out.add(VarInsnNode(Opcodes.ISTORE, state))
+                        out.add(JumpInsnNode(Opcodes.GOTO, dispatch))
+                        out.add(taken)
+                        out.add(push(target))
+                        out.add(VarInsnNode(Opcodes.ISTORE, state))
+                        out.add(JumpInsnNode(Opcodes.GOTO, dispatch))
+                    }
+                    insn.opcode in TERMINATORS -> out.add(insn)
+                    else -> {
+                        if (id + 1 >= starts.size) {
+                            return false
+                        }
+                        out.add(insn)
+                        out.add(push(id + 1))
+                        out.add(VarInsnNode(Opcodes.ISTORE, state))
+                        out.add(JumpInsnNode(Opcodes.GOTO, dispatch))
+                    }
+                }
+            }
+        }
+        method.instructions = out
+        return true
+    }
+
+    private fun classifySkip(method: MethodNode, maxInstructions: Int, maxBlocks: Int): String? {
+        if (method.tryCatchBlocks?.isNotEmpty() == true) return "unsupported"
+        if (method.instructions.any { it is TableSwitchInsnNode || it is LookupSwitchInsnNode }) return "unsupported"
+        if (method.instructions.any { it.opcode in UNSUPPORTED }) return "unsupported"
+        if (method.instructions.size() > maxInstructions) return "tooLarge"
+        if (localTypes(method, parameterSlots(method)) == null) return "analysis"
+        if (blockCount(method) > maxBlocks) return "blocks"
+        // 块边界处栈非空时，插入的 `push(state); istore; goto dispatch` 会破坏栈深一致性，
+        // ASM COMPUTE_FRAMES 的 Frame.merge 会崩（真实工程暴露）。这种结构跳过。
+        if (!stackEmptyAtLeaders(method)) return "stack"
+        return null
+    }
+
+    /** 用 Analyzer 检查每个块入口（跳转目标/跳转后一条）处操作数栈是否为空。 */
+    private fun stackEmptyAtLeaders(method: MethodNode): Boolean {
+        val frames = try {
+            Analyzer(BasicInterpreter()).analyze("java/lang/Object", method)
+        } catch (_: Throwable) {
+            return false
+        }
+        val insns = method.instructions.toArray()
+        val labelIndex = HashMap<LabelNode, Int>()
+        insns.forEachIndexed { i, node -> if (node is LabelNode) labelIndex[node] = i }
+        val leaders = sortedSetOf(0)
+        for (i in insns.indices) {
+            val node = insns[i]
+            if (node is JumpInsnNode) {
+                leaders.add(labelIndex[node.label] ?: return false)
+                if (i + 1 < insns.size) leaders.add(i + 1)
+            }
+        }
+        for (leader in leaders) {
+            if (leader >= frames.size) return false
+            if ((frames[leader]?.stackSize ?: -1) != 0) return false
+        }
+        return true
+    }
+
+    private fun blockCount(method: MethodNode): Int {
+        val insns = method.instructions.toArray()
+        val labels = HashMap<LabelNode, Int>()
+        insns.forEachIndexed { i, node -> if (node is LabelNode) labels[node] = i }
+        val leaders = sortedSetOf(0)
+        for (i in insns.indices) {
+            val node = insns[i]
+            if (node is JumpInsnNode) {
+                leaders.add(labels[node.label] ?: return Int.MAX_VALUE)
+                if (i + 1 < insns.size) leaders.add(i + 1)
+            } else if (node.opcode in TERMINATORS && i + 1 < insns.size) {
+                leaders.add(i + 1)
+            }
+        }
+        return leaders.size
+    }
+
+    /** 反向跳转 = 循环；这类方法平坦化后每轮都要过一次 dispatcher。 */
+    private fun hasBackwardJump(method: MethodNode): Boolean {
+        val insns = method.instructions.toArray()
+        val index = HashMap<LabelNode, Int>()
+        insns.forEachIndexed { i, node -> if (node is LabelNode) index[node] = i }
+        return insns.withIndex().any { (i, node) ->
+            node is JumpInsnNode && (index[node.label] ?: Int.MAX_VALUE) <= i
+        }
+    }
+
+    private fun localTypes(method: MethodNode, paramSlots: Int): Array<Type?>? {
+        val frames = try {
+            Analyzer(BasicInterpreter()).analyze("java/lang/Object", method)
+        } catch (_: Throwable) {
+            return null
+        }
+        val types = arrayOfNulls<Type>(method.maxLocals)
+        frames.filterNotNull().forEach { frame ->
+            for (slot in paramSlots until method.maxLocals) {
+                val value = frame.getLocal(slot)
+                if (value is BasicValue && value.type != null) types[slot] = value.type
+            }
+        }
+        // 宽类型只初始化一次（第二个 slot 是占位）。
+        for (slot in paramSlots until method.maxLocals) {
+            val type = types[slot] ?: continue
+            if (type.size == 2 && slot + 1 < method.maxLocals) types[slot + 1] = null
+        }
+        return types
+    }
+
+    private fun parameterSlots(method: MethodNode): Int {
+        var slots = if (method.access and Opcodes.ACC_STATIC == 0) 1 else 0
+        Type.getArgumentTypes(method.desc).forEach { slots += it.size }
+        return slots
+    }
+
+    private fun push(value: Int): AbstractInsnNode =
+        if (value <= 5) InsnNode(Opcodes.ICONST_0 + value) else IntInsnNode(Opcodes.BIPUSH, value)
+
+    private val UNSUPPORTED = setOf(
+        Opcodes.MONITORENTER, Opcodes.MONITOREXIT, Opcodes.JSR, Opcodes.RET,
+    )
+
+    private val TERMINATORS = setOf(
+        Opcodes.RETURN, Opcodes.IRETURN, Opcodes.LRETURN, Opcodes.FRETURN,
+        Opcodes.DRETURN, Opcodes.ARETURN, Opcodes.ATHROW,
+    )
+}

@@ -45,11 +45,11 @@ public class ArtProfileSyncTest {
         );
         File mapping = new File(
                 repoRoot,
-                "app/build/outputs/mapping/googleRelease/shell-obfuscate-mapping.txt"
+                "app/build/outputs/mapping/googleRelease/molt-mapping.txt"
         );
         Assume.assumeTrue("googleRelease AAB not built", sourceAab.isFile());
         Assume.assumeTrue("baseline-prof.txt missing", humanReadable.isFile());
-        Assume.assumeTrue("shell-obfuscate mapping missing", mapping.isFile());
+        Assume.assumeTrue("molt mapping missing", mapping.isFile());
 
         File workingCopy = File.createTempFile("shell-aab-profile-sync", ".aab");
         try {

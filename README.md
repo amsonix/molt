@@ -18,7 +18,7 @@ Use cases: raise the cost of reverse engineering / repackaging, protect resource
 |---|---|
 | Plugin ID | `io.github.amsonix.molt` |
 | Extension | `molt { }` |
-| Version | `1.3.0` |
+| Version | `1.4.0` |
 | Requirements | AGP **8.0.0 – 9.3.x** (probed) · [probe report](docs/COMPATIBILITY.md) |
 | Build cost | measured on a real multi-module app: **no measurable overhead** · [benchmark](docs/PERFORMANCE.md) |
 
@@ -33,6 +33,7 @@ Use cases: raise the cost of reverse engineering / repackaging, protect resource
 | View rename | Replaces custom View FQCNs in layouts |
 | String encryption | Post-R8 DEX `const-string` → `Fog.d(...)` decrypt calls (project packages, seed-derived key, per-plaintext keys) |
 | DEX control-flow perturbation | Deterministic nop injection (`dexPerturb`, light/medium/heavy); works standalone without string encryption |
+| Control-flow flattening | Class-file-stage (pre-R8) block state machine (`cff`, opt-in off by default; auto keep, loops skipped by default, candidate/skip reasons logged) |
 | Assets perturbation | Injects junk fields / comments / seed-derived junk files into `assets/` (APK + AAB) |
 | Assets encryption | Manifest-matched assets encrypted + `AssetManager.open()` call sites rewritten to `FogAssets.open()` (ContentProvider auto-init); openFd const calls auto-excluded, AAPT no-compress media extensions (35: jpg/mp4/mp3/ttf...) excluded at intent layer, encrypted entries forced DEFLATED (openFd always throws — no ciphertext-fd state) |
 | Mapping merge | Merges R8, resource, and rename mappings for Crashlytics upload |
@@ -82,11 +83,15 @@ pluginManagement {
 }
 
 plugins {
-    id("io.github.amsonix.molt") version "1.3.0" apply false
+    id("io.github.amsonix.molt") version "1.4.0" apply false
 }
 ```
 
 > For local plugin development, use a composite build: `pluginManagement { includeBuild("path/to/molt") }`. App-side `molt { }` config stays the same.
+
+> **Distribution**: 1.3.0 and earlier were published to the Gradle Plugin Portal only; from 1.4.0
+> the plugin is also on **Maven Central** (`repo1.maven.org`), so `mavenCentral()`-only builds
+> can resolve `id("io.github.amsonix.molt")`.
 
 **2. Apply to the app module**
 
@@ -275,17 +280,17 @@ The plugin merges keep files from the app and library dependencies.
 
 ## Output artifacts
 
-Default output root: `<rootProject>/build/shell-obfuscate/<variant>/` (not under `app/build`).
+Default output root: `<rootProject>/build/molt/<variant>/` (not under `app/build`).
 
 | Path | Description |
 |------|-------------|
-| `build/shell-obfuscate/<variant>/component-mapping.json` | Component rename mapping (JSON) |
-| `build/shell-obfuscate/<variant>/component-mapping.txt` | Component rename report |
-| `build/shell-obfuscate/<variant>/view-mapping.json` | View rename mapping |
-| `build/shell-obfuscate/<variant>/apk-resource/resources-mapping.txt` | APK resource table obfuscation mapping |
-| `build/shell-obfuscate/<variant>/bundle-resource/resources-mapping.txt` | AAB resource table obfuscation mapping |
-| `app/build/outputs/mapping/<variant>/shell-obfuscate-mapping.txt` | **Merged mapping** (R8 + rename); Crashlytics upload target |
-| `app/build/shell-obfuscate/molt-junk-keep.pro` | Auto-generated ProGuard keep for junk classes |
+| `build/molt/<variant>/component-mapping.json` | Component rename mapping (JSON) |
+| `build/molt/<variant>/component-mapping.txt` | Component rename report |
+| `build/molt/<variant>/view-mapping.json` | View rename mapping |
+| `build/molt/<variant>/apk-resource/resources-mapping.txt` | APK resource table obfuscation mapping |
+| `build/molt/<variant>/bundle-resource/resources-mapping.txt` | AAB resource table obfuscation mapping |
+| `app/build/outputs/mapping/<variant>/molt-mapping.txt` | **Merged mapping** (R8 + rename); Crashlytics upload target |
+| `app/build/molt/molt-junk-keep.pro` | Auto-generated ProGuard keep for junk classes |
 
 Run `./gradlew :app:moltPrintVariantPlan` to print flags and paths for each variant.
 
@@ -308,7 +313,7 @@ When bumping AGP / Gradle in your project:
 1. Run `./tools/agp-compat.sh` (or CI matrix) on the molt repo against the target AGP.
 2. Run `FEATURE_PROBE_TIER=gate ./tools/feature-probe.sh` for feature regressions.
 3. Temporarily set `molt { failOnAgpToolchainMismatch.set(true) }` to catch aapt2-proto / bundletool pin drift.
-4. Rebuild release APK/AAB and verify `shell-obfuscate-mapping.txt` + Crashlytics upload wiring (`moltPrintVariantPlan`).
+4. Rebuild release APK/AAB and verify `molt-mapping.txt` + Crashlytics upload wiring (`moltPrintVariantPlan`).
 
 See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) for the verified matrix and probe details.
 

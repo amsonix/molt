@@ -65,7 +65,7 @@ app 侧功能点 F00–F21 在 `tools/feature-probe-matrix.txt` 中逐行定义�
 
 demo 验收产物：
 - `sample/library/build/outputs/aar/library-release.aar`
-- `sample/library/build/shell-obfuscate/release/aar-mapping/`（component/view/resource/mapping）
+- `sample/library/build/molt/release/aar-mapping/`（component/view/resource/mapping）
 - AAR 内**不含**任何 mapping / seed 元数据（防逆向泄露）
 
 ## 3. 关键边界（已回归，不要误判）

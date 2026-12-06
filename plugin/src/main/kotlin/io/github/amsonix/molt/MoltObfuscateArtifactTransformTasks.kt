@@ -31,6 +31,10 @@ import io.github.amsonix.molt.internal.bundle.KeepWhitelistConverter
 import io.github.amsonix.molt.internal.bundle.SigningConfigSnapshot
 import io.github.amsonix.molt.internal.bundle.MoltObfuscateBaselineProfileSync
 import io.github.amsonix.molt.internal.bundle.MoltObfuscateTransformVerify
+import io.github.amsonix.molt.internal.bundle.IntegrityVerifier
+import io.github.amsonix.molt.internal.bundle.NativeLibScanner
+import io.github.amsonix.molt.internal.bundle.RawResourceFdScan
+import io.github.amsonix.molt.internal.bundle.RawResourcePaths
 import io.github.amsonix.molt.internal.bundle.ZipPostR8RenameProcessor
 import io.github.amsonix.molt.internal.keep.KeepXmlParser
 import java.io.File
@@ -185,6 +189,22 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
     abstract val dexPerturbIntensity: Property<String>
 
     @get:Input
+    abstract val controlFlowEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val controlFlowIntensity: Property<String>
+
+    @get:Input
+    abstract val controlFlowExcludeMethods: org.gradle.api.provider.ListProperty<String>
+
+    @get:Input
+    abstract val obfuscateAttrNames: Property<Boolean>
+
+    @get:Input
+    @get:Optional
+    abstract val expectedCertificateSha256: Property<String>
+
+    @get:Input
     abstract val assetsEncryptEnabled: Property<Boolean>
 
     @get:Input
@@ -215,7 +235,7 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
 
     @TaskAction
     fun transform() {
-        val keepRules = KeepXmlParser.mergeKeepXmlFiles(keepXmlFiles.files)
+        val keepRules = KeepXmlParser.mergeKeepXmlFiles(keepXmlFiles.files) + attrKeepRules()
         val declaredKeepRules = KeepXmlParser.parseDeclaredKeepXmlFiles(keepXmlFiles.files)
         val inputAab = inputBundle.get().asFile
         val whiteList = KeepWhitelistConverter.fromKeepResources(keepRules)
@@ -259,9 +279,12 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
                 },
                 assetsEncrypt = PostR8ConfigFactory.assetsEncryptConfig(postR8Inputs(), bundleImageSeed.get()),
                 dexPerturb = postR8Config.dexPerturb,
+                controlFlow = postR8Config.controlFlow,
                 onWarning = { warning -> logger.warn("$name: $warning") },
+                onInfo = { info -> logger.info("$name: $info") },
             ),
         )
+        obfuscateResult.rawEncryptSummary?.let { summary -> logger.lifecycle("$name: $summary") }
         MoltObfuscateTransformVerify.appendImagePatchRecords(
             overlayReport = imageAntiDetectReport.orNull?.asFile,
             outputReport = imageAntiDetectReportOutput.orNull?.asFile,
@@ -300,6 +323,14 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
         )
     }
 
+    /** 默认保留 attr 名（见 [MoltObfuscateExtension.obfuscateAttrNames]）；用一条通配 keep 规则实现。 */
+    private fun attrKeepRules(): List<KeepXmlParser.KeepResource> =
+        if (obfuscateAttrNames.getOrElse(false)) {
+            emptyList()
+        } else {
+            listOf(KeepXmlParser.KeepResource("attr", "*"))
+        }
+
     private fun resolveSigning(): SigningConfigSnapshot {
         val signing = SigningConfigSnapshot(
             storeFile = signingStoreFile.orNull?.asFile,
@@ -310,7 +341,7 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
         if (signing.isComplete) return signing
         check(allowUnsignedOutput.get()) {
             "${name}: signing config incomplete (storeFile/passwords/alias). " +
-                "Refuse to emit unsigned AAB after shell-obfuscate transform."
+                "Refuse to emit unsigned AAB after molt transform."
         }
         logger.warn(
             "{}: AAB signing config is incomplete; allowUnsignedOutput=true, emitting an unsigned bundle.",
@@ -334,6 +365,9 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
         fogDescriptor = fogDescriptor,
         dexPerturbEnabled = dexPerturbEnabled,
         dexPerturbIntensity = dexPerturbIntensity,
+        controlFlowEnabled = controlFlowEnabled,
+        controlFlowIntensity = controlFlowIntensity,
+        controlFlowExcludeMethods = controlFlowExcludeMethods,
         assetsEncryptEnabled = assetsEncryptEnabled,
         assetsEncryptFilePatterns = assetsEncryptFilePatterns,
         fogAssetsDescriptor = fogAssetsDescriptor,
@@ -503,6 +537,22 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
     abstract val dexPerturbIntensity: Property<String>
 
     @get:Input
+    abstract val controlFlowEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val controlFlowIntensity: Property<String>
+
+    @get:Input
+    abstract val controlFlowExcludeMethods: org.gradle.api.provider.ListProperty<String>
+
+    @get:Input
+    abstract val obfuscateAttrNames: Property<Boolean>
+
+    @get:Input
+    @get:Optional
+    abstract val expectedCertificateSha256: Property<String>
+
+    @get:Input
     abstract val assetsEncryptEnabled: Property<Boolean>
 
     @get:Input
@@ -533,13 +583,14 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
 
     @TaskAction
     fun transform() {
-        val keepRules = KeepXmlParser.mergeKeepXmlFiles(keepXmlFiles.files)
+        val keepRules = KeepXmlParser.mergeKeepXmlFiles(keepXmlFiles.files) + attrKeepRules()
         val declaredKeepRules = KeepXmlParser.parseDeclaredKeepXmlFiles(keepXmlFiles.files)
         val signing = resolveSigning()
         val postR8Config = loadPostR8Config()
         val postR8Ran = postR8Config.componentMapping != null || postR8Config.viewMapping != null
         val dexWorkNeeded = postR8Config.stringEncrypt != null ||
             postR8Config.dexPerturb != null ||
+            postR8Config.controlFlow != null ||
             postR8Config.assetsEncrypt != null
         val mappingInput = incrementalMappingFiles.singleFileOrNull()
         val outputDir = outputApkDirectory.get().asFile
@@ -631,13 +682,8 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
                 ),
             )
         }
-        // 一行定位三个值：属性是否到达任务、加密清单条数、资源映射是否已生成
-        logger.lifecycle(
-            "$name: RAWDBG helper=${rawAssetsHelperDescriptor.orNull} " +
-                "patterns=${assetsEncryptFilePatterns.getOrElse(emptyList()).size} " +
-                "mapping=${mappingOutputDirectory.get().asFile.resolve("resources-mapping.txt").isFile}",
-        )
-        PostR8ConfigFactory.assetsEncryptConfig(postR8Inputs(), seed.get())?.let { assetsEncryptConfig ->
+        val assetsEncryptConfig = PostR8ConfigFactory.assetsEncryptConfig(postR8Inputs(), seed.get())
+        assetsEncryptConfig?.let { assetsEncryptConfig ->
             val assetResult = ZipAssetEncryptor.patchZipInPlace(unsignedOut, assetsEncryptConfig, "assets/")
             assetResult.warnings.forEach { logger.warn("$name: $it") }
             // res/raw：同一条 AssetManager 通道的另一个入口，用带 MAGIC 头的格式加密，
@@ -647,22 +693,23 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
             // res/raw/x.txt 改名并搬出该目录（实测变成 res/ajb6/rblv2.txt），前缀一条都命中不了。
             // 必须按资源映射文件里的「旧路径 → 新路径」定位。
             if (assetsEncryptConfig.rawAssetsHelper != null) {
-                val rawPaths = io.github.amsonix.molt.internal.bundle.RawResourcePaths.fromResourceMapping(
+                val rawEntries = RawResourcePaths.entriesFromMapping(
                     mappingOutputDirectory.get().asFile.resolve("resources-mapping.txt"),
                     assetsEncryptConfig.filePatterns,
                 )
-                if (rawPaths.isEmpty()) {
-                    logger.info("$name: res/raw 无可加密条目（清单未命中或路径映射缺失）")
+                if (rawEntries.isEmpty()) {
+                    logger.lifecycle("$name: res/raw 无可加密条目（清单未命中或路径映射缺失）")
                 } else {
                     val rawResult = ZipAssetEncryptor.patchZipInPlace(
                         unsignedOut,
                         assetsEncryptConfig,
                         "res/raw/",
                         rawCodec = true,
-                        explicitEntries = rawPaths,
+                        explicitEntries = rawEntries.mapTo(linkedSetOf()) { it.finalPath },
                     )
-                    logger.info("$name: res/raw 加密 ${rawResult.encrypted} 个文件（命中 ${rawPaths.size} 条）")
+                    logger.lifecycle("$name: res/raw 加密 ${rawResult.encrypted} 个文件（命中 ${rawEntries.size} 条）")
                     rawResult.warnings.forEach { logger.warn("$name: $it") }
+                    warnOnEncryptedFdConflicts(rawEntries, unsignedOut)
                 }
             }
         }
@@ -673,6 +720,19 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
             ApkSignerHelper.sign(outputApk, signing)
         } else {
             logger.warn("$name: allowUnsignedOutput=true, skip APK signing")
+        }
+        scanNativeLibs(outputApk, "lib/")
+        if (signing.isComplete) {
+            val integrity = IntegrityVerifier.verify(
+                outputApk,
+                expectedCertificateSha256.orNull?.takeIf { it.isNotBlank() },
+            )
+            File(outputApk.parentFile, "integrity-report.txt").writeText(integrity.report())
+            logger.lifecycle(
+                "$name: 完整性校验通过（cert SHA-256=${integrity.certificateSha256}，${integrity.schemes}）",
+            )
+        } else {
+            logger.warn("$name: allowUnsignedOutput=true, skip integrity verification")
         }
         if (verifyApkKeep.get()) {
             MoltObfuscateTransformVerify.verifyApkKeep(
@@ -700,6 +760,52 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
         logger.lifecycle("$name: apk=$outputApk")
     }
 
+    /** .so 明文扫描：只告警并写报告，不改产物。 */
+    private fun scanNativeLibs(zip: File, prefix: String) {
+        val result = NativeLibScanner.scan(zip, listOf(prefix))
+        val report = File(zip.parentFile, "native-scan.txt")
+        report.writeText(result.report())
+        if (result.findings.isEmpty()) {
+            logger.lifecycle("$name: so 明文扫描：${result.libs} 个 .so，未发现明文特征")
+        } else {
+            val sample = result.findings.take(3).joinToString("; ") { "${it.lib}(${it.kind})" }
+            logger.warn(
+                "$name: so 明文扫描：${result.libs} 个 .so，${result.findings.size} 处特征" +
+                    "（详见 ${report.name}）：$sample",
+            )
+        }
+    }
+
+    /**
+     * 加密条目在 zip 里被强制 DEFLATED，而 `openRawResourceFd(int)` 依赖未压缩条目 + 文件偏移；
+     * 两者叠加运行时必抛 IOException，构建期却一切正常。DEX 侧不改写 fd 调用（语义不同），
+     * 所以这里把冲突找出来告警，让用户把条目移出清单或改用 `openRawResource`。
+     */
+    private fun warnOnEncryptedFdConflicts(entries: List<RawResourcePaths.Entry>, apk: File) {
+        val conflicts = runCatching {
+            RawResourceFdScan.fdConflicts(entries, apk) { name ->
+                name.endsWith(".dex") && !name.startsWith("assets/")
+            }
+        }.getOrElse { error ->
+            logger.warn("$name: res/raw fd 冲突扫描失败（dex 不可解析？）: ${error.message}")
+            return
+        }
+        if (conflicts.isNotEmpty()) {
+            logger.warn(
+                "$name: res/raw 有 ${conflicts.size} 个加密条目同时被 openRawResourceFd 读取" +
+                    "（加密条目为 DEFLATED，运行时必抛 IOException）：${RawResourceFdScan.describe(conflicts)}",
+            )
+        }
+    }
+
+    /** 默认保留 attr 名（见 [MoltObfuscateExtension.obfuscateAttrNames]）；用一条通配 keep 规则实现。 */
+    private fun attrKeepRules(): List<KeepXmlParser.KeepResource> =
+        if (obfuscateAttrNames.getOrElse(false)) {
+            emptyList()
+        } else {
+            listOf(KeepXmlParser.KeepResource("attr", "*"))
+        }
+
     private fun resolveSigning(): SigningConfigSnapshot {
         val signing = SigningConfigSnapshot(
             storeFile = signingStoreFile.orNull?.asFile,
@@ -710,7 +816,7 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
         if (signing.isComplete) return signing
         check(allowUnsignedOutput.get()) {
             "${name}: signing config incomplete (storeFile/passwords/alias). " +
-                "Refuse to emit unsigned APK after shell-obfuscate transform."
+                "Refuse to emit unsigned APK after molt transform."
         }
         return signing
     }
@@ -730,6 +836,9 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
         fogDescriptor = fogDescriptor,
         dexPerturbEnabled = dexPerturbEnabled,
         dexPerturbIntensity = dexPerturbIntensity,
+        controlFlowEnabled = controlFlowEnabled,
+        controlFlowIntensity = controlFlowIntensity,
+        controlFlowExcludeMethods = controlFlowExcludeMethods,
         assetsEncryptEnabled = assetsEncryptEnabled,
         assetsEncryptFilePatterns = assetsEncryptFilePatterns,
         fogAssetsDescriptor = fogAssetsDescriptor,

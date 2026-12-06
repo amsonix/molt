@@ -23,11 +23,11 @@ class CrashlyticsUploadTaskBindingTest {
         val binding = CrashlyticsUploadTaskBinding.resolve(upload)
         assertNotNull(binding)
 
-        val mappingFile = project.layout.buildDirectory.file("mapping/shell-obfuscate-mapping.txt")
+        val mappingFile = project.layout.buildDirectory.file("mapping/molt-mapping.txt")
         binding!!.applyMapping(upload, mappingFile, project)
 
         assertTrue(upload.mergedMappingFile.isPresent)
-        assertTrue(upload.mergedMappingFile.get().asFile.path.endsWith("shell-obfuscate-mapping.txt"))
+        assertTrue(upload.mergedMappingFile.get().asFile.path.endsWith("molt-mapping.txt"))
     }
 
     @Test

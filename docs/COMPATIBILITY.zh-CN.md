@@ -56,7 +56,7 @@ English: [COMPATIBILITY.md](COMPATIBILITY.md)
 | 2. Feature gate | `FEATURE_PROBE_TIER=gate ./tools/feature-probe.sh` |
 | 3. Pin 漂移 | 升级 PR 中临时 `failOnAgpToolchainMismatch = true` |
 | 4. Nightly（可选） | `./tools/molt-verify.sh` |
-| 5. 宿主验证 | `:app:moltPrintVariantPlan` + 检查 `shell-obfuscate-mapping.txt` |
+| 5. 宿主验证 | `:app:moltPrintVariantPlan` + 检查 `molt-mapping.txt` |
 
 ## Configuration Cache
 

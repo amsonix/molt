@@ -36,6 +36,8 @@ internal object ZipPostR8RenameProcessor {
         val stringEncrypt: DexStringEncryptionConfig? = null,
         /** post-R8 DEX 垃圾指令注入；null = 关闭。 */
         val dexPerturb: DexPerturbationConfig? = null,
+        /** post-R8 控制流混淆（指令替换 + 不透明谓词）；null = 关闭。 */
+        val controlFlow: DexControlFlowConfig? = null,
         /** post-R8 AssetManager.open 调用点改写（assets 加密）；null = 关闭。 */
         val assetsEncrypt: AssetsEncryptConfig? = null,
         /** 构建期告警/信息回调（Gradle logger；java.util.logging 在 Gradle 不可见）。 */
@@ -102,6 +104,7 @@ internal object ZipPostR8RenameProcessor {
                     stringEncrypt,
                     config.dexPerturb,
                     config.assetsEncrypt,
+                    config.controlFlow,
                     buildLogOf(info = config.onInfo, warn = config.onWarning),
                 )
             }

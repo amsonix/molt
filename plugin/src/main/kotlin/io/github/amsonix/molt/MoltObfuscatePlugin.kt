@@ -1,5 +1,7 @@
 package io.github.amsonix.molt
 
+import io.github.amsonix.molt.internal.util.MoltOutputPaths
+
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.dsl.CommonExtension
 import com.android.build.api.dsl.LibraryExtension
@@ -53,9 +55,9 @@ class MoltObfuscatePlugin : Plugin<Project> {
     private fun configureLibrary(project: Project, extension: MoltObfuscateExtension) {
         val androidComponents = project.extensions.getByType(LibraryAndroidComponentsExtension::class.java)
         val android = project.extensions.getByType(LibraryExtension::class.java)
-        // app 的 outputRoot 在 rootProject/build/shell-obfuscate；若 app 与 library 都有同名
+        // app 的 outputRoot 在 rootProject/build/molt；若 app 与 library 都有同名
         // variant（如无 flavor 的 release），两边会写同一个 mapping 文件。library 改用自己的 build 目录。
-        extension.outputRoot.convention(project.layout.buildDirectory.dir("shell-obfuscate"))
+        extension.outputRoot.convention(project.layout.buildDirectory.dir(MoltOutputPaths.ROOT))
         // SDK 的公共 API 不能被改类名：默认关闭，用户显式开启后才改 classes.jar。
         extension.componentRename.enabled.convention(false)
         extension.viewRename.enabled.convention(false)
@@ -410,7 +412,7 @@ class MoltObfuscatePlugin : Plugin<Project> {
             packagePrefix.set(extension.junkCode.packagePrefix)
             fogEnabled.set(extension.stringEncrypt.enabled)
             fogAssetsEnabled.set(extension.assetsEncrypt.enabled)
-            outputFile.set(project.layout.buildDirectory.file("shell-obfuscate/molt-junk-keep.pro"))
+            outputFile.set(project.layout.buildDirectory.file("${MoltOutputPaths.ROOT}/molt-junk-keep.pro"))
         }
         android.buildTypes.configureEach {
             proguardFiles(keepTask.flatMap { task -> task.outputFile })

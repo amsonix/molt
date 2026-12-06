@@ -15,7 +15,7 @@ class CrashlyticsMappingUploadWiringTest {
             "moltObfuscateMergeMappingGoogleRelease",
             MoltObfuscateMergeMappingTask::class.java,
         ) {
-            outputMapping.set(project.layout.buildDirectory.file("mapping/shell-obfuscate-mapping.txt"))
+            outputMapping.set(project.layout.buildDirectory.file("mapping/molt-mapping.txt"))
         }
 
         CrashlyticsMappingUploadWiring.wire(

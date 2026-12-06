@@ -1,5 +1,7 @@
 package io.github.amsonix.molt
 
+import io.github.amsonix.molt.internal.util.MoltOutputPaths
+
 import io.github.amsonix.molt.internal.util.variantCapitalizedName
 import org.gradle.api.DefaultTask
 import org.gradle.api.Project
@@ -89,7 +91,7 @@ abstract class MoltPrintVariantPlanTask : DefaultTask() {
         }
         val outputRoot = extension.outputRoot.get()
         val mergedMapping = project.layout.buildDirectory.file(
-            "outputs/mapping/$variantName/shell-obfuscate-mapping.txt",
+            "outputs/mapping/$variantName/${MoltOutputPaths.MAPPING_FILE}",
         )
         logger.lifecycle("    outputs:")
         logger.lifecycle("      - ${outputRoot.file("$variantName/component-mapping.json").asFile}")

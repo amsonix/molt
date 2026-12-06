@@ -145,7 +145,7 @@ abstract class MoltObfuscateGenerateJunkKeepTask : DefaultTask() {
 
     init {
         group = "molt"
-        description = "Generate R8 keep rules for shell-obfuscate junk classes"
+        description = "Generate R8 keep rules for molt junk classes"
     }
 
     @TaskAction

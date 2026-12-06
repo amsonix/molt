@@ -13,11 +13,15 @@ internal object DexIntegrationFixture {
 
     fun outputRoot(root: File): File {
         val sample = sampleRoot(root)
-        return if (sample != null) {
+        val preferred = if (sample != null) File(sample, "build/molt") else File(root, "build/molt")
+        if (preferred.isDirectory) return preferred
+        // 兼容旧产物树：升级前跑过一次留下的目录仍可读。
+        val legacy = if (sample != null) {
             File(sample, "build/shell-obfuscate")
         } else {
             File(root, "build/shell-obfuscate")
         }
+        return if (legacy.isDirectory) legacy else preferred
     }
 
     private fun sampleRoot(root: File): File? = when {

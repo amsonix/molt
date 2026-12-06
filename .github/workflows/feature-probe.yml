@@ -244,10 +244,12 @@ jobs:
           # 因此：行尾 `\` 续行会变成一条名为 `\` 的命令（CI 实测 exit 127），
           # 多行 `{ ... }` 块会语法错误，`set -e` 也不会跨行生效。
           # 每条命令必须是单行、自包含；某行非零退出时 runner 会直接终止。
+          # 顺序：F19 探针 → 三通道构建/回归（含 G22–G24/G27）→ AAR 真机 → sample app 真机（R11/R12）。
           script: |
             MOLT_FEATURE_PROBE=F19-runtime-smoke RUN_SHELL_TRANSFORM_E2E=1 ./gradlew :plugin:moltObfuscateFeatureProbeTest --no-daemon
             ./scripts/regression.sh --consumer > /tmp/consumer-build.log 2>&1 || (tail -60 /tmp/consumer-build.log; exit 1)
             ./scripts/runtime-acceptance.sh
+            ./scripts/runtime-acceptance.sh --app --keep
 
       - name: Runtime smoke diagnostics
         if: always() && steps.probe.outcome == 'failure'

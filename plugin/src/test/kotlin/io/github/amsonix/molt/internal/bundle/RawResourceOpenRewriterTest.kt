@@ -32,9 +32,10 @@ class RawResourceOpenRewriterTest {
     private fun classWith(
         classDescriptor: String,
         paramTypes: List<String>,
+        registerCount: Int = paramTypes.size,
         instructions: MethodImplementationBuilder.() -> Unit,
     ): ClassDef {
-        val builder = MethodImplementationBuilder(paramTypes.size)
+        val builder = MethodImplementationBuilder(registerCount)
         builder.instructions()
         builder.addInstruction(BuilderInstruction10x(Opcode.RETURN_VOID))
         val method = ImmutableMethod(
@@ -147,5 +148,67 @@ class RawResourceOpenRewriterTest {
         assertTrue("应返回同一实例", outcome.classDef === classDef)
         assertEquals(0, outcome.rewritten)
         assertEquals(0, outcome.twoArgCallSites)
+    }
+
+    /**
+     * 真机回归：参数寄存器未必相邻。实测产物是 `invoke-virtual {v0, v2}`（id 在 v2），
+     * 按 `首寄存器 + 1` 拼会变成 {v0, v1}，把 id 换成无关寄存器 → 运行期 NotFoundException。
+     */
+    @Test
+    fun keepsNonAdjacentArgumentRegisters() {
+        val classDef = classWith("Lfixture/RawUser;", listOf(resources, "I"), registerCount = 3) {
+            addInstruction(
+                BuilderInstruction35c(
+                    Opcode.INVOKE_VIRTUAL,
+                    2,
+                    0,
+                    2,
+                    0,
+                    0,
+                    0,
+                    ImmutableMethodReference(resources, "openRawResource", listOf("I"), "Ljava/io/InputStream;"),
+                ),
+            )
+        }
+
+        val outcome = RawResourceOpenRewriter.rewrite(classDef, helper)
+
+        assertEquals(1, outcome.rewritten)
+        val call = outcome.classDef.directMethods.first().implementation!!
+            .instructions.first() as org.jf.dexlib2.iface.instruction.FiveRegisterInstruction
+        assertEquals(Opcode.INVOKE_STATIC, call.opcode)
+        assertEquals("Resources 寄存器必须照抄", 0, call.registerC)
+        assertEquals("id 寄存器必须照抄，不能假定与 Resources 相邻", 2, call.registerD)
+    }
+
+    /**
+     * 真机回归：helper 自己内部的 `res.openRawResource(id)` 不得被改写。
+     * 改写了就是 `RawAssets.open` 调自己 —— 无限递归，真机 StackOverflowError。
+     */
+    @Test
+    fun doesNotRewriteHelperInsideItself() {
+        val helperClass = classWith(helper, listOf(resources, "I")) {
+            addInstruction(
+                BuilderInstruction35c(
+                    Opcode.INVOKE_VIRTUAL,
+                    2,
+                    0,
+                    1,
+                    0,
+                    0,
+                    0,
+                    ImmutableMethodReference(resources, "openRawResource", listOf("I"), "Ljava/io/InputStream;"),
+                ),
+            )
+        }
+
+        val outcome = RawResourceOpenRewriter.rewrite(helperClass, helper)
+
+        assertEquals("helper 自身不得改写", 0, outcome.rewritten)
+        assertTrue("应返回同一实例", outcome.classDef === helperClass)
+        assertTrue(
+            "helper 内部必须保留原始 openRawResource 调用: ${methodCalls(outcome.classDef)}",
+            methodCalls(outcome.classDef).any { it.contains("openRawResource") },
+        )
     }
 }

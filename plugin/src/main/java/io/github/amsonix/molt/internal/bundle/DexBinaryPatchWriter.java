@@ -70,11 +70,34 @@ final class DexBinaryPatchWriter {
             AssetsEncryptConfig assetsEncrypt,
             BuildLog log
     ) throws IOException {
+        return patch(
+                input,
+                mapping,
+                publicClassDescriptors,
+                stringConfig,
+                dexPerturb,
+                assetsEncrypt,
+                null,
+                log
+        );
+    }
+
+    static byte[] patch(
+            byte[] input,
+            RenameMapping mapping,
+            Set<String> publicClassDescriptors,
+            DexStringEncryptionConfig stringConfig,
+            DexPerturbationConfig dexPerturb,
+            AssetsEncryptConfig assetsEncrypt,
+            DexControlFlowConfig controlFlow,
+            BuildLog log
+    ) throws IOException {
         if (mapping.entries().isEmpty()
                 && publicClassDescriptors.isEmpty()
                 && stringConfig == null
                 && dexPerturb == null
-                && assetsEncrypt == null) {
+                && assetsEncrypt == null
+                && controlFlow == null) {
             return input;
         }
 
@@ -84,7 +107,8 @@ final class DexBinaryPatchWriter {
                 && !containsClassToPublicize(dexFile, publicClassDescriptors)
                 && !containsEncryptableClass(dexFile, stringConfig)
                 && !containsAssetsEncryptableClass(dexFile, assetsEncrypt)
-                && dexPerturb == null) {
+                && dexPerturb == null
+                && controlFlow == null) {
             return input;
         }
 
@@ -98,6 +122,8 @@ final class DexBinaryPatchWriter {
         DexPool pool = new DexPool(dexFile.getOpcodes());
         int metadataRewritten = 0;
         int rawCallSites = 0;
+        int controlFlowL1 = 0;
+        int controlFlowL2 = 0;
         int rawTwoArg = 0;
         java.util.LinkedHashSet<String> metadataResidual = new java.util.LinkedHashSet<>();
         for (ClassDef classDef : dexFile.getClasses()) {
@@ -119,6 +145,13 @@ final class DexBinaryPatchWriter {
             }
             // res/raw 加密：把 Resources.openRawResource(I) 改写到同形参的静态 helper。
             // helper 未命中魔数时原样透传，所以即便条目没加密也不会改变行为。
+            if (controlFlow != null) {
+                DexControlFlow.Outcome controlFlowOutcome =
+                        DexControlFlow.INSTANCE.rewriteClass(rewritten, controlFlow);
+                rewritten = controlFlowOutcome.getClassDef();
+                controlFlowL1 += controlFlowOutcome.getL1Sites();
+                controlFlowL2 += controlFlowOutcome.getL2Sites();
+            }
             if (assetsEncrypt != null && assetsEncrypt.getRawAssetsHelper() != null) {
                 RawResourceOpenRewriter.Outcome rawOutcome = RawResourceOpenRewriter.INSTANCE
                         .rewrite(rewritten, assetsEncrypt.getRawAssetsHelper());
@@ -145,6 +178,9 @@ final class DexBinaryPatchWriter {
             if (rawTwoArg > 0) {
                 log.warn("molt: " + rawTwoArg + " 处 openRawResource(int, TypedValue) 无法同形替换，"
                         + "这些调用仍读原始文件——相应条目请保持明文");
+            }
+            if (controlFlowL1 > 0 || controlFlowL2 > 0) {
+                log.info("molt: 控制流混淆 L1=" + controlFlowL1 + " 处 L2=" + controlFlowL2 + " 处");
             }
             if (metadataRewritten > 0) {
                 log.info("molt: kotlin.Metadata 同步改名 " + metadataRewritten + " 处");

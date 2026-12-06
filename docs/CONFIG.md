@@ -105,7 +105,7 @@ Obfuscates `resources.arsc` and `res` paths inside APK/AAB.
 | `obfuscateApk` | `Boolean` | `true` | APK resource table obfuscation | ✓ |
 | `obfuscationMode` | `String` | `default` | Mode: `default` / `dir` / `file` | — |
 | `mappingFile` | `File` | auto | Reusable `resources-mapping.txt` | — |
-| `reuseIncrementalMapping` | `Boolean` | `true` | Reuse mapping from last transform. **Note**: with reuse enabled, changing `seed` does **not** re-roll resource names (existing entries keep their old names; only junk / component / view names follow the new seed). Delete `build/shell-obfuscate/<variant>/{apk,bundle}-resource/resources-mapping.txt` to force a full re-roll | — |
+| `reuseIncrementalMapping` | `Boolean` | `true` | Reuse mapping from last transform. **Note**: with reuse enabled, changing `seed` does **not** re-roll resource names (existing entries keep their old names; only junk / component / view names follow the new seed). Delete `build/molt/<variant>/{apk,bundle}-resource/resources-mapping.txt` to force a full re-roll | — |
 
 ## `componentRename { }`
 
@@ -123,6 +123,39 @@ Simple names change too — not package-only renames.
 | `enabled` | `Boolean` | `true` | Rename Activity / Service / Receiver / Provider | ✓ |
 | `excludePatterns` | `List<String>` | `*.debug.*`, `*Hilt_*`, `*_HiltModules*` | FQCN globs to skip | — |
 
+## `cff { }` (opt-in, off by default)
+
+Class-file-stage (before R8/D8) basic-block control-flow flattening. Only **project classes** in
+`includeClasses` are touched; constructors, try/catch, switches, monitors, JSR/RET, and methods with more than 12 basic
+blocks are skipped. Locals are initialized at entry using types from the ASM Analyzer
+(int/float/long/double/null) so dispatcher targets have valid stack maps. Off by default.
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `enabled` | `Boolean` | `false` | Switch |
+| `includeClasses` | `List<String>` | empty | Internal names (`com/example/Foo`); start small |
+| `excludeMethods` | `List<String>` | empty | Regexes matched against `com/example/Foo#method`; use for hot or verification methods |
+| `maxInstructions` | `Int` | `120` | Skip methods above this instruction count |
+| `maxBlocks` | `Int` | `12` | Skip methods above this basic-block count |
+| `skipLoops` | `Boolean` | `true` | When true, skip methods with loops instead of only warning |
+| `maxFlattenedMethods` | `Int` | `500` | Maximum flattened methods per build; further methods are skipped with a warning |
+
+> Requires AGP 8.0+ `ScopedArtifacts`/`CLASSES`; CFF smoke passes on the matrix
+> **AGP 8.0.2 / 8.5.1 / 8.13.2 / 9.3.1**, while the G32 sample build runs on AGP 8.0.2 / Gradle 8.0.
+> The plugin generates `-keep,allowobfuscation` rules for `includeClasses` (class may be renamed,
+> members are not inlined/removed); still avoid constant arguments.
+> Loop-bearing CFF methods trigger a warning listing `owner#method`; exclude them via
+> `excludeMethods` (each loop iteration crosses the dispatcher; measured ~4.7×).
+> Locals get type initialization only; runtime values are not reset. Methods whose local types
+> cannot be inferred by the Analyzer are skipped.
+
+## Build-time scans (always on)
+
+At the end of APK/AAB transforms, reports only (no artifact changes):
+
+- `native-scan.txt`: scans printable strings in `lib/**/*.so` / `base/lib/**/*.so`; warns on URLs, `api_key`, `secret`, Bearer tokens.
+- `integrity-report.txt`: runs SDK `apksigner verify --print-certs`, records the certificate SHA-256; pair with `expectedCertificateSha256` to pin the signer.
+
 ## `dexPerturb { }`
 
 Post-R8 DEX control-flow perturbation: injects `nop` junk instructions into method bodies of project-package classes (same class set as string encryption), using the shared dexlib2 rebuild with automatic offset fixing. Deterministic per seed — every build differs. Zero runtime behavior change (nop has no side effects).
@@ -131,6 +164,22 @@ Post-R8 DEX control-flow perturbation: injects `nop` junk instructions into meth
 |--------|------|---------|-------------|------------------|
 | `enabled` | `Boolean` | `false` | DEX perturbation switch | ✓ |
 | `intensity` | `String` | `light` | Nops per method: `light` 1-3 / `medium` 3-8 / `heavy` 8-20 | — |
+
+## `dexControlFlow { }`
+
+Post-R8 control-flow obfuscation (unlike `dexPerturb`'s nop injection, this actually changes the instruction stream):
+
+- **L2 instruction substitution**: `add-int` / `sub-int` (23x with dest != first source) become the equivalent `not-int` + `sub/add-int` + `add-int/lit8` triple; `add/sub/xor-int/2addr` become their 23x equivalents.
+- **L1 opaque predicates**: before constants that only write a register, insert an always-true `const/16 v,0; if-eqz v,:live; <dead block>; goto :live`.
+- `<init>` / `<clinit>`, `move-result` adjacency, and labelled merge points are skipped by default (avoids ART register-type merge conflicts).
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `enabled` | `Boolean` | `false` | Control-flow obfuscation switch |
+| `intensity` | `String` | `light` | `light`: one predicate site per method + roughly half of eligible instructions; `full`: up to three sites + all eligible instructions |
+| `excludeMethods` | `List<String>` | empty | Regex list matched against full signatures (e.g. `Lcom/x/Hot;->run()V`) |
+
+> Post-R8 only; of limited value when `minifyEnabled=false`. Sample with everything on: 896 L1 sites / 298 L2 sites, `classes.dex` +16%.
 
 ## `stringEncrypt { }`
 
@@ -167,6 +216,7 @@ Encrypts `assets/` entries matched by the declared manifest at transform time: m
 |--------|------|---------|-------------|------------------|
 | `enabled` | `Boolean` | `false` | Assets encryption switch | ✓ |
 | `filePatterns` | `List<String>` | empty | Declared manifest (file-name globs, e.g. `*.json`); matched assets entries are encrypted and decrypted via FogAssets | — |
+| `includeRawResources` | `Boolean` | `false` | Also encrypt `res/raw/` entries matched by `filePatterns` (APK and AAB); decrypted at runtime by the generated `RawAssets.open(res,id)` via a file-header probe. `openRawResource(int, TypedValue)` and `openRawResourceFd(int)` are not rewritten; the build scans for fd call sites targeting encrypted entries and warns | — |
 
 ## `viewRename { }`
 

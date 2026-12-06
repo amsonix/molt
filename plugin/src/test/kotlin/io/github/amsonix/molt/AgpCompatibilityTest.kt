@@ -46,14 +46,14 @@ class AgpCompatibilityTest {
                 TaskOutcome.SUCCESS,
                 result.task(":app:moltObfuscateResourcesGoogleRelease")?.outcome,
             )
-            val mapping = File(context.projectDir, "build/shell-obfuscate/googleRelease/component-mapping.json")
+            val mapping = File(context.projectDir, "build/molt/googleRelease/component-mapping.json")
             assertTrue("component mapping should exist", mapping.isFile)
             assertTrue(
                 "mapping should include library activity",
                 mapping.readText().contains("fixture.lib.LibraryActivity"),
             )
             assertTrue(
-                File(context.projectDir, "app/build/shell-obfuscate/molt-junk-keep.pro").isFile,
+                File(context.projectDir, "app/build/molt/molt-junk-keep.pro").isFile,
             )
             assertEquals(
                 TaskOutcome.SUCCESS,
@@ -104,7 +104,7 @@ class AgpCompatibilityTest {
                 TaskOutcome.SUCCESS,
                 result.task(":library:moltObfuscateResourcesRelease")?.outcome,
             )
-            val mapping = File(context.projectDir, "library/build/shell-obfuscate/release/component-mapping.json")
+            val mapping = File(context.projectDir, "library/build/molt/release/component-mapping.json")
             assertTrue("library component mapping should exist", mapping.isFile)
             assertTrue(
                 "library mapping should include its activity",
@@ -407,7 +407,7 @@ class AgpCompatibilityTest {
             // 编译期改名副本已彻底移除：这个报告不应再出现
             assertFalse(
                 "compile-time rename report must not exist",
-                File(context.projectDir, "build/shell-obfuscate/googleRelease/xml-rename.txt").isFile,
+                File(context.projectDir, "build/molt/googleRelease/xml-rename.txt").isFile,
             )
             // 不要硬编码 outputs/apk：AGP 8.0.2 上产物落在 intermediates 里，
             // 这个差异只有跑跨版本矩阵才会暴露。用夹具的版本感知查找器。
@@ -454,6 +454,33 @@ class AgpCompatibilityTest {
         )
     }
 
+    @Test
+    fun smoke_cffAppliesAgainstConfiguredAgp() {
+        val config = AgpTestFixture.configFromEnvironment()
+        val sdk = AgpTestFixture.androidSdk()
+        assumeTrue("Android SDK is required (AGP ${config.agpVersion})", sdk.isDirectory)
+
+        val context = AgpTestFixture.newRunContext(config)
+        try {
+            AgpTestFixture.writeFixture(context, sdk)
+            AgpTestFixture.configureCffFixture(context.projectDir)
+            val result = AgpTestFixture.build(
+                AgpTestFixture.createRunner(context).withArguments(
+                    *AgpTestFixture.defaultProbeBuildArgs(":app:assembleGoogleRelease"),
+                ),
+                config,
+            )
+
+            assertEquals(TaskOutcome.SUCCESS, result.task(":app:assembleGoogleRelease")?.outcome)
+            assertTrue(
+                "CFF should flatten one method; output=${result.output.takeLast(2000)}",
+                result.output.contains("CFF 平坦化方法数=1"),
+            )
+        } finally {
+            AgpTestFixture.cleanup(context)
+        }
+    }
+
     private fun runApkTransformProbe(enableRename: Boolean) {
         val config = AgpTestFixture.configFromEnvironment()
         val sdk = AgpTestFixture.androidSdk()
@@ -495,7 +522,7 @@ class AgpCompatibilityTest {
                 )
                 val shellMapping = File(
                     context.projectDir,
-                    "app/build/outputs/mapping/googleRelease/shell-obfuscate-mapping.txt",
+                    "app/build/outputs/mapping/googleRelease/molt-mapping.txt",
                 )
                 assertTrue("merged mapping should exist after rename", shellMapping.isFile)
                 assertEquals(

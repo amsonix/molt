@@ -65,6 +65,11 @@ internal object RawResourceOpenRewriter {
     )
 
     fun rewrite(classDef: ClassDef, helperDescriptor: String): Outcome {
+        // helper 内部的 `res.openRawResource(id)` 是解密实现本身，绝不能改写：
+        // 改了就变成 RawAssets.open → RawAssets.open → … 真机实测 StackOverflowError。
+        // 与 DexAssetEncryptor 跳过 FogAssets 自身是同一个理由（自递归防护）。
+        if (classDef.type == helperDescriptor) return Outcome(classDef, 0, 0)
+
         var rewrittenCount = 0
         var twoArg = 0
 
@@ -123,19 +128,21 @@ internal object RawResourceOpenRewriter {
                 listOf(RESOURCES, "I"),
                 RETURN_TYPE,
             )
-            val replacement: BuilderInstruction = if (firstRegister < 16) {
-                BuilderInstruction35c(
+            // 参数寄存器未必相邻：真机产物里实测 `invoke-virtual {v0, v2}`（id 在 v2），
+            // 按 `first + 1` 拼会改成 {v0, v1}，把 id 换成无关寄存器 —— 运行期直接
+            // Resources.NotFoundException。35c 必须照抄 registerC/registerD。
+            val replacement: BuilderInstruction = when (instruction) {
+                is FiveRegisterInstruction -> BuilderInstruction35c(
                     Opcode.INVOKE_STATIC,
                     2,
-                    firstRegister,
-                    firstRegister + 1,
+                    instruction.registerC,
+                    instruction.registerD,
                     0,
                     0,
                     0,
                     target,
                 )
-            } else {
-                BuilderInstruction3rc(
+                else -> BuilderInstruction3rc(
                     Opcode.INVOKE_STATIC_RANGE,
                     firstRegister,
                     2,
