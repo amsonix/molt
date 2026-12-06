@@ -22,6 +22,27 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
+        // ASM CFF 探针：运行期结果必须与未平坦化一致
+        android.util.Log.i(TAG, "cff=" + CffProbe.compute((int) (System.nanoTime() & 7)));
+        android.util.Log.i(TAG, "cffsum=" + CffProbe.sum((int) (System.nanoTime() & 7) + 1));
+        android.util.Log.i(TAG, "cffmath=" + CffMath.clamp((int) (System.nanoTime() & 15) - 8, -5, 5)
+                + ":" + CffMath.sign((int) (System.nanoTime() & 7) - 3));
+        long cffStart = System.nanoTime();
+        int cffAcc = 0;
+        for (int i = 0; i < 1_000_000; i++) {
+            cffAcc += CffProbe.compute((i & 7) + 1);
+            cffAcc += CffMath.clamp((i & 15) - 8, -5, 5);
+        }
+        long cffMs = (System.nanoTime() - cffStart) / 1_000_000L;
+        android.util.Log.i(TAG, "cffbench=" + cffMs + "ms acc=" + cffAcc);
+        android.util.Log.i(TAG, "cfftext=" + CffText.upper("Molt") + ":" + CffText.lower("CFF"));
+        long sumStart = System.nanoTime();
+        int sumAcc = 0;
+        for (int i = 0; i < 200_000; i++) {
+            sumAcc += CffProbe.sum((i & 7) + 1);
+        }
+        long sumMs = (System.nanoTime() - sumStart) / 1_000_000L;
+        android.util.Log.i(TAG, "cffsums=" + sumMs + "ms acc=" + sumAcc);
         // 字符串加密标记（历史断言：明文不应出现在 APK 里）
         String marker = "molt string fog marker";
         System.out.println(marker);

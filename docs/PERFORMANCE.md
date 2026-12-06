@@ -144,3 +144,20 @@ cells that all measure the same build, which is exactly the false data this benc
    merge plus whole-program R8.
 3. **Incremental builds cost nothing** — relevant tasks are `UP-TO-DATE` when inputs are unchanged.
 4. These numbers **do not transfer** to other machines. Measure your own; the script is provided.
+
+---
+
+## Appendix: deobfuscation cost of control-flow obfuscation (1.4.0)
+
+`scripts/bench-control-flow.sh [--jadx]` builds the same sample with `dexControlFlow` off/on,
+parses DEX basic blocks (CFG nodes) with `dexdump`, and decompiles with jadx 1.5.5 as a
+human-readable reference.
+
+| Config | Insns | Basic blocks | Branches | jadx Java lines | jadx `if (` |
+|---|---|---|---|---|---|
+| off | 9,106 | 1,651 | 664 | 5,011 | 184 |
+| on | 12,692 | 3,443 | 2,456 | 7,303 | 1,122 |
+| Δ | +39.4% | **+108.5%** | +270% | +45.8% | +510% |
+
+Blocks doubling means control flow is actually split, not merely longer; the largest single-method
+delta is `MainActivity.onCreate` 20→26 blocks. This metric is wired into `regression.sh` as **G29**.

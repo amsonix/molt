@@ -1,6 +1,7 @@
 package io.github.amsonix.molt
 
 import io.github.amsonix.molt.internal.bundle.AssetsEncryptConfig
+import io.github.amsonix.molt.internal.bundle.DexControlFlowConfig
 import io.github.amsonix.molt.internal.bundle.DexPerturbationConfig
 import io.github.amsonix.molt.internal.bundle.DexStringEncryptor
 import io.github.amsonix.molt.internal.bundle.DexStringEncryptionConfig
@@ -35,6 +36,9 @@ internal data class PostR8ConfigInputs(
     val fogDescriptor: Property<String>,
     val dexPerturbEnabled: Property<Boolean>,
     val dexPerturbIntensity: Property<String>,
+    val controlFlowEnabled: Property<Boolean>,
+    val controlFlowIntensity: Property<String>,
+    val controlFlowExcludeMethods: ListProperty<String>,
     val assetsEncryptEnabled: Property<Boolean>,
     val assetsEncryptFilePatterns: ListProperty<String>,
     val fogAssetsDescriptor: Property<String>,
@@ -70,6 +74,7 @@ internal object PostR8ConfigFactory {
             excludeResXmlEntryPatterns = inputs.excludeResXmlEntryPatterns.get(),
             stringEncrypt = buildStringEncryptConfig(inputs, seed, taskName, onWarning),
             dexPerturb = buildDexPerturbConfig(inputs, seed),
+            controlFlow = buildControlFlowConfig(inputs, seed),
             assetsEncrypt = assetsEncryptConfig(inputs, seed),
         )
     }
@@ -96,6 +101,15 @@ internal object PostR8ConfigFactory {
     private fun buildDexPerturbConfig(inputs: PostR8ConfigInputs, seed: Int): DexPerturbationConfig? {
         if (!inputs.dexPerturbEnabled.get()) return null
         return DexPerturbationConfig(seed = seed, intensity = inputs.dexPerturbIntensity.get())
+    }
+
+    private fun buildControlFlowConfig(inputs: PostR8ConfigInputs, seed: Int): DexControlFlowConfig? {
+        if (!inputs.controlFlowEnabled.get()) return null
+        return DexControlFlowConfig(
+            seed = seed,
+            intensity = inputs.controlFlowIntensity.get(),
+            excludeMethods = inputs.controlFlowExcludeMethods.get().map(::Regex),
+        )
     }
 
     private fun buildStringEncryptConfig(

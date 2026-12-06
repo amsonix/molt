@@ -141,5 +141,5 @@ private fun locateDexdump(): File? {
 
 private fun projectRoot(): File {
     var dir = File(System.getProperty("user.dir"))
-    return if (dir.name == "shell-obfuscate") dir.parentFile.parentFile else dir
+    return if ((dir.name == "molt" || dir.name == "shell-obfuscate")) dir.parentFile.parentFile else dir
 }

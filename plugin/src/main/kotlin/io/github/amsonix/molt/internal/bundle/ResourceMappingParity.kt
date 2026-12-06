@@ -7,10 +7,10 @@ import java.io.File
  *
  * 用法：
  * `./gradlew :build-logic:molt:moltObfuscateMappingParityCheck -Pvariant=googleRelease`
- * 或显式指定（路径相对 **仓库根目录** `<repo-root>/build/shell-obfuscate/...`）：
+ * 或显式指定（路径相对 **仓库根目录** `<repo-root>/build/molt/...`）：
  * `./gradlew :build-logic:molt:moltObfuscateMappingParityCheck \
- *   -PapkMapping=build/shell-obfuscate/googleRelease/apk-resource/resources-mapping.txt \
- *   -PaabMapping=build/shell-obfuscate/googleRelease/bundle-resource/resources-mapping.txt`
+ *   -PapkMapping=build/molt/googleRelease/apk-resource/resources-mapping.txt \
+ *   -PaabMapping=build/molt/googleRelease/bundle-resource/resources-mapping.txt`
  */
 internal object ResourceMappingParity {
 

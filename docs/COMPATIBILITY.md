@@ -97,7 +97,7 @@ When upgrading AGP or Gradle in a host project:
 | 2. Feature gate | `FEATURE_PROBE_TIER=gate ./tools/feature-probe.sh` |
 | 3. Pin drift | `molt { failOnAgpToolchainMismatch.set(true) }` during upgrade PR |
 | 4. Nightly (optional) | `./tools/molt-verify.sh` or `moltObfuscateNightlyVerify` |
-| 5. Host verify | `./gradlew :app:moltPrintVariantPlan` + check `shell-obfuscate-mapping.txt` |
+| 5. Host verify | `./gradlew :app:moltPrintVariantPlan` + check `molt-mapping.txt` |
 
 Recommended production flags after upgrade:
 

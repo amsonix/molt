@@ -46,12 +46,12 @@ object FeatureProbeAssertions {
         if (row.featureId == "F16-string-fog-assets") {
             assertStringFogAssets(root)
         }
-        val shellMapping = File(root, "app/build/outputs/mapping/googleRelease/shell-obfuscate-mapping.txt")
+        val shellMapping = File(root, "app/build/outputs/mapping/googleRelease/molt-mapping.txt")
         assertTrue("merged mapping should exist after rename APK probe", shellMapping.isFile)
     }
 
     private fun assertDefaultBaselineSmoke(root: File) {
-        val mapping = File(root, "build/shell-obfuscate/googleRelease/component-mapping.json").readText()
+        val mapping = File(root, "build/molt/googleRelease/component-mapping.json").readText()
         assertTrue("mapping should include library activity", mapping.contains("fixture.lib.LibraryActivity"))
 
         val layoutFiles = overlayLayoutFileNames(root)
@@ -68,7 +68,7 @@ object FeatureProbeAssertions {
             layoutFiles.contains("samsung.xml"),
         )
 
-        val junkKeep = File(root, "app/build/shell-obfuscate/molt-junk-keep.pro").readText()
+        val junkKeep = File(root, "app/build/molt/molt-junk-keep.pro").readText()
         assertTrue("junk keep rules should target fixture package", junkKeep.contains("fixture.custom.junk.**"))
     }
 
@@ -78,8 +78,8 @@ object FeatureProbeAssertions {
             buildOutput.contains("autoDiscoverKeepXml") &&
                 buildOutput.contains("library/src/main/res/raw/keep.xml"),
         )
-        val generatedResRoot = File(root, "app/build/generated/shell-obfuscate/googleRelease/res")
-        val renameReport = File(root, "app/build/shell-obfuscate/googleRelease/xml-rename.txt")
+        val generatedResRoot = File(root, "app/build/generated/molt/googleRelease/res")
+        val renameReport = File(root, "app/build/molt/googleRelease/xml-rename.txt")
         val layoutFiles = overlayLayoutFileNames(root)
         assertTrue(
             "resource overlay should emit layout files " +
@@ -105,11 +105,11 @@ object FeatureProbeAssertions {
      * 回退读取 incremental overlay cache 中各源目录产物。
      */
     private fun overlayLayoutFileNames(root: File, variant: String = "googleRelease"): List<String> {
-        val generatedLayout = File(root, "app/build/generated/shell-obfuscate/$variant/res/layout")
+        val generatedLayout = File(root, "app/build/generated/molt/$variant/res/layout")
         if (generatedLayout.isDirectory) {
             return generatedLayout.listFiles().orEmpty().filter { it.isFile }.map { it.name }
         }
-        val cacheRoot = File(root, "app/build/shell-obfuscate/$variant/res-overlay-cache/dirs")
+        val cacheRoot = File(root, "app/build/molt/$variant/res-overlay-cache/dirs")
         if (!cacheRoot.isDirectory) return emptyList()
         return cacheRoot.listFiles().orEmpty()
             .flatMap { entry ->
@@ -119,8 +119,8 @@ object FeatureProbeAssertions {
     }
 
     private fun assertOverlayImagesSmoke(root: File) {
-        val report = File(root, "app/build/shell-obfuscate/googleRelease/image-anti-detect-report.txt")
-        val generatedDrawable = File(root, "app/build/generated/shell-obfuscate/googleRelease/res/drawable")
+        val report = File(root, "app/build/molt/googleRelease/image-anti-detect-report.txt")
+        val generatedDrawable = File(root, "app/build/generated/molt/googleRelease/res/drawable")
         assertTrue(
             "overlay-images should process probe assets",
             report.isFile ||
@@ -129,7 +129,7 @@ object FeatureProbeAssertions {
     }
 
     private fun assertOverlayNoiseSmoke(root: File) {
-        val generatedDrawable = File(root, "app/build/generated/shell-obfuscate/googleRelease/res/drawable")
+        val generatedDrawable = File(root, "app/build/generated/molt/googleRelease/res/drawable")
         assertTrue(
             "overlay-noise should emit processed drawable",
             generatedDrawable.walkTopDown().any { it.name.contains("probe_noise") },
@@ -137,9 +137,9 @@ object FeatureProbeAssertions {
     }
 
     private fun assertJunkActivitySmoke(root: File, buildOutput: String) {
-        val junkKeep = File(root, "app/build/shell-obfuscate/molt-junk-keep.pro")
+        val junkKeep = File(root, "app/build/molt/molt-junk-keep.pro")
         assertTrue("junk keep rules should be generated", junkKeep.isFile)
-        val junkManifest = File(root, "app/build/generated/shell-obfuscate/googleRelease/junk/AndroidManifest.xml")
+        val junkManifest = File(root, "app/build/generated/molt/googleRelease/junk/AndroidManifest.xml")
         assertTrue(
             "junk manifest should be generated for activity junk",
             junkManifest.isFile || buildOutput.contains("moltObfuscateJunkCodeGoogleRelease"),
@@ -147,7 +147,7 @@ object FeatureProbeAssertions {
     }
 
     private fun assertVariantConfigSmoke(root: File) {
-        val junkKeep = File(root, "app/build/shell-obfuscate/molt-junk-keep.pro").readText()
+        val junkKeep = File(root, "app/build/molt/molt-junk-keep.pro").readText()
         assertTrue(
             "variantConfig heavy junk should expand keep rules",
             junkKeep.lines().size >= 3,
@@ -163,7 +163,7 @@ object FeatureProbeAssertions {
     }
 
     private fun assertArscMapping(root: File, preset: String) {
-        val mapping = File(root, "build/shell-obfuscate/googleRelease/apk-resource/resources-mapping.txt")
+        val mapping = File(root, "build/molt/googleRelease/apk-resource/resources-mapping.txt")
         assertTrue("APK resources-mapping.txt should exist for arsc preset", mapping.isFile)
         val text = mapping.readText()
         assertTrue("resources-mapping should not be empty", text.isNotBlank())

@@ -196,7 +196,7 @@ class DexComponentRenameIntegrationTest {
 
     private fun projectRoot(): File {
         val cwd = File(System.getProperty("user.dir"))
-        return if (cwd.name == "shell-obfuscate") cwd.parentFile.parentFile else cwd
+        return if ((cwd.name == "molt" || cwd.name == "shell-obfuscate")) cwd.parentFile.parentFile else cwd
     }
 
     private fun extractMethodInsns(dexBytes: ByteArray): List<String> {

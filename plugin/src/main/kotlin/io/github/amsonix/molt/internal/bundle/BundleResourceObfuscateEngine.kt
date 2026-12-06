@@ -43,6 +43,7 @@ internal object BundleResourceObfuscateEngine {
         val assetsProtect: AssetsProtectionConfig? = null,
         val assetsEncrypt: AssetsEncryptConfig? = null,
         val dexPerturb: DexPerturbationConfig? = null,
+        val controlFlow: DexControlFlowConfig? = null,
         /** 构建期告警/信息回调（Gradle logger；java.util.logging 在 Gradle 不可见）。 */
         val onWarning: (String) -> Unit = {},
         val onInfo: (String) -> Unit = {},
@@ -56,7 +57,55 @@ internal object BundleResourceObfuscateEngine {
         val viewLayoutFiles: Int = 0,
         val imagePatchRecords: List<ImagePatchRecord> = emptyList(),
         val assetEncryptWarnings: List<String> = emptyList(),
+        /** res/raw 加密的一行结论（无可加密条目 / 已加密 N 个），供任务按 lifecycle 输出。 */
+        val rawEncryptSummary: String? = null,
     )
+
+    /**
+     * AAB 的 `base/res/raw` 下条目与 APK 同格式：`MAGIC + KEY + XOR`，运行期仍由
+     * `RawAssets.open(res, id)` 探测解密（`base/dex` 的调用点已被改写）。
+     *
+     * 与 APK 的差异只在定位：AAB 映射的 `res id mapping` 用 `R.raw.x` 全限定名，
+     * 路径段的**新路径缺模块前缀**（`res/c/x.xml`），`RawResourcePaths` 会从旧路径
+     * `base/res/raw/x.xml` 取回前缀再拼成完整条目名。
+     */
+    private fun encryptRawResources(
+        config: Config,
+        assetsEncryptConfig: AssetsEncryptConfig,
+        warnings: MutableList<String>,
+    ): String {
+        val mappingFile = File(config.outputAab.parentFile, "resources-mapping.txt")
+        val entries = RawResourcePaths.entriesFromMapping(mappingFile, assetsEncryptConfig.filePatterns)
+        if (entries.isEmpty()) {
+            return "AAB res/raw 无可加密条目（清单未命中或路径映射缺失）"
+        }
+        val rawResult = ZipAssetEncryptor.patchZipInPlace(
+            config.outputAab,
+            assetsEncryptConfig,
+            "base/res/raw/",
+            rawCodec = true,
+            explicitEntries = entries.mapTo(linkedSetOf()) { it.finalPath },
+        )
+        val summary = "AAB res/raw 加密 ${rawResult.encrypted} 个文件（命中 ${entries.size} 条）"
+        rawResult.warnings.forEach { warning ->
+            warnings.add(warning)
+            config.onWarning(warning)
+        }
+        // 加密条目强制 DEFLATED，fd 读取必抛 IOException —— 构建期把冲突找出来告警。
+        val conflicts = runCatching {
+            RawResourceFdScan.fdConflicts(entries, config.outputAab) { it.startsWith("base/dex/") }
+        }.getOrElse { error ->
+            config.onWarning("AAB res/raw fd 冲突扫描失败（dex 不可解析？）: ${error.message}")
+            return summary
+        }
+        if (conflicts.isNotEmpty()) {
+            val warning = "AAB res/raw 有 ${conflicts.size} 个加密条目同时被 openRawResourceFd 读取" +
+                "（加密条目为 DEFLATED，运行时必抛 IOException）：${RawResourceFdScan.describe(conflicts)}"
+            warnings.add(warning)
+            config.onWarning(warning)
+        }
+        return summary
+    }
 
     fun obfuscate(config: Config): Result {
         require(config.inputAab.isFile) { "input AAB not found: ${config.inputAab.path}" }
@@ -92,6 +141,7 @@ internal object BundleResourceObfuscateEngine {
             excludeResXmlEntryPatterns = config.excludeResXmlEntryPatterns,
             stringEncrypt = config.stringEncrypt,
             dexPerturb = config.dexPerturb,
+            controlFlow = config.controlFlow,
             assetsEncrypt = config.assetsEncrypt,
             onWarning = config.onWarning,
             onInfo = config.onInfo,
@@ -101,6 +151,7 @@ internal object BundleResourceObfuscateEngine {
             postR8Config.viewMapping != null ||
             postR8Config.stringEncrypt != null ||
             config.dexPerturb != null ||
+            postR8Config.controlFlow != null ||
             config.assetsEncrypt != null
         // baseline profile 重编仅改名有意义（字符串加密不改变类名，空映射重编会让 profile 静默失效）。
         val postR8Ran = postR8Config.componentMapping != null ||
@@ -137,12 +188,28 @@ internal object BundleResourceObfuscateEngine {
             AssetsProtectionEngine.patchZipInPlace(config.outputAab, assetsConfig)
         }
         val assetEncryptWarnings = mutableListOf<String>()
+        var rawEncryptSummary: String? = null
         config.assetsEncrypt?.let { assetsEncryptConfig ->
             val assetResult = ZipAssetEncryptor.patchZipInPlace(config.outputAab, assetsEncryptConfig, "base/assets/")
             assetResult.warnings.forEach { warning ->
                 assetEncryptWarnings.add(warning)
                 config.onWarning(warning)
             }
+            if (assetsEncryptConfig.rawAssetsHelper != null) {
+                rawEncryptSummary = encryptRawResources(config, assetsEncryptConfig, assetEncryptWarnings)
+            }
+        }
+
+        val nativeScan = NativeLibScanner.scan(config.outputAab, listOf("base/lib/"))
+        File(config.outputAab.parentFile, "native-scan.txt").writeText(nativeScan.report())
+        if (nativeScan.findings.isEmpty()) {
+            config.onInfo("so 明文扫描：${nativeScan.libs} 个 .so，未发现明文特征")
+        } else {
+            config.onWarning(
+                "so 明文扫描：${nativeScan.libs} 个 .so，${nativeScan.findings.size} 处特征" +
+                    "（详见 native-scan.txt）：" +
+                    nativeScan.findings.take(3).joinToString("; ") { "${it.lib}(${it.kind})" },
+            )
         }
 
         if (config.signing.isComplete) {
@@ -175,6 +242,7 @@ internal object BundleResourceObfuscateEngine {
         }
         return Result(
             assetEncryptWarnings = assetEncryptWarnings,
+            rawEncryptSummary = rawEncryptSummary,
             outputAab = config.outputAab,
             resourcesMappingFile = resourcesMapping,
             dexFiles = dexFiles,

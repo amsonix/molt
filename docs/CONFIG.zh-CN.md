@@ -13,6 +13,8 @@
 | `enabled` | `Boolean` | `true` | 插件总开关 |
 | `enabledBuildTypes` | `List<String>` | `release` | 仅对列出的 buildType 生效；需要时可加入 `debug`、`alpha` 等自定义 buildType |
 | `seed` | `Int` | app：`applicationId.hashCode()`；library：`namespace.hashCode()` | 混淆随机种子；同 identity 保持一致 |
+| `obfuscateAttrNames` | `Boolean` | `false` | 是否连 `attr` 资源名一起改。默认保留：运行时 `AttributeSet.getAttributeName()` 与消费方 XML 都按名字引用，静态判定不了谁在按名分发；`style`/`styleable` 等按 id 访问的类型不受影响。打开后 APK/AAB/AAR 三条通道都会改，AAR 消费方手写的 `app:原名=` 不会跟着改 |
+| `expectedCertificateSha256` | `String` | 空 | 期望的 APK 签名证书 SHA-256（可省略冒号/大小写）。设置后构建期会校验实际签名证书，不匹配 fail；为空时只验证签名有效并写 `integrity-report.txt` |
 | `keepXmlFiles` | `FileCollection` | 空 | 额外 keep.xml 文件，与自动发现合并 |
 | `autoDiscoverKeepXml` | `Boolean` | `true` | 自动扫描 app 与 library 的 keep 文件：`res/raw/keep.xml` 及 res/raw 下含 `tools:keep` / `tools:discard` 的 XML |
 | `mergeShrinkKeepXml` | `Boolean` | `false` | 合并外部 shrink-resources 插件产出的 keep |
@@ -105,7 +107,34 @@ APK / AAB 内 `resources.arsc` 与 res 路径混淆。
 | `obfuscateApk` | `Boolean` | `true` | APK 资源表混淆 | ✓ |
 | `obfuscationMode` | `String` | `default` | 混淆模式：`default` / `dir` / `file` | — |
 | `mappingFile` | `File` | 自动生成 | 增量复用的 `resources-mapping.txt` | — |
-| `reuseIncrementalMapping` | `Boolean` | `true` | 自动复用上次 Transform 的 mapping。**注意**：开启时修改 `seed` **不会**重新随机化资源名（已有条目保留旧名，仅 junk / 组件 / View 名跟随新 seed）；删除 `build/shell-obfuscate/<variant>/{apk,bundle}-resource/resources-mapping.txt` 可强制全量重滚。**keep 规则优先于旧 mapping**：把某个资源加进 `keep.xml` 后，即使旧 mapping 里有它的改名记录，也会恢复原名 | — |
+| `reuseIncrementalMapping` | `Boolean` | `true` | 自动复用上次 Transform 的 mapping。**注意**：开启时修改 `seed` **不会**重新随机化资源名（已有条目保留旧名，仅 junk / 组件 / View 名跟随新 seed）；删除 `build/molt/<variant>/{apk,bundle}-resource/resources-mapping.txt` 可强制全量重滚。**keep 规则优先于旧 mapping**：把某个资源加进 `keep.xml` 后，即使旧 mapping 里有它的改名记录，也会恢复原名 | — |
+
+## `cff { }`（opt-in，默认关闭）
+
+class 文件阶段（R8/D8 之前）的块级控制流平坦化。只处理 `includeClasses` 里的 **project classes**；
+跳过构造器、try/catch、switch、monitor、JSR/RET，以及超过 12 个基本块的方法。局部变量会在入口按 ASM Analyzer 推得的类型初始化（int/float/long/double/null），保证 dispatcher 目标块的栈图合法。默认关闭。
+
+| 选项 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `enabled` | `Boolean` | `false` | 开关 |
+| `includeClasses` | `List<String>` | 空 | 内部名（`com/example/Foo`）；先小范围试点 |
+| `excludeMethods` | `List<String>` | 空 | 正则，匹配 `com/example/Foo#method`，用于排除热点/校验方法 |
+| `maxInstructions` | `Int` | `120` | 超过该指令数的方法跳过 |
+| `maxBlocks` | `Int` | `12` | 超过该基本块数的方法跳过 |
+| `skipLoops` | `Boolean` | `true` | 为 `true` 时直接跳过含循环的方法，免手写 `excludeMethods` |
+| `maxFlattenedMethods` | `Int` | `500` | 全工程最多平坦化方法数；达到上限后其余方法跳过并 warn |
+
+> 依赖 AGP 8.0+ 的 `ScopedArtifacts`/`CLASSES`；CFF smoke 已在矩阵 **AGP 8.0.2 / 8.5.1 / 8.13.2 / 9.3.1** 上全部通过，sample 的 G32 构建跑在 8.0.2 / Gradle 8.0。
+> 插件会为 `includeClasses` 自动生成 `-keep,allowobfuscation` 规则（类可改名，成员不被内联/删除）；调用点仍不要传常量。
+> 含循环的 CFF 方法会 warn 并列出 `owner#method`，建议用 `excludeMethods` 排除（循环每轮都要过一次 dispatcher，实测约 4.7×）。
+> 局部变量只做“类型初始化”，不重置运行中的值；Analyzer 推不出类型的方法会被跳过。
+
+## 构建期扫描（无开关）
+
+APK/AAB transform 末尾固定执行、只告警/写报告，不改变产物：
+
+- `native-scan.txt`：扫描 `lib/**/*.so` / `base/lib/**/*.so` 的可打印字符串，命中 URL、`api_key`、`secret`、Bearer token 时 warn。
+- `integrity-report.txt`：用 SDK `apksigner verify --print-certs` 验证签名并记录证书 SHA-256；配合 `expectedCertificateSha256` 可钉死证书。
 
 ## `dexPerturb { }`
 
@@ -115,6 +144,22 @@ R8 完成后对 DEX 做控制流扰动：向工程包类（与字符串加密同
 |------|------|--------|------|----------------|
 | `enabled` | `Boolean` | `false` | DEX 扰动开关 | ✓ |
 | `intensity` | `String` | `light` | 每方法 nop 数：`light` 1-3 / `medium` 3-8 / `heavy` 8-20 | — |
+
+## `dexControlFlow { }`
+
+R8 完成后对 DEX 做控制流混淆（与 `dexPerturb` 的 nop 注入不同，这里真正改变指令序列）：
+
+- **L2 指令替换**：`add-int` / `sub-int`（23x，且目标 ≠ 第一个源）→ `not-int` + `sub/add-int` + `add-int/lit8` 三条等价指令；`add/sub/xor-int/2addr` → 同语义的 23x 形态。
+- **L1 不透明谓词**：在「只写不读」的常量指令前插入恒真的 `const/16 v,0; if-eqz v,:live; <死分支>; goto :live`，不改变任何结果。
+- 默认跳过 `<init>` / `<clinit>`、`move-result` 邻接点、带标签的汇合点（避免 ART 寄存器类型 merge 冲突）。
+
+| 选项 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `enabled` | `Boolean` | `false` | 控制流混淆开关 |
+| `intensity` | `String` | `light` | `light`：每方法 1 个谓词点 + 约一半可替换指令；`full`：最多 3 个谓词点 + 全部可替换指令 |
+| `excludeMethods` | `List<String>` | 空 | 正则列表，匹配完整签名（如 `Lcom/x/Hot;->run()V`）；用于排除热点/校验/签名相关方法 |
+
+> 只在 post-R8 阶段生效，`minifyEnabled=false` 时意义有限。sample 全开档实测：L1 896 处 / L2 298 处，`classes.dex` +16%。
 
 ## `stringEncrypt { }`
 
@@ -151,6 +196,7 @@ R8 完成后对 DEX 做字符串加密：`const-string` 替换为 `Fog.d(...)` �
 |------|------|--------|------|----------------|
 | `enabled` | `Boolean` | `false` | assets 加密开关 | ✓ |
 | `filePatterns` | `List<String>` | 空 | 声明清单（文件名 glob，如 `*.json`）；命中的 assets 文件加密并走 FogAssets 解密 | — |
+| `includeRawResources` | `Boolean` | `false` | 把 `res/raw/` 下命中 `filePatterns` 的文件一并加密（APK 与 AAB 均支持）；运行期由生成的 `RawAssets.open(res,id)` 探测文件头解密。`openRawResource(int, TypedValue)` 与 `openRawResourceFd(int)` 不在改写范围，后者若指向加密条目，构建期会扫描并告警 | — |
 
 ## `componentRename { }`
 

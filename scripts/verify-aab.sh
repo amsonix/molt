@@ -101,6 +101,16 @@ if [ -n "$APK_IN_APKS" ]; then
     fail "还原出的 APK 里仍出现原始资源名 color_2E79B8（混淆没生效）"
   fi
   ok "还原出的 APK 里原始资源名已消失"
+
+  # res/raw 加密（sample 开启 includeRawResources）：还原后的 APK 里至少一个 res 条目
+  # 以 MOLTRAW 魔数开头。只扫 res/（样本量小），不碰 assets。
+  raw_encrypted=0
+  for entry in $(unzip -Z1 "$APK_IN_APKS" 2>/dev/null | grep '^res/'); do
+    magic=$(unzip -p "$APK_IN_APKS" "$entry" 2>/dev/null | head -c 8 | od -An -tx1 | tr -d ' \n')
+    [ "$magic" = "4d4f4c5452415700" ] && raw_encrypted=$((raw_encrypted + 1))
+  done
+  [ "$raw_encrypted" -ge 1 ] || fail "还原出的 APK 里没有 MOLTRAW 条目（res/raw 加密没生效？）"
+  ok "还原出的 APK 里 res/raw 密文条目：${raw_encrypted} 个"
 fi
 
 echo "  通过"

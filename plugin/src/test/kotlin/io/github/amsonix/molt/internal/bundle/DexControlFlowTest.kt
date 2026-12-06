@@ -1,0 +1,237 @@
+package io.github.amsonix.molt.internal.bundle
+
+import org.jf.dexlib2.AccessFlags
+import org.jf.dexlib2.Opcode
+import org.jf.dexlib2.builder.MethodImplementationBuilder
+import org.jf.dexlib2.builder.instruction.BuilderInstruction10x
+import org.jf.dexlib2.builder.instruction.BuilderInstruction12x
+import org.jf.dexlib2.builder.instruction.BuilderInstruction21s
+import org.jf.dexlib2.builder.instruction.BuilderInstruction21c
+import org.jf.dexlib2.immutable.reference.ImmutableStringReference
+import org.jf.dexlib2.builder.instruction.BuilderInstruction23x
+import org.jf.dexlib2.iface.ClassDef
+import org.jf.dexlib2.iface.Method
+import org.jf.dexlib2.immutable.ImmutableClassDef
+import org.jf.dexlib2.immutable.ImmutableMethod
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * post-R8 控制流混淆：L2 指令替换的形态、L1 不透明谓词的插入，以及"不该动的地方不动"。
+ *
+ * 语义等价由三条指令的代数恒等式保证（`~x = -x - 1`），这里断言形态与语义边界；
+ * 真正的执行验证靠 sample 构建 + 真机。
+ */
+class DexControlFlowTest {
+
+    private val config = DexControlFlowConfig(seed = 7, intensity = "full")
+
+    private fun methodWith(
+        name: String = "run",
+        registerCount: Int = 3,
+        body: MethodImplementationBuilder.() -> Unit,
+    ): Method {
+        val builder = MethodImplementationBuilder(registerCount)
+        builder.body()
+        builder.addInstruction(BuilderInstruction10x(Opcode.RETURN_VOID))
+        return ImmutableMethod(
+            "Lfixture/Flow;",
+            name,
+            emptyList(),
+            "V",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            builder.methodImplementation,
+        )
+    }
+
+    private fun classOf(vararg methods: Method): ClassDef = ImmutableClassDef(
+        "Lfixture/Flow;",
+        AccessFlags.PUBLIC.value,
+        "Ljava/lang/Object;",
+        null,
+        null,
+        null,
+        emptyList(),
+        emptyList(),
+        methods.toList(),
+        emptyList(),
+    )
+
+    private fun opcodes(method: Method): List<Opcode> =
+        method.implementation!!.instructions.map { it.opcode }
+
+    @Test
+    fun replacesAddIntWithEquivalentTriple() {
+        val method = methodWith {
+            addInstruction(BuilderInstruction23x(Opcode.ADD_INT, 0, 1, 2))
+        }
+
+        val rewritten = DexControlFlow.rewriteClass(classOf(method), config).classDef.directMethods.single()
+
+        assertEquals(
+            listOf(Opcode.NOT_INT, Opcode.SUB_INT, Opcode.ADD_INT_LIT8),
+            opcodes(rewritten).take(3),
+        )
+    }
+
+    @Test
+    fun replacesSubIntWithEquivalentTriple() {
+        val method = methodWith {
+            addInstruction(BuilderInstruction23x(Opcode.SUB_INT, 0, 1, 2))
+        }
+
+        val rewritten = DexControlFlow.rewriteClass(classOf(method), config).classDef.directMethods.single()
+
+        assertEquals(
+            listOf(Opcode.NOT_INT, Opcode.ADD_INT, Opcode.ADD_INT_LIT8),
+            opcodes(rewritten).take(3),
+        )
+    }
+
+    @Test
+    fun rewritesTwoAddressAddToEquivalentThreeAddress() {
+        val method = methodWith {
+            addInstruction(BuilderInstruction12x(Opcode.ADD_INT_2ADDR, 0, 1))
+        }
+
+        val rewritten = DexControlFlow.rewriteClass(classOf(method), config).classDef.directMethods.single()
+
+        assertEquals(listOf(Opcode.ADD_INT, Opcode.RETURN_VOID), opcodes(rewritten))
+    }
+
+    @Test
+    fun rewritesTwoAddressXorToEquivalentThreeAddress() {
+        val method = methodWith {
+            addInstruction(BuilderInstruction12x(Opcode.XOR_INT_2ADDR, 2, 0))
+        }
+
+        val rewritten = DexControlFlow.rewriteClass(classOf(method), config).classDef.directMethods.single()
+
+        assertEquals(listOf(Opcode.XOR_INT, Opcode.RETURN_VOID), opcodes(rewritten))
+    }
+
+    /** 目标与第一个源相同时没有临时寄存器可用，必须原样保留（否则覆盖源值）。 */
+    @Test
+    fun leavesTwoAddressArithmeticUntouched() {
+        val method = methodWith {
+            addInstruction(BuilderInstruction23x(Opcode.ADD_INT, 0, 0, 2))
+        }
+
+        val rewritten = DexControlFlow.rewriteClass(classOf(method), config).classDef.directMethods.single()
+
+        assertEquals(listOf(Opcode.ADD_INT, Opcode.RETURN_VOID), opcodes(rewritten))
+    }
+
+    @Test
+    fun insertsOpaquePredicateBeforeConstant() {
+        val method = methodWith {
+            addInstruction(BuilderInstruction21s(Opcode.CONST_16, 0, 5))
+        }
+
+        val rewritten = DexControlFlow.rewriteClass(classOf(method), config).classDef.directMethods.single()
+
+        assertEquals(
+            listOf(
+                Opcode.CONST_16,
+                Opcode.IF_EQZ,
+                Opcode.CONST_16,
+                Opcode.GOTO,
+                Opcode.CONST_16,
+                Opcode.RETURN_VOID,
+            ),
+            opcodes(rewritten),
+        )
+    }
+
+    @Test
+    fun skipsConstructors() {
+        val method = methodWith(name = "<init>") {
+            addInstruction(BuilderInstruction21s(Opcode.CONST_16, 0, 5))
+            addInstruction(BuilderInstruction23x(Opcode.ADD_INT, 1, 2, 0))
+        }
+
+        val rewritten = DexControlFlow.rewriteClass(classOf(method), config).classDef.directMethods.single()
+
+        assertSame(method, rewritten)
+    }
+
+    @Test
+    fun honoursExcludeMethods() {
+        val method = methodWith {
+            addInstruction(BuilderInstruction21s(Opcode.CONST_16, 0, 5))
+        }
+        val excluded = config.copy(excludeMethods = listOf(Regex("""Lfixture/Flow;->run\(\)V""")))
+
+        val rewritten = DexControlFlow.rewriteClass(classOf(method), excluded).classDef.directMethods.single()
+
+        assertSame(method, rewritten)
+    }
+
+    @Test
+    fun isDeterministicForSameSeed() {
+        fun rewriteOnce(): List<Opcode> {
+            val method = methodWith {
+                addInstruction(BuilderInstruction21s(Opcode.CONST_16, 0, 5))
+                addInstruction(BuilderInstruction23x(Opcode.ADD_INT, 1, 2, 0))
+            }
+            return opcodes(DexControlFlow.rewriteClass(classOf(method), config).classDef.directMethods.single())
+        }
+
+        assertEquals(rewriteOnce(), rewriteOnce())
+    }
+
+    @Test
+    fun skipsL2RewriteWhenRegistersExceedNibbleRange() {
+        // 真实工程大方法有 v16+ 寄存器；L2 用的 12x/22b 只支持 v0-v15。
+        // 修复前：rewriteArithmetic 构造 BuilderInstruction12x(NOT_INT, dest=24, right=25) 抛异常。
+        val method = methodWith(registerCount = 26) {
+            addInstruction(BuilderInstruction21s(Opcode.CONST_16, 24, 1))
+            addInstruction(BuilderInstruction21s(Opcode.CONST_16, 25, 2))
+            addInstruction(BuilderInstruction23x(Opcode.ADD_INT, 24, 24, 25))
+        }
+
+        val rewritten = DexControlFlow.rewriteClass(classOf(method), config).classDef.directMethods.single()
+
+        assertTrue("高寄存器方法不应抛异常，且 ADD_INT 保持原样", opcodes(rewritten).contains(Opcode.ADD_INT))
+        assertFalse("不应生成越界的 NOT_INT", opcodes(rewritten).contains(Opcode.NOT_INT))
+    }
+
+    @Test
+    fun doesNotInsertOpaquePredicatesBeforeReferenceConstants() {
+        // 真实工程暴露：在 CONST_STRING 前插入 `const/16 v,0`(int) 会污染
+        // 本应承载 String 的寄存器，verifier 报 register type Conflict。
+        // 引用类型常量（String/Class/new-instance）不得作为 L1 锚点。
+        val method = methodWith(registerCount = 2) {
+            repeat(12) {
+                addInstruction(BuilderInstruction21c(Opcode.CONST_STRING, 0, ImmutableStringReference("probe$it")))
+                addInstruction(BuilderInstruction23x(Opcode.ADD_INT, 1, 1, 1))
+            }
+        }
+        val rewritten = DexControlFlow.rewriteClass(classOf(method), config).classDef.directMethods.single()
+        val ops = opcodes(rewritten)
+        assertEquals("CONST_STRING 仍应完整保留", 12, ops.count { it == Opcode.CONST_STRING })
+        assertFalse("不应在 String 锚点上插入不透明谓词", ops.contains(Opcode.IF_EQZ))
+    }
+
+    @Test
+    fun lightIntensityStillOnlyInsertsSafeSites() {
+        val light = DexControlFlowConfig(seed = 7, intensity = "light")
+        // 多个锚点让 light 档的抽样几乎必然命中（单点时 35%/50% 的概率会让断言变脆）。
+        val method = methodWith(registerCount = 4) {
+            repeat(12) {
+                addInstruction(BuilderInstruction21s(Opcode.CONST_16, 0, it))
+                addInstruction(BuilderInstruction23x(Opcode.ADD_INT, 2, 0, 1))
+            }
+        }
+
+        val rewritten = DexControlFlow.rewriteClass(classOf(method), light).classDef.directMethods.single()
+
+        assertTrue("应至少插入一个谓词点", opcodes(rewritten).contains(Opcode.IF_EQZ))
+        assertTrue("不应破坏原有算术", opcodes(rewritten).contains(Opcode.NOT_INT))
+    }
+}

@@ -68,6 +68,7 @@ internal object MoltObfuscateAarPackageWiring {
             this.seed.set(seed)
             // 整包模式的核心价值就是在这个"唯一能看见全图"的包里做资源名混淆。
             resourceNameObfuscateEnabled.set(true)
+            obfuscateAttrNames.set(extension.obfuscateAttrNames)
             this.resourceKeepFiles.from(resourceKeepFiles)
             entryLabel.set(project.path)
             conflictPolicy.set(extension.aarPackage.conflictPolicy)

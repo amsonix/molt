@@ -114,11 +114,25 @@ public final class DexInPlaceRenameEngine {
             AssetsEncryptConfig assetsEncrypt,
             BuildLog log
     ) throws IOException {
+        return remapBytes(input, mapping, rewritePlan, stringConfig, dexPerturb, assetsEncrypt, null, log);
+    }
+
+    public static byte[] remapBytes(
+            byte[] input,
+            RenameMapping mapping,
+            DexRewritePlan rewritePlan,
+            DexStringEncryptionConfig stringConfig,
+            DexPerturbationConfig dexPerturb,
+            AssetsEncryptConfig assetsEncrypt,
+            DexControlFlowConfig controlFlow,
+            BuildLog log
+    ) throws IOException {
         boolean needsRename = !mapping.entries().isEmpty();
         boolean needsEncrypt = stringConfig != null;
         boolean needsPerturb = dexPerturb != null;
         boolean needsAssetsEncrypt = assetsEncrypt != null;
-        if (!needsRename && !needsEncrypt && !needsPerturb && !needsAssetsEncrypt) {
+        boolean needsControlFlow = controlFlow != null;
+        if (!needsRename && !needsEncrypt && !needsPerturb && !needsAssetsEncrypt && !needsControlFlow) {
             return input;
         }
         DexRewritePlan plan = rewritePlan;
@@ -136,6 +150,7 @@ public final class DexInPlaceRenameEngine {
                 stringConfig,
                 dexPerturb,
                 assetsEncrypt,
+                controlFlow,
                 log
         );
     }

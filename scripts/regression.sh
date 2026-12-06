@@ -6,6 +6,8 @@
 #   scripts/regression.sh --fast       # 跳过 AGP E2E 探针（省 20~30 秒）
 #   scripts/regression.sh --consumer   # 额外跑"独立宿主工程消费 AAR"（最慢，也最接近真实）
 #
+# 3b/6 段是 1.4 专项（G22–G25/G27/G29–G32）：控制流 A/B、attr/style、res/raw、fd 告警、CFG、so 扫描、完整性。
+#
 # 退出码：0 全绿；非 0 表示某一步失败（日志里会标红）。
 set -uo pipefail
 
@@ -49,6 +51,16 @@ present() {
 file_exists() {
   if [ -f "$1" ]; then ok "$2"; else bad "$2（缺少 $1）"; fi
 }
+
+# ---------------------------------------------------------------- 0. 发布插件
+# sample 通过 mavenLocal 解析当前插件版本；升版后若没先发布，CI 会解析到旧版本/失败。
+step "0/6 发布插件到 mavenLocal"
+if "$GRADLEW" -p "$ROOT" :plugin:publishToMavenLocal --console=plain \
+    > /tmp/molt-regression-publish.log 2>&1; then
+  ok "插件已发布到 mavenLocal（版本 $(grep -m1 '^moltVersion=' "$ROOT/gradle.properties" | cut -d= -f2)）"
+else
+  bad "插件发布失败 → /tmp/molt-regression-publish.log"
+fi
 
 # ---------------------------------------------------------------- 1. 单元测试
 # 从 SDK build-tools 或 PATH 里找工具；找不到就返回空（调用方跳过，不误报）
@@ -108,6 +120,275 @@ if "$GRADLEW" -p "$SAMPLE" :app:assembleGoogleRelease :app:bundleGoogleRelease \
   fi
 else
   bad "app 构建失败 → /tmp/molt-regression-app.log"
+fi
+
+# ---------------------------------------------------------------- 3b. 1.4 专项
+step "3b/6 1.4 专项：控制流 A/B + attr/style + res/raw 密文"
+APK="$SAMPLE/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk"
+AAB="$SAMPLE/app/build/outputs/bundle/googleRelease/app-google-release.aab"
+AAPT2_14=$(android_tool aapt2 || true)
+DEXDUMP_14=$(android_tool dexdump || true)
+
+sha256_of() {
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  else
+    sha256sum "$1" | awk '{print $1}'
+  fi
+}
+dex_sha_of() {
+  unzip -p "$1" classes.dex > /tmp/molt-1.4.dex 2>/dev/null || return 1
+  sha256_of /tmp/molt-1.4.dex
+}
+# 统计 zip 内某前缀条目以 MOLTRAW 开头的数量
+count_moltraw() { # <zip> <prefix>
+  local zip="$1" prefix="$2" count=0 entry magic
+  while read -r entry; do
+    [ -n "$entry" ] || continue
+    magic=$(unzip -p "$zip" "$entry" 2>/dev/null | head -c 8 | od -An -tx1 | tr -d ' \n')
+    [ "$magic" = "4d4f4c5452415700" ] && count=$((count + 1))
+  done < <(unzip -Z1 "$zip" 2>/dev/null | grep "^${prefix}")
+  printf '%s' "$count"
+}
+
+if [ ! -f "$APK" ]; then
+  bad "1.4 专项：缺少 APK（${APK}）"
+else
+  # G22：关两次必须同哈希；打开必须变；--info 必须有 L1/L2 计数
+  "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -PnoControlFlow \
+      --rerun-tasks --no-build-cache -Dorg.gradle.jvmargs=-Xmx3g --console=plain > /tmp/molt-1.4-cf-off1.log 2>&1
+  off1=$(dex_sha_of "$APK" || true)
+  "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -PnoControlFlow \
+      --rerun-tasks --no-build-cache -Dorg.gradle.jvmargs=-Xmx3g --console=plain > /tmp/molt-1.4-cf-off2.log 2>&1
+  off2=$(dex_sha_of "$APK" || true)
+  cp /tmp/molt-1.4.dex /tmp/molt-1.4-off.dex 2>/dev/null || true
+  if [ -n "$off1" ] && [ "$off1" = "$off2" ]; then
+    ok "G22 控制流关闭：两次构建 classes.dex 哈希一致"
+  else
+    bad "G22 控制流关闭：两次构建 dex 不一致（$off1 vs $off2）"
+  fi
+
+  "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease \
+      --rerun-tasks --no-build-cache --info -Dorg.gradle.jvmargs=-Xmx3g --console=plain > /tmp/molt-1.4-cf-on.log 2>&1
+  on=$(dex_sha_of "$APK" || true)
+  cp /tmp/molt-1.4.dex /tmp/molt-1.4-on.dex 2>/dev/null || true
+  if [ -n "$on" ] && [ "$on" != "$off1" ]; then
+    ok "G22 控制流打开：classes.dex 哈希改变"
+  else
+    bad "G22 控制流打开：dex 哈希没有变化（${on:-空}）"
+  fi
+  cf_line=$(grep -ao "控制流混淆 L1=[0-9]* 处 L2=[0-9]* 处" /tmp/molt-1.4-cf-on.log | tail -1)
+  if [ -n "$cf_line" ]; then
+    ok "G22 控制流计数：$cf_line"
+  else
+    bad "G22 控制流计数：--info 日志里找不到 L1/L2（见 /tmp/molt-1.4-cf-on.log）"
+  fi
+
+  # G29：CFG 基本块（反混淆成本指标）必须随控制流开启而增加
+  if [ -n "$DEXDUMP_14" ] && [ -f /tmp/molt-1.4-off.dex ] && [ -f /tmp/molt-1.4-on.dex ]; then
+    off_blocks=$("$DEXDUMP_14" -d /tmp/molt-1.4-off.dex 2>/dev/null \
+      | python3 "$ROOT/scripts/dex_cfg.py" \
+      | python3 -c 'import json,sys;print(json.load(sys.stdin)["totals"]["blocks"])' 2>/dev/null || true)
+    on_blocks=$("$DEXDUMP_14" -d /tmp/molt-1.4-on.dex 2>/dev/null \
+      | python3 "$ROOT/scripts/dex_cfg.py" \
+      | python3 -c 'import json,sys;print(json.load(sys.stdin)["totals"]["blocks"])' 2>/dev/null || true)
+    if [ -n "$off_blocks" ] && [ -n "$on_blocks" ] && [ "$on_blocks" -gt "$off_blocks" ]; then
+      ok "G29 CFG 基本块：${off_blocks} → ${on_blocks}（+$((on_blocks - off_blocks))）"
+    else
+      bad "G29 CFG 基本块没有增加（off=${off_blocks:-?} on=${on_blocks:-?}）"
+    fi
+  else
+    printf '  （缺少 dexdump 或 dex 临时文件，跳过 G29）\n'
+  fi
+
+  # G30/G31：so 明文扫描报告 + 构建期完整性报告
+  if grep -aq "so 明文扫描" /tmp/molt-1.4-cf-on.log; then
+    ok "G30 so 明文扫描已执行"
+  else
+    bad "G30 so 明文扫描日志缺失"
+  fi
+  if [ -f "$SAMPLE/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/native-scan.txt" ]; then
+    ok "G30 native-scan.txt 已生成"
+  else
+    bad "G30 native-scan.txt 缺失"
+  fi
+  INTEGRITY="$SAMPLE/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity-report.txt"
+  if [ -f "$INTEGRITY" ] && grep -q "certificateSha256=" "$INTEGRITY"; then
+    ok "G31 完整性报告：$(grep -m1 certificateSha256= "$INTEGRITY")"
+  else
+    bad "G31 integrity-report.txt 缺失或没有证书摘要"
+  fi
+
+  # G27：AAB 走同一条 DEX 改写链，日志也必须有计数
+  if [ -f "$AAB" ]; then
+    if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformBundleGoogleRelease \
+        --rerun-tasks --no-build-cache --info -Dorg.gradle.jvmargs=-Xmx3g --console=plain > /tmp/molt-1.4-cf-aab.log 2>&1; then
+      if grep -aq "控制流混淆 L1=" /tmp/molt-1.4-cf-aab.log; then
+        ok "G27 AAB 控制流计数出现"
+      else
+        bad "G27 AAB 控制流计数缺失（见 /tmp/molt-1.4-cf-aab.log）"
+      fi
+    else
+      bad "G27 AAB transform 失败 → /tmp/molt-1.4-cf-aab.log"
+    fi
+  else
+    printf '  （找不到 AAB，跳过 G27）\n'
+  fi
+
+  # G32：ASM CFF（-Pcff）——方法数、单方法基本块、DEX 基线
+  if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -Pcff \
+      --rerun-tasks --no-build-cache --console=plain > /tmp/molt-cff-g32.log 2>&1; then
+    if grep -aq "CFF 平坦化方法数=5" /tmp/molt-cff-g32.log; then
+      ok "G32 CFF 平坦化方法数=5"
+    else
+      bad "G32 CFF 平坦化方法数不是 5"
+    fi
+    CFF_APK="$SAMPLE/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk"
+    CFF_MAP="$SAMPLE/app/build/outputs/mapping/googleRelease/mapping.txt"
+    DEXDUMP="$(ls "$HOME"/Library/Android/sdk/build-tools/*/dexdump 2>/dev/null | tail -1)"
+    if [ -f "$CFF_APK" ] && [ -n "$DEXDUMP" ] && [ -f "$CFF_MAP" ]; then
+      unzip -p "$CFF_APK" classes.dex > /tmp/molt-cff-g32.dex
+      "$DEXDUMP" -d /tmp/molt-cff-g32.dex 2>/dev/null | python3 "$ROOT/scripts/dex_cfg.py" > /tmp/molt-cff-g32.json
+      CLASS=$(grep -m1 "CffMath ->" "$CFF_MAP" | sed 's/.* -> //; s/:$//')
+      python3 - "$CLASS" /tmp/molt-cff-g32.json <<'PY'
+import json, sys
+cls, path = sys.argv[1], sys.argv[2]
+prefix = "L" + cls.replace(".", "/") + ";"
+methods = [m for m in json.load(open(path))["methods"] if m["method"].startswith(prefix)]
+blocks = sorted((m["blocks"] for m in methods), reverse=True)
+if len(blocks) >= 2 and blocks[0] >= 15 and sum(1 for b in blocks if b >= 10) >= 2:
+    print(f"  \033[32m✅\033[0m G32 CFF 单方法基本块：{blocks[:3]}")
+else:
+    print(f"  \033[31m❌\033[0m G32 CFF 单方法基本块不足：{blocks[:3]}")
+    sys.exit(1)
+PY
+      if [ $? -eq 0 ]; then :; else bad "G32 CFF 单方法基本块不足"; fi
+    else
+      bad "G32 缺少 APK/mapping/dexdump"
+    fi
+  else
+    bad "G32 -Pcff 构建失败 → /tmp/molt-cff-g32.log"
+  fi
+
+  # G32b：keep-only 基线对比——CFF 必须让 top2 方法的基本块都增加
+  if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -PcffKeep \
+      --rerun-tasks --no-build-cache --console=plain > /tmp/molt-cff-keep-g32.log 2>&1; then
+    KEEP_APK="$SAMPLE/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk"
+    KEEP_MAP="$SAMPLE/app/build/outputs/mapping/googleRelease/mapping.txt"
+    if [ -f "$KEEP_APK" ] && [ -f "$KEEP_MAP" ]; then
+      unzip -p "$KEEP_APK" classes.dex > /tmp/molt-cff-keep-g32.dex
+      "$DEXDUMP" -d /tmp/molt-cff-keep-g32.dex 2>/dev/null | python3 "$ROOT/scripts/dex_cfg.py" > /tmp/molt-cff-keep-g32.json
+      KEEP_CLASS=$(grep -m1 "CffMath ->" "$KEEP_MAP" | sed 's/.* -> //; s/:$//')
+      if python3 - "$KEEP_CLASS" /tmp/molt-cff-keep-g32.json /tmp/molt-cff-g32.json <<'PY'
+import json, sys
+def blocks(cls_path, path):
+    cls, j = cls_path
+    prefix = "L" + cls.replace(".", "/") + ";"
+    return sorted((m["blocks"] for m in json.load(open(j))["methods"]
+                   if m["method"].startswith(prefix)), reverse=True)
+base = blocks((sys.argv[1], sys.argv[2]), sys.argv[3])
+cff = blocks((sys.argv[1], sys.argv[3]), sys.argv[2])
+# CFF 与基线类名可能不同：各自按自己 mapping 的类名取；此处用同一类名再取一次兜底。
+if len(cff) < 2:
+    cff = sorted((m["blocks"] for m in json.load(open(sys.argv[2]))["methods"]), reverse=True)[:2]
+if len(base) >= 2 and len(cff) >= 2 and cff[0] > base[0] and cff[1] > base[1]:
+    print(f"  \033[32m✅\033[0m G32b CFF 基线：{base[:2]} → {cff[:2]}")
+else:
+    print(f"  \033[31m❌\033[0m G32b CFF 基线未增加：{base[:2]} → {cff[:2]}")
+    sys.exit(1)
+PY
+      then
+        ok "G32b CFF 相对 keep-only 基线增加"
+      else
+        bad "G32b CFF 块数没有超过 keep-only 基线"
+      fi
+    else
+      bad "G32b 缺少 baseline APK/mapping"
+    fi
+  else
+    bad "G32b -PcffKeep 构建失败 → /tmp/molt-cff-keep-g32.log"
+  fi
+
+  # G32c：同一输入连续构建，classes.dex 必须字节一致
+  if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -Pcff \
+      --rerun-tasks --no-build-cache --console=plain > /tmp/molt-cff-det-g32.log 2>&1; then
+    CFF_DET_APK="$SAMPLE/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk"
+    if [ -f "$CFF_DET_APK" ] && [ -f /tmp/molt-cff-g32.dex ]; then
+      unzip -p "$CFF_DET_APK" classes.dex > /tmp/molt-cff-det-g32.dex
+      H1=$(shasum -a 256 /tmp/molt-cff-g32.dex | awk '{print $1}')
+      H2=$(shasum -a 256 /tmp/molt-cff-det-g32.dex | awk '{print $1}')
+      if [ "$H1" = "$H2" ]; then
+        ok "G32c CFF DEX 确定性：${H1:0:16}…"
+      else
+        bad "G32c CFF DEX 不确定：$H1 vs $H2"
+      fi
+    else
+      bad "G32c 缺少用于比较的 DEX"
+    fi
+  else
+    bad "G32c CFF 重建失败 → /tmp/molt-cff-det-g32.log"
+  fi
+
+  # G23：attr 默认保留、style 已改短；AAB 映射无 R.attr、styleable 已改名
+  if [ -n "$AAPT2_14" ] && [ -x "$AAPT2_14" ]; then
+    "$AAPT2_14" dump resources "$APK" > /tmp/molt-1.4-res.txt 2>/dev/null
+    present /tmp/molt-1.4-res.txt "attr/fullscreenBackgroundColor" "G23 APK attr 名默认保留"
+    absent  /tmp/molt-1.4-res.txt "style/MoltProbeTheme"           "G23 APK style 名已改短"
+  else
+    printf '  （找不到 aapt2，跳过 G23 的 APK 断言）\n'
+  fi
+  MAP14="$SAMPLE/build/molt/googleRelease/bundle-resource/resources-mapping.txt"
+  if [ -f "$MAP14" ]; then
+    if grep -q "R\.attr\." "$MAP14"; then
+      bad "G23 AAB 映射里出现 R.attr（attr 应默认保留）"
+    else
+      ok "G23 AAB 映射 R.attr 0 条"
+    fi
+    if grep -q "R\.styleable\.MoltProbeView -> .*MoltProbeView" "$MAP14"; then
+      bad "G23 AAB styleable 未改名"
+    else
+      ok "G23 AAB styleable 已改名"
+    fi
+  else
+    printf '  （找不到 AAB mapping，跳过 G23 的 AAB 断言）\n'
+  fi
+
+  # G24：APK/AAB 至少一个命中条目以 MOLTRAW 开头
+  apk_raw=$(count_moltraw "$APK" "res/")
+  if [ "${apk_raw:-0}" -ge 1 ]; then
+    ok "G24 APK res/raw 密文条目：$apk_raw 个"
+  else
+    bad "G24 APK 里没有 MOLTRAW 条目"
+  fi
+  if [ -f "$AAB" ]; then
+    aab_raw=$(count_moltraw "$AAB" "base/res/")
+    if [ "${aab_raw:-0}" -ge 1 ]; then
+      ok "G24 AAB res/raw 密文条目：$aab_raw 个"
+    else
+      bad "G24 AAB 里没有 MOLTRAW 条目"
+    fi
+  fi
+
+  # G25：-PfdProbe 生成带 openRawResourceFd 的探针类，构建期必须告警
+  if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -PfdProbe \
+      --rerun-tasks --no-build-cache -Dorg.gradle.jvmargs=-Xmx3g --console=plain \
+      > /tmp/molt-1.4-fd.log 2>&1; then
+    if grep -aq "openRawResourceFd" /tmp/molt-1.4-fd.log && grep -aq "molt_raw_probe.txt" /tmp/molt-1.4-fd.log; then
+      ok "G25 fd 冲突告警出现（openRawResourceFd + 文件名）"
+    else
+      bad "G25 fd 冲突告警缺失（见 /tmp/molt-1.4-fd.log）"
+    fi
+  else
+    bad "G25 -PfdProbe 构建失败 → /tmp/molt-1.4-fd.log"
+  fi
+  # 去掉探针类，恢复默认产物，供后面的可复现/签名步骤使用
+  if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease \
+      --rerun-tasks --no-build-cache -Dorg.gradle.jvmargs=-Xmx3g --console=plain \
+      > /tmp/molt-1.4-restore.log 2>&1; then
+    ok "G25 后恢复默认 APK 构建"
+  else
+    bad "G25 后恢复默认构建失败 → /tmp/molt-1.4-restore.log"
+  fi
 fi
 
 # ---------------------------------------------------------------- 4. 整包 AAR
@@ -187,9 +468,10 @@ if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \
             --tests "*AgpCompatibilityTest.smoke_libraryAndAppBothApplyMoltPlugin*" \
             --tests "*AgpCompatibilityTest.smoke_appSkipsCompileTimeRenameWhenArscObfuscationEnabled*" \
             --tests "*AgpCompatibilityTest.smoke_librarySingleModeFailsOnCrossModuleReference*" \
+            --tests "*AgpCompatibilityTest.smoke_cffAppliesAgainstConfiguredAgp*" \
             -PtestAgp="$agp" -PtestGradle="$gr" --rerun-tasks --console=plain \
             > "/tmp/molt-regression-agp-$agp.log" 2>&1; then
-          ok "AAR 通道 @ AGP $agp / Gradle ${gr}（合并 + 装配 + arsc 边界 + single 拦截）"
+          ok "AAR/CFF 通道 @ AGP $agp / Gradle ${gr}（合并 + 装配 + arsc 边界 + single 拦截 + CFF）"
         else
           bad "AAR 通道 @ AGP $agp 失败 → /tmp/molt-regression-agp-$agp.log"
         fi

@@ -2,6 +2,7 @@ plugins {
     `kotlin-dsl`
     java
     `maven-publish`
+    signing
 }
 
 import groovy.util.Node
@@ -9,6 +10,7 @@ import groovy.util.NodeList
 import org.gradle.api.publish.maven.MavenPublication
 import org.gradle.api.publish.tasks.GenerateModuleMetadata
 import org.gradle.api.tasks.bundling.Jar
+import org.gradle.plugins.signing.SigningExtension
 import org.gradle.api.tasks.testing.Test
 import org.gradle.plugin.devel.tasks.PluginUnderTestMetadata
 import java.util.Properties
@@ -139,6 +141,7 @@ dependencies {
     implementation("org.smali:dexlib2:2.5.2")
     // AAR 通道的 classes.jar 改写（ClassRemapper 在 asm-commons）；AGP 提供了 asm core，但不一定含 commons。
     implementation("org.ow2.asm:asm-commons:9.8")
+    compileOnly("org.ow2.asm:asm-analysis:9.8")
     compileOnly("org.jetbrains:annotations:24.1.0")
     testImplementation(libs.android.gradle.plugin)
     testImplementation(libs.firebase.crashlytics.gradle.plugin)
@@ -180,8 +183,35 @@ fun nexusCredential(name: String): String? =
         .orNull
         ?: rootGradleProperties.getProperty(name)
 
+val sourcesJar by tasks.registering(Jar::class) {
+    archiveClassifier.set("sources")
+    from(sourceSets.main.get().allSource)
+}
+
+// Central 要求同时发布 sources 与 javadoc。Kotlin 源码没有 javadoc，这里给一个空 jar：
+// 校验只要求分类器存在，不要求内容非空。
+val javadocJar by tasks.registering(Jar::class) {
+    archiveClassifier.set("javadoc")
+}
+
 publishing {
     repositories {
+        // Maven Central（Sonatype Central Portal 的兼容 staging 端点）。
+        // 凭据只从环境/属性读取；缺凭据时仓库不注册，普通构建与 publishToMavenLocal 不受影响。
+        val centralUser = nexusCredential("MAVEN_CENTRAL_USERNAME")
+        val centralPass = nexusCredential("MAVEN_CENTRAL_PASSWORD")
+        if (centralUser != null && centralPass != null) {
+            maven {
+                name = "central"
+                url = uri(
+                    "https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/",
+                )
+                credentials {
+                    username = centralUser
+                    password = centralPass
+                }
+            }
+        }
         val nexusUser = nexusCredential("NEXUS_USERNAME")
         val nexusPass = nexusCredential("NEXUS_PASSWORD")
         if (nexusUser != null && nexusPass != null) {
@@ -203,7 +233,38 @@ publishing {
         }
     }
     publications.withType<MavenPublication>().configureEach {
+        // 所有 publication（含 Gradle plugin marker）都要带完整 POM 元数据，Central 才收。
+        pom {
+            name.set("molt")
+            description.set(
+                "Reproducible build-time Android obfuscation: R8 overlay, resource-name " +
+                    "obfuscation (APK/AAB/AAR), string/asset encryption, junk code, kernel-level " +
+                    "verification.",
+            )
+            url.set("https://github.com/amsonix/molt")
+            licenses {
+                license {
+                    name.set("Apache-2.0")
+                    url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
+                    distribution.set("repo")
+                }
+            }
+            developers {
+                developer {
+                    id.set("amsonix")
+                    name.set("amsonix")
+                    url.set("https://github.com/amsonix")
+                }
+            }
+            scm {
+                connection.set("scm:git:https://github.com/amsonix/molt.git")
+                developerConnection.set("scm:git:ssh://git@github.com/amsonix/molt.git")
+                url.set("https://github.com/amsonix/molt")
+            }
+        }
         if (name != "pluginMaven") return@configureEach
+        artifact(sourcesJar)
+        artifact(javadocJar)
         pom.withXml {
             val deps = asNode().get("dependencies") as? NodeList ?: return@withXml
             val depsNode = deps.firstOrNull() as? Node ?: return@withXml
@@ -214,6 +275,20 @@ publishing {
                 }
                 .forEach { depsNode.remove(it) }
         }
+    }
+}
+
+// 签名按需启用：本地/CI 无密钥时跳过（publishToMavenLocal 不应被 GPG 卡住）。
+val signingKey = providers.environmentVariable("SIGNING_KEY")
+    .orElse(providers.gradleProperty("signingKey"))
+    .orNull
+val signingPassword = providers.environmentVariable("SIGNING_PASSWORD")
+    .orElse(providers.gradleProperty("signingPassword"))
+    .orNull
+if (!signingKey.isNullOrBlank() && !signingPassword.isNullOrBlank()) {
+    configure<SigningExtension> {
+        useInMemoryPgpKeys(signingKey, signingPassword)
+        sign(publishing.publications)
     }
 }
 
@@ -586,26 +661,40 @@ tasks.register<JavaExec>("moltObfuscateMappingParityCheck") {
     doFirst {
         fun resolveMappingPath(raw: String): File {
             val direct = File(raw)
-            if (direct.isAbsolute && direct.isFile) return direct
+            if (direct.isAbsolute) {
+                if (direct.isFile) return direct
+                error("Mapping not found: $raw")
+            }
+            // Gradle daemon 的 cwd 不是仓库根；相对路径一律先按仓库根解析，
+            // 否则会拼成 <daemon cwd>/sample/build/... 而找不到（历史缺陷）。
+            val fromRepo = rootProject.projectDir.resolve(raw)
+            if (fromRepo.isFile) return fromRepo
             optionalIntegrationRoot()?.let { integrationRoot ->
                 val fromIntegration = File(integrationRoot, raw)
                 if (fromIntegration.isFile) return fromIntegration
             }
             if (direct.isFile) return direct.absoluteFile
-            error("Mapping not found: $raw")
-        }
-        val apkPath = when {
-            apkMapping.isPresent -> resolveMappingPath(apkMapping.get())
-            else -> resolveMappingPath(
-                "build/shell-obfuscate/${variant.get()}/apk-resource/resources-mapping.txt",
+            error(
+                "Mapping not found: $raw (tried ${fromRepo.absolutePath}" +
+                    optionalIntegrationRoot()?.let { ", ${File(it, raw).absolutePath}" }.orEmpty() + ")",
             )
         }
-        val aabPath = when {
-            aabMapping.isPresent -> resolveMappingPath(aabMapping.get())
-            else -> resolveMappingPath(
-                "build/shell-obfuscate/${variant.get()}/bundle-resource/resources-mapping.txt",
+        fun defaultMapping(kind: String): File {
+            val v = variant.get()
+            val relative = "build/molt/$v/$kind/resources-mapping.txt"
+            val legacyRelative = "build/shell-obfuscate/$v/$kind/resources-mapping.txt"
+            // 默认路径是 sample 工程的产物：先按 sample/ 找，再按仓库根找（兼容旧布局）。
+            val candidates = listOf(
+                rootProject.projectDir.resolve("sample/$relative"),
+                rootProject.projectDir.resolve(relative),
+                rootProject.projectDir.resolve("sample/$legacyRelative"),
+                rootProject.projectDir.resolve(legacyRelative),
             )
+            return candidates.firstOrNull { it.isFile }
+                ?: error("Mapping not found: sample/$relative (tried ${candidates.joinToString { it.absolutePath }})")
         }
+        val apkPath = if (apkMapping.isPresent) resolveMappingPath(apkMapping.get()) else defaultMapping("apk-resource")
+        val aabPath = if (aabMapping.isPresent) resolveMappingPath(aabMapping.get()) else defaultMapping("bundle-resource")
         setArgs(listOf(apkPath.absolutePath, aabPath.absolutePath))
     }
 }

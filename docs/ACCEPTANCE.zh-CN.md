@@ -13,6 +13,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 |---|---|---|
 | **A 类** | 自动化检查，必须全绿 | **不许发** |
 | **B 类** | 自动化覆盖不到，必须人工执行并记录结果 | 不许发（除非在发版说明里写明豁免理由） |
+| **S 类** | 半自动：主体逻辑可自动，但需要一次人工触发或阈值判定（临时夹具、adb 计时、外部账号） | 按 B 类记录：发版前完成并在验收表写明结果 |
 | **C 类** | 一次性触发（首次真实执行） | 首次发布前必须做过一次 |
 
 **跳过 ≠ 通过**：所有脚本用退出码 `3` 表示"跳过"（缺设备 / 缺工具），
@@ -26,7 +27,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 
 | 编号 | 验收点 | 判定标准 | 方式 | 执行入口 |
 |---|---|---|---|---|
-| **G1** | 单元测试 | 293 条全绿、0 失败 | **自动** | `./gradlew :plugin:test` |
+| **G1** | 单元测试 | 356 条全绿、0 失败 | **自动** | `./gradlew :plugin:test` |
 | **G2** | AGP E2E 探针 | APK / AAB 变换 + AAR 合并 8 条全过 | **自动** | `regression.sh`（`--fast` 会跳过） |
 | **G3** | app 通道产物 | APK 与 AAB 都能构建出来 | **自动** | `regression.sh` |
 | **G4** | APK 资源名混淆 | 原资源名 `color_2E79B8` 在 arsc 里消失 | **自动** | `regression.sh` |
@@ -47,6 +48,17 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **G19** | consumer rules 生效 | SDK 公开 API 类在宿主 R8 后仍在 dex（只能靠 AAR 的 proguard.txt 活） | **自动** | `regression.sh --consumer` |
 | **G20** | 变异检验 | 8 个变异全部被测试杀死（0 存活） | **自动** | `scripts/mutation-check.sh` |
 | **G21** | 升级连续性 | 用上一版 mapping 重建后已分配名字不变；对照无 mapping 时不钉名 | **自动** | `scripts/upgrade-continuity.sh` |
+| **G22** | 控制流 A/B | 关开关两次构建 `classes.dex` SHA 相同；打开后改变，`--info` 有 L1/L2 计数（sample 896/298） | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `-PnoControlFlow` 对照 |
+| **G23** | attr/style 策略 | APK `attr/*` 保留原名、`style/*` 已改短；AAB 映射 `R.attr` 0 条、`R.styleable` 已改短 | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `aapt2 dump` + mapping |
+| **G24** | res/raw 密文 | APK/AAB 命中条目以 `MOLTRAW` 开头（40 字节 = 12 头 + 原长） | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `unzip` + `xxd` |
+| **G25** | fd 冲突告警 | 加密条目被 `openRawResourceFd` 常量读取时构建输出明确告警 | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | 见 §1.3 |
+| **G26** | Central 元数据 | `publishToMavenLocal` 产出 sources/javadoc，POM 含 licenses/developers/scm | **A 类·自动**（本地；真实上传见 M6） | `~/.m2/.../1.4.0/` |
+| **G27** | AAB 控制流 | AAB 构建日志同样出现 L1/L2 计数 | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `:app:bundleGoogleRelease` 日志 |
+| **G28** | 控制流启动开销 | 开/关控制流的冷启动中位数退化 ≤5% | **S 类·半自动**（`am start -W` 采样，阈值人工判定） | 见 §1.3 命令块 |
+| **G29** | 反混淆成本（CFG） | 开控制流后 DEX 基本块数必须增加（sample 1,651→3,443，+108.5%） | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `scripts/bench-control-flow.sh` |
+| **G30** | so 明文扫描 | APK/AAB 生成 `native-scan.txt`；命中 URL/key/token 时构建期 warn | **A 类·自动**（transform 内置） | 报告 + `regression.sh` |
+| **G31** | 构建期完整性 | 生成 `integrity-report.txt`，含签名证书 SHA-256；可用 `expectedCertificateSha256` 钉死 | **A 类·自动**（transform 内置） | 报告 + `regression.sh` |
+| **G32** | ASM CFF（opt-in 稳定） | 默认 `skipLoops=true` 时候选 6、实平坦化 5、跳过循环 1（CffProbe.sum）；日志区分不支持/指令超限/块超限/分析失败/其他；DEX 基本块 3,453→3,480（+27）；keep-only 基线 top2 11/7 块→CFF 23/20 块；连续两次构建 DEX SHA-256 一致；Pixel 4 微基准：compute+clamp 2M 调用 12ms→23ms（约 1.9×），sum 200k 调用 3ms→14ms（约 4.7×）；AGP 矩阵 4/4 通过；真机 `cff=`/`cffsum=` 正确、无 `VerifyError` | **S 类·半自动**（sample 夹具 + 真机） | 见 §1.3 |
 
 **运行入口（本地一条命令）**：
 
@@ -55,6 +67,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 ./scripts/mutation-check.sh                 # G20（约 6 分钟）
 ./scripts/upgrade-continuity.sh             # G21（约 1 分钟）
 ```
+
 
 ### 1.2 运行期（需要设备/模拟器）
 
@@ -70,6 +83,8 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **R8** | AAR 改名组件 | 宿主能 `startActivity` 到 AAR 里改名后的组件（`sdk-start=ok`） | **自动**（需设备） | `runtime-acceptance.sh` |
 | **R9** | provider 初始化 | AAR 的 `ContentProvider`（解密入口）随进程启动初始化，无 `ClassNotFoundException` | **自动**（需设备） | `runtime-acceptance.sh`（崩溃即失败） |
 | **R10** | 宿主 release 运行时 | 装宿主 **release**（开 R8）包，R7–R9 与 debug 一致 | **自动**（需设备） | `regression.sh --runtime`（含 debug + release 两段） |
+| **R11** | 控制流真机 | 装包启动无 `VerifyError`/FATAL，R4/R5 仍 ok | **A 类·自动**（需设备；CI `runtime-smoke` 模拟器） | `runtime-acceptance.sh --app` + `adb logcat` |
+| **R12** | res/raw 运行时 | 日志 `raw=ok:molt-raw-plain:raw-probe-ok` | **A 类·自动**（需设备；CI `runtime-smoke` 模拟器） | 同 R11 |
 
 **真机执行记录**：2026-11-29，两台设备 R1–R10 全部通过——Pixel 4（Android 13 / API 33，原生）与 OnePlus PJE110（Android 16 / API 36，非原生 ROM）。首次执行发现并修复了整包 AAR 的 `VerifyError`（详见 §6）。
 
@@ -82,15 +97,98 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 
 > 无设备时这些步骤**跳过**（退出码 3），回归会显示「（…跳过）」，**不算通过**。
 
-### 1.3 跨版本与发布流程
+### 1.3 1.4.0 专项验收（G22–G29 / R11–R12）
+
+```bash
+# 0. sample 通过 mavenLocal 解析 1.4.0，先发当前插件
+./gradlew :plugin:publishToMavenLocal
+
+# 1. 控制流 A/B（G22/G27）：关两次必须同哈希，打开必须变
+cd sample
+./gradlew :app:moltObfuscateTransformApkGoogleRelease -PnoControlFlow \
+    --rerun-tasks --no-build-cache
+unzip -p app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk \
+    classes.dex | shasum -a 256          # A
+./gradlew :app:moltObfuscateTransformApkGoogleRelease -PnoControlFlow \
+    --rerun-tasks --no-build-cache
+# 再取一次，仍应等于 A
+./gradlew :app:moltObfuscateTransformApkGoogleRelease \
+    --rerun-tasks --no-build-cache --info | grep 控制流混淆
+# 打开后哈希必须 ≠ A；sample 期望 L1=896 / L2=298
+./gradlew :app:bundleGoogleRelease --rerun-tasks --no-build-cache --info | grep 控制流混淆
+
+# 2. attr / style / styleable（G23）
+AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
+"$AAPT2" dump resources app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk \
+    | grep -E "attr/|style/"
+# 期望：attr/fullscreenBackgroundColor、attr/moltProbeColor 保留原名；style 是短名
+grep -c "R.attr" ../build/molt/googleRelease/bundle-resource/resources-mapping.txt   # 期望 0
+grep "R.styleable.MoltProbe" ../build/molt/googleRelease/bundle-resource/resources-mapping.txt
+# 期望：MoltProbeView -> R.styleable.b（已改短）
+# 反向：-PobfuscateAttrNames 打开后，以上 attr 应变成短名
+
+# 3. res/raw 密文（G24）
+unzip -l app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk | grep " res/"
+# 命中条目的尺寸 = 原文 + 12；再取前 8 字节
+unzip -p ...app-google-release.apk <命中的最终路径> | head -c 8 | xxd   # 期望 MOLTRAW.
+unzip -p app/build/outputs/bundle/googleRelease/app-google-release.aab base/res/c/molt_raw_probe.txt \
+    | head -c 8 | xxd
+
+# 4. fd 冲突告警（G25）：-PfdProbe 生成探针类，CI 与本地同一条命令
+./gradlew :app:moltObfuscateTransformApkGoogleRelease -PfdProbe \
+    --rerun-tasks --no-build-cache
+# 期望：res/raw 有 ... openRawResourceFd ... molt_raw_probe.txt(0x7f070004)
+# 验完再跑一次默认构建恢复产物：
+./gradlew :app:moltObfuscateTransformApkGoogleRelease --rerun-tasks --no-build-cache
+
+# 5. 真机（R11/R12）
+adb install -r -t app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk
+scripts/runtime-acceptance.sh --app --keep        # 期望 raw=ok / reflect=ok / spi=ok
+adb logcat -d | grep -i VerifyError               # 期望为空
+
+# 6. AAB 往返（G10/G24）
+scripts/verify-aab.sh                             # 期望“还原出的 APK 里 res/raw 密文条目：1 个”
+
+# 7. Central 产物（G26）
+ls ~/.m2/repository/io/github/amsonix/molt/plugin/1.4.0/   # 应有 -sources.jar / -javadoc.jar
+grep -A3 "<licenses>" ~/.m2/repository/io/github/amsonix/molt/plugin/1.4.0/plugin-1.4.0.pom
+
+# 8. 启动开销（G28，半自动）
+# 分别装“开控制流 / 关控制流”两个包，各跑 7 次冷启动取中位数，差异 ≤5%
+ACT=$(adb shell cmd package resolve-activity --brief com.example.shell.sample | tail -1 | tr -d '\r')
+for i in 1 2 3 4 5 6 7; do
+  adb shell am force-stop com.example.shell.sample
+  adb shell am start -W -n "$ACT" 2>/dev/null | awk '/TotalTime:/{print $2}'
+  sleep 0.5
+done
+
+# 9. 反混淆成本（G29）
+scripts/bench-control-flow.sh --jadx
+# 期望：blocks 增加；jadx 行数/if 对照（sample 1,651→3,443，if 184→1,122）
+
+# 11. ASM CFF（G32，opt-in 默认关）
+cd sample
+./gradlew :app:moltObfuscateTransformApkGoogleRelease -Pcff --rerun-tasks --no-build-cache
+# 期望：molt: CFF 平坦化方法数=1；dexdump 里 compute 是 if-eq 状态机
+adb install -r -t app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk
+adb logcat -d -s molt-acceptance | grep "cff="     # 期望 cff=10（或正数）
+adb logcat -d | grep -i VerifyError                # 期望空
+
+# 10. so 扫描 + 完整性（G30/G31）
+cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/native-scan.txt
+cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity-report.txt
+# 期望：native-scan 有 libs/findings；integrity 有 verified=true 与 certificateSha256
+```
+
+### 1.4 跨版本与发布流程
 
 | 编号 | 验收点 | 判定标准 | 方式 | 执行入口 |
 |---|---|---|---|---|
 | **V1** | AGP 兼容矩阵 | 四档（8.0.2 / 8.5.1 / 8.13.2 / 9.3.1）各跑四条：整包合并 + library/app 装配 + arsc 改名边界 + **single 模式跨模块拦截** | **自动**（本地/定时/发版 tag） | `regression.sh --agp-matrix` |
 | **V2** | 发版闸门 | `release-gate` 绿（unit + feature-probe-gate + runtime-smoke + mutation-check） | **自动**（CI） | 打 `v*` tag |
-| **V3** | 打包版本号 | `moltVersion` / sample 插件版本 / CHANGELOG 三处一致 | **自动**（人工核对可，脚本未做） | `grep moltVersion gradle.properties` |
+| **V3** | 打包版本号 | `moltVersion` / sample 插件版本 / CHANGELOG 三处一致 | **S 类·半自动**（三处 grep，脚本未做） | `grep moltVersion gradle.properties` |
 
-### 1.4 自动化覆盖不到（B 类，必须人工）
+### 1.5 自动化覆盖不到（B 类，必须人工）
 
 | 编号 | 验收点 | 为什么不能自动 | 人工怎么做 | 记录要求 |
 |---|---|---|---|---|
@@ -99,6 +197,11 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **M3** | **真实工程**跑通 | 已于 2026-11-30 完成：真实工程（AGP 9.3.1 / Gradle 9.5、多模块 + NDK + flavors + Baseline Profile + Crashlytics）release 构建通过并成功启动，见 §6.1 | 已完成 | 构建通过 · 组件已改名 · 启动无崩溃 |
 | **M4** | 真机 ROM 差异 | 已于 2026-11-29 在 OnePlus PJE110（Android 16，非原生 ROM）完成 | 已完成 | OnePlus / API 36 / 三段全过 |
 | **M5** | 首次真实执行 | 已于 2026-11-29 在 Pixel 4（Android 13）完成，详见 §6 | 已完成 | Pixel 4 / API 33 / 三段全过 |
+| **M6** | Maven Central 上传 + release | 需要外部 Central 凭据与 GPG 私钥（4 个 CI secrets），上传后还要在 Portal 人工点 release | 配好 secrets 后跑 `publish-central`，再到 Portal release | **进行中**：4 个 secrets 与 namespace 已就绪，GPG 签名已验；待打 tag + Portal release |
+| **M7** | jadx CFG 反混淆成本（P1 判据 4） | **已完成（2026-12-03）并自动化成 G29**：DEX 基本块 1,651→3,443（+108.5%），jadx `if` 184→1,122 | `scripts/bench-control-flow.sh --jadx` | 见 G29 |
+| **M8** | 真机控制流验证（第二运行环境） | **已完成（2026-12-03）**：Pixel 4（Android 13/API 33）与 OnePlus PJE110（Android 16/API 36，非原生 ROM）均复跑通过，无 `VerifyError`/FATAL、`raw=ok` | `runtime-acceptance.sh --app` + `adb logcat` | 两台真机通过 |
+
+**1.4.0 分布**：A 类 = G1–G31（其中 R1–R12 需设备）；S 类 = G28、V3、G32；B 类 = M1–M8（M7/M8 已完成；M6 待打 tag / Portal release（前置已就绪））。G22–G25/G27/G29–G32 已进 `regression.sh`（CI `runtime-smoke` / `extra-checks`），R11/R12 已进 `runtime-smoke`。
 
 ---
 
@@ -117,6 +220,15 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | R7–R9 AAR 运行时 | `runtime-acceptance.sh` | `runtime-smoke` |
 | V1 AGP 矩阵 | `regression.sh --agp-matrix` | `agp-matrix`（定时/手动 + `v*`/数字 tag，并纳入 `release-gate`） |
 | V2 发版闸门 | — | `release-gate`（tag；含 extra-checks + agp-matrix） |
+| G22–G24/G27 1.4 构建断言 | `./scripts/regression.sh`（`3b/6` 段） | `runtime-smoke` / `extra-checks` |
+| G25 fd 冲突 | `./scripts/regression.sh`（`3b/6` 段，`-PfdProbe`） | `runtime-smoke` / `extra-checks` |
+| G26 Central 元数据 | `:plugin:publishToMavenLocal` | `publish-central`（有 secrets 时；真实上传见 M6） |
+| G28 启动性能 | `adb shell am start -W` × N | —（本地/人工判定） |
+| G29 反混淆成本 | `./scripts/bench-control-flow.sh [--jadx]`；`regression.sh` 内为 dexdump 版 | `runtime-smoke` / `extra-checks` |
+| G30 so 明文扫描 | APK/AAB transform 自动生成 `native-scan.txt` | `runtime-smoke` / `extra-checks` |
+| G31 构建期完整性 | APK transform 自动生成 `integrity-report.txt` | `runtime-smoke` / `extra-checks` |
+| G32 ASM CFF | `./gradlew ... -Pcff`；`regression.sh` 断言方法数与单方法基本块 | `runtime-smoke` / `extra-checks` |
+| R11–R12 控制流/raw 真机 | `./scripts/runtime-acceptance.sh --app --keep` | `runtime-smoke`（API 30/36 模拟器） |
 
 ---
 
@@ -138,8 +250,8 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 # 4) 人工项 M1–M4，逐条记录
 
 # 5) 打 tag，等 release-gate 绿
-git tag -a v1.3.0 -m "molt 1.3.0"
-git push origin v1.3.0
+git tag -a v1.4.0 -m "molt 1.4.0"
+git push origin v1.4.0
 ```
 
 ---
@@ -281,7 +393,7 @@ IllegalStateException: Package-private DEX member access crosses packages after 
 | 项 | 值（已脱敏） |
 |---|---|
 | 构建 | 真实工程 release（bundletool 无关），带 molt，`uploadCrashlyticsMappingFile` 正常执行 |
-| 上传的 mapping | `app/build/outputs/mapping/<variant>/shell-obfuscate-mapping.txt`（约 246 MB，含 molt 改名与行号） |
+| 上传的 mapping | `app/build/outputs/mapping/<variant>/molt-mapping.txt`（约 246 MB，含 molt 改名与行号） |
 | 触发方式 | 在宿主 Activity 的 `onCreate` 里调用 `recordException(new Throwable("API 错误测试"))`（**非致命**） |
 | mappingFileId | `ab6e0c8e6b344130b14feebae8ef534d` |
 | 控制台回读 | 类名与行号都被还原 |

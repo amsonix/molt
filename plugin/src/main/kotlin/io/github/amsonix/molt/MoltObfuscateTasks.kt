@@ -1,5 +1,7 @@
 package io.github.amsonix.molt
 
+import io.github.amsonix.molt.internal.util.MoltOutputPaths
+
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
@@ -207,6 +209,11 @@ abstract class MoltObfuscateMergeMappingTask : DefaultTask() {
     @get:OutputFile
     abstract val outputMapping: RegularFileProperty
 
+    /** 兼容旧 CI/符号工具的历史文件名；未设置则不产出。 */
+    @get:Optional
+    @get:OutputFile
+    abstract val legacyOutputMapping: RegularFileProperty
+
     init {
         group = "molt"
     }
@@ -223,6 +230,9 @@ abstract class MoltObfuscateMergeMappingTask : DefaultTask() {
             merged = MappingMerger.compose(merged, loadMappingJson(viewMappingJson))
         }
         outputFile.writeText(merged)
+        legacyOutputMapping.orNull?.asFile?.let { legacy ->
+            MoltOutputPaths.mirrorLegacy(outputFile, legacy)
+        }
     }
 
     private fun loadMappingJson(property: RegularFileProperty): RenameMapping =

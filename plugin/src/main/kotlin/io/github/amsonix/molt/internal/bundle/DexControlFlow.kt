@@ -1,0 +1,286 @@
+package io.github.amsonix.molt.internal.bundle
+
+import io.github.amsonix.molt.internal.util.SeedRandom
+import org.jf.dexlib2.Opcode
+import org.jf.dexlib2.builder.MutableMethodImplementation
+import org.jf.dexlib2.builder.instruction.BuilderInstruction10t
+import org.jf.dexlib2.builder.instruction.BuilderInstruction12x
+import org.jf.dexlib2.builder.instruction.BuilderInstruction21s
+import org.jf.dexlib2.builder.instruction.BuilderInstruction21t
+import org.jf.dexlib2.builder.instruction.BuilderInstruction22b
+import org.jf.dexlib2.builder.instruction.BuilderInstruction23x
+import org.jf.dexlib2.iface.ClassDef
+import org.jf.dexlib2.iface.Method
+import org.jf.dexlib2.iface.instruction.OneRegisterInstruction
+import org.jf.dexlib2.iface.instruction.ThreeRegisterInstruction
+import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction
+import org.jf.dexlib2.immutable.ImmutableClassDef
+import org.jf.dexlib2.immutable.ImmutableMethod
+import java.util.Random
+
+/**
+ * post-R8 控制流混淆（P1）：L2 指令替换 + L1 不透明谓词。
+ *
+ * ## L2 指令替换（语义严格等价，不改控制流）
+ *
+ * ```
+ * add-int vA, vB, vC  →  not-int vA, vC; sub-int vA, vB, vA; add-int/lit8 vA, vA, -1
+ * sub-int vA, vB, vC  →  not-int vA, vC; add-int vA, vB, vA; add-int/lit8 vA, vA,  1
+ * ```
+ *
+ * 依据 `~x = -x - 1`：`a - ~b - 1 = a + b`，`a + ~b + 1 = a - b`，补码回绕下逐位等价。
+ * 用**目标寄存器**当临时寄存器，因此要求 `dest != 第一个源寄存器`（否则会提前覆盖源值）；
+ * 这类形态在 R8 输出里最常见，代价是少改一部分指令——不引入寄存器分配，风险最低。
+ *
+ * ## L1 不透明谓词
+ *
+ * 在「只写不读」的常量指令前插入：
+ *
+ * ```
+ * const/16 vA, 0
+ * if-eqz  vA, :live     # 恒成立
+ * const/16 vA, 1        # 死分支（永不执行）
+ * goto    :live
+ * :live
+ * <原常量指令，重新写 vA>
+ * ```
+ *
+ * 两条路径在 `:live` 汇合时 vA 都是 int，原指令随后覆盖它，语义不变。
+ *
+ * **只选没有标签的指令位置**：带标签的位置是分支/try 的汇合点，把 vA 的读提前到汇合点会
+ * 让不同前驱的寄存器类型参与合并，可能触发 ART 的 merge 类型冲突（VerifyError）。
+ * 这是本实现最重要的安全边界。
+ *
+ * `move-result*` / `move-exception` 永远不是锚点（必须紧邻其 invoke/异常头）。
+ * `<init>` / `<clinit>` 整体跳过（未初始化 this 与分支合并的交互不值得为这点覆盖率冒险）。
+ */
+internal data class DexControlFlowConfig(
+    val seed: Int,
+    val intensity: String = "light",
+    val excludeMethods: List<Regex> = emptyList(),
+) {
+    val maxSitesPerMethod: Int = if (intensity == "full") 3 else 1
+    private val l2Percent: Int = if (intensity == "full") 100 else 50
+    private val l1Percent: Int = if (intensity == "full") 100 else 35
+
+    fun l2Selected(random: Random): Boolean = random.nextInt(100) < l2Percent
+    fun l1Selected(random: Random): Boolean = random.nextInt(100) < l1Percent
+}
+
+internal object DexControlFlow {
+
+    /** 只写寄存器、不读原值的常量指令；插入不透明谓词不会改变语义。 */
+    private val L1_ANCHORS = setOf(
+        Opcode.CONST_4,
+        Opcode.CONST_16,
+        Opcode.CONST,
+        Opcode.CONST_HIGH16,
+        Opcode.CONST_WIDE_16,
+        Opcode.CONST_WIDE_32,
+        Opcode.CONST_WIDE,
+        Opcode.CONST_WIDE_HIGH16,
+        // 引用类型常量（String/Class/new-instance）不能作为 L1 锚点：
+        // 谓词插入的 `const/16 v,0`(int) 会污染本应承载引用的寄存器，
+        // 真实工程 AppsFlyer 类因此抛 `register v0 has type Conflict but expected
+        // Precise Reference: java.lang.String` 的 VerifyError。
+    )
+
+    data class Outcome(
+        val classDef: ClassDef,
+        val l1Sites: Int,
+        val l2Sites: Int,
+    ) {
+        val changed: Boolean get() = l1Sites > 0 || l2Sites > 0
+    }
+
+    fun rewriteClass(classDef: ClassDef, config: DexControlFlowConfig): Outcome {
+        var l1 = 0
+        var l2 = 0
+        val direct = classDef.directMethods.map { method ->
+            val outcome = rewriteMethod(method, config)
+            l1 += outcome.l1Sites
+            l2 += outcome.l2Sites
+            outcome.method
+        }
+        val virtual = classDef.virtualMethods.map { method ->
+            val outcome = rewriteMethod(method, config)
+            l1 += outcome.l1Sites
+            l2 += outcome.l2Sites
+            outcome.method
+        }
+        if (l1 == 0 && l2 == 0) return Outcome(classDef, 0, 0)
+        return Outcome(ImmutableClassDef(
+            classDef.type,
+            classDef.accessFlags,
+            classDef.superclass,
+            classDef.interfaces,
+            classDef.sourceFile,
+            classDef.annotations,
+            classDef.staticFields,
+            classDef.instanceFields,
+            direct,
+            virtual,
+        ), l1, l2)
+    }
+
+    private data class MethodOutcome(val method: Method, val l1Sites: Int, val l2Sites: Int)
+
+    private fun rewriteMethod(method: Method, config: DexControlFlowConfig): MethodOutcome {
+        val implementation = method.implementation ?: return MethodOutcome(method, 0, 0)
+        if (method.name == "<init>" || method.name == "<clinit>") return MethodOutcome(method, 0, 0)
+        if (config.excludeMethods.any { it.containsMatchIn(signatureOf(method)) }) {
+            return MethodOutcome(method, 0, 0)
+        }
+        val mmi = MutableMethodImplementation(implementation)
+        if (mmi.instructions.isEmpty()) return MethodOutcome(method, 0, 0)
+        val random = SeedRandom.create(
+            config.seed,
+            "dex-control-flow-${method.definingClass}->${method.name}(${method.parameters.size})",
+        )
+        val l2Sites = rewriteArithmetic(mmi, config, random)
+        val l1Sites = insertOpaquePredicates(mmi, config, random)
+        if (l1Sites == 0 && l2Sites == 0) return MethodOutcome(method, 0, 0)
+        return MethodOutcome(ImmutableMethod(
+            method.definingClass,
+            method.name,
+            method.parameters,
+            method.returnType,
+            method.accessFlags,
+            method.annotations,
+            method.hiddenApiRestrictions,
+            mmi,
+        ), l1Sites, l2Sites)
+    }
+
+    private fun signatureOf(method: Method): String =
+        "${method.definingClass}->${method.name}(" +
+            method.parameters.joinToString("") { it.type } + ")" + method.returnType
+
+    /** L2：`add-int` / `sub-int`（23x）→ 三条等价指令。 */
+    private fun rewriteArithmetic(
+        mmi: MutableMethodImplementation,
+        config: DexControlFlowConfig,
+        random: Random,
+    ): Int {
+        var count = 0
+        var index = 0
+        while (index < mmi.instructions.size) {
+            val instruction = mmi.instructions[index]
+            when (instruction.opcode) {
+                Opcode.ADD_INT_2ADDR, Opcode.SUB_INT_2ADDR, Opcode.XOR_INT_2ADDR -> {
+                    // `x op= y`（12x）与 `x = x op y`（23x）逐位等价，只是编码格式不同。
+                    // 这两条形态不需要临时寄存器，直接换格式即可改变字节码指纹。
+                    if (instruction is TwoRegisterInstruction && config.l2Selected(random)) {
+                        val wideOpcode = when (instruction.opcode) {
+                            Opcode.ADD_INT_2ADDR -> Opcode.ADD_INT
+                            Opcode.SUB_INT_2ADDR -> Opcode.SUB_INT
+                            else -> Opcode.XOR_INT
+                        }
+                        mmi.replaceInstruction(
+                            index,
+                            BuilderInstruction23x(
+                                wideOpcode,
+                                instruction.registerA,
+                                instruction.registerA,
+                                instruction.registerB,
+                            ),
+                        )
+                        count++
+                    }
+                    index++
+                    continue
+                }
+                else -> Unit
+            }
+            val opcode = instruction.opcode
+            if (opcode != Opcode.ADD_INT && opcode != Opcode.SUB_INT) {
+                index++
+                continue
+            }
+            if (instruction !is ThreeRegisterInstruction) {
+                index++
+                continue
+            }
+            val dest = instruction.registerA
+            val left = instruction.registerB
+            val right = instruction.registerC
+            // 目标寄存器兼作临时寄存器：必须与第一个源不同，否则会提前覆盖源值。
+            if (dest == left) {
+                index++
+                continue
+            }
+            // 替换用 12x(NOT_INT) / 22b(ADD_INT_LIT8)：寄存器字段仅 4 位，v0–v15。
+            // 真实工程大方法有 v16+ 寄存器，构造窄格式指令会抛 Invalid register。
+            // 等价替换是可选优化，跳过不影响正确性（PLAN 的「零寄存器分配风险」原则）。
+            if (dest > 15 || right > 15) {
+                index++
+                continue
+            }
+            if (!config.l2Selected(random)) {
+                index++
+                continue
+            }
+            val replacement = if (opcode == Opcode.ADD_INT) {
+                listOf(
+                    BuilderInstruction12x(Opcode.NOT_INT, dest, right),
+                    BuilderInstruction23x(Opcode.SUB_INT, dest, left, dest),
+                    BuilderInstruction22b(Opcode.ADD_INT_LIT8, dest, dest, -1),
+                )
+            } else {
+                listOf(
+                    BuilderInstruction12x(Opcode.NOT_INT, dest, right),
+                    BuilderInstruction23x(Opcode.ADD_INT, dest, left, dest),
+                    BuilderInstruction22b(Opcode.ADD_INT_LIT8, dest, dest, 1),
+                )
+            }
+            mmi.replaceInstruction(index, replacement[0])
+            mmi.addInstruction(index + 1, replacement[1])
+            mmi.addInstruction(index + 2, replacement[2])
+            count++
+            index += 3
+        }
+        return count
+    }
+
+    /** L1：在「只写不读」的常量指令前插入恒真的 `if-eqz` 与死分支。 */
+    private fun insertOpaquePredicates(
+        mmi: MutableMethodImplementation,
+        config: DexControlFlowConfig,
+        random: Random,
+    ): Int {
+        var inserted = 0
+        var index = 0
+        while (index < mmi.instructions.size && inserted < config.maxSitesPerMethod) {
+            val instruction = mmi.instructions[index]
+            if (instruction.opcode !in L1_ANCHORS || instruction !is OneRegisterInstruction) {
+                index++
+                continue
+            }
+            val register = instruction.registerA
+            // const/16、if-eqz 的寄存器字段是 8 位；超出范围说明锚点本身也用了特殊编码，跳过。
+            if (register > 255) {
+                index++
+                continue
+            }
+            // 带标签的位置是分支 / try / switch 的汇合点：在这里提前读 register 会把
+            // 不同前驱的类型拉进合并，可能触发 ART 的 merge 冲突。只选无标签位置。
+            if (instruction.location.labels.isNotEmpty()) {
+                index++
+                continue
+            }
+            if (!config.l1Selected(random)) {
+                index++
+                continue
+            }
+            val live = mmi.newLabelForIndex(index)
+            mmi.addInstruction(index, BuilderInstruction21s(Opcode.CONST_16, register, 0))
+            mmi.addInstruction(index + 1, BuilderInstruction21t(Opcode.IF_EQZ, register, live))
+            mmi.addInstruction(index + 2, BuilderInstruction21s(Opcode.CONST_16, register, 1))
+            mmi.addInstruction(index + 3, BuilderInstruction10t(Opcode.GOTO, live))
+            inserted++
+            // 跳过插入的 4 条与原锚点，避免在原锚点前反复下钩。
+            index += 5
+        }
+        return inserted
+    }
+}

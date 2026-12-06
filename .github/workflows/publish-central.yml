@@ -1,0 +1,77 @@
+name: Publish Maven Central
+
+# 打 tag 或手动触发时，把插件发布到 Sonatype Central Portal 的 staging 仓库。
+# 与 release.yml 解耦：Central 失败不影响 GitHub Release / Plugin Portal。
+# 需要的 secrets：
+#   MAVEN_CENTRAL_USERNAME / MAVEN_CENTRAL_PASSWORD  Central Portal 用户 token
+#   SIGNING_KEY（ASCII-armored 私钥）/ SIGNING_PASSWORD
+on:
+  push:
+    tags: ["v*", "[0-9]*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "要发布的版本（例如 1.4.0）"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve version
+        id: version
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if [ -n "${INPUT_VERSION}" ]; then
+            VERSION="${INPUT_VERSION}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "publishing ${VERSION}"
+
+      - name: Require Central secrets
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          missing=0
+          for name in MAVEN_CENTRAL_USERNAME MAVEN_CENTRAL_PASSWORD SIGNING_KEY SIGNING_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::missing secret ${name}"
+              missing=1
+            fi
+          done
+          exit "${missing}"
+
+      - name: Publish to Central staging
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          ./gradlew :plugin:publishAllPublicationsToCentralRepository \
+            -PmoltVersion="${{ steps.version.outputs.version }}" \
+            --no-daemon --stacktrace
+
+      - name: Next step (manual release)
+        run: |
+          echo "上传完成。到 https://central.sonatype.com/ 的 Staging 里检查并 release；"
+          echo "release 之前 repo1.maven.org 仍解析不到该版本。"

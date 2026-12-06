@@ -1,5 +1,72 @@
 # Changelog
 
+## 1.4.0
+
+### 修复（真实工程验证暴露）
+
+- **`dexControlFlow` L2 越界**：`NOT_INT`(12x) / `ADD_INT_LIT8`(22b) 寄存器字段仅 4 位（v0–v15），
+  真实工程大方法含 v16+ 寄存器时抛 `Invalid register`。现在 dest/right ≥16 跳过 L2 等价替换
+  （符合"零寄存器分配风险"原则）。
+- **`dexControlFlow` L1 引用类型锚点导致 VerifyError**：`CONST_STRING` / `CONST_STRING_JUMBO` /
+  `CONST_CLASS` / `NEW_INSTANCE` 曾作为 L1 谓词锚点，插入的 `const/16 v,0`(int) 污染本应承载
+  引用的寄存器；真实工程 AppsFlyer SDK 抛 `register v0 has type Conflict but expected
+  Precise Reference: java.lang.String`。现在 L1 只锚定数值常量，引用类型一律跳过；
+  装机验证 VerifyError 归零、进程存活。
+- **`cff` Frame.merge 崩溃**：块边界处操作数栈非空时插入 state 赋值会破坏栈深，
+  ASM `COMPUTE_FRAMES` 的 `Frame.merge` 抛 `ArrayIndexOutOfBoundsException`。
+  现在 flatten 前用 ASM Analyzer 检查所有块入口栈深，非空则跳过该方法（日志计入"栈非空"）。
+- 两个修复均有单测；真实工程（AGP 9.3.1）全 opt-in 完整构建 `BUILD SUCCESSFUL`。
+
+### 变更
+
+- 产物输出根目录 `build/shell-obfuscate/` → `build/molt/`，merged mapping `shell-obfuscate-mapping.txt` → `molt-mapping.txt`。
+  向下兼容：旧路径的 `resources-mapping.txt` 仍作为增量复用输入；merged mapping 同时硬链接旧文件名（同 inode，不翻倍磁盘）。
+  产物内部标记（图片 metadata / XML 注释 / 缓存 key）保持不变。
+
+### 新能力
+
+- **ASM 控制流平坦化 `cff`（opt-in，默认关闭）**：class 文件阶段（R8/D8 之前）块级状态机，
+  `COMPUTE_FRAMES` 重算栈图；`includeClasses` / `excludeMethods` / `maxInstructions`（120）/
+  `maxBlocks`（12）/ `maxFlattenedMethods`（500，0 不限）/ `skipLoops`（默认 `true`）；
+  自动 keep、局部变量类型初始化、构建日志输出候选/跳过原因。
+- **控制流混淆 `dexControlFlow`**（默认关闭，post-R8）：
+  - L2 指令替换：`add-int` / `sub-int`（23x，目标≠第一个源）→ `not-int` + `sub/add-int` + `add-int/lit8`；
+    `add/sub/xor-int/2addr` → 同语义 23x 形态（不需要额外寄存器）。
+  - L1 不透明谓词：在「只写不读」的常量指令前插入恒真分支 + 死块；跳过 `<init>`/`<clinit>`、
+    `move-result` 邻接点和带标签的汇合点（避免 ART 寄存器类型 merge 冲突）。
+  - `intensity`（light/full）、`excludeMethods`（完整签名正则）。
+  - sample 全开实测：L1 896 处 / L2 298 处，`classes.dex` 82,084 → 95,204 字节；
+    真机无 `VerifyError`，冷启动中位数 233ms vs 236ms（−1.3%，噪声内）。
+- **`res/raw` 纳入 assets 加密**（APK + AAB）：`MAGIC(8) + KEY(4) + XOR`，运行期由
+  `RawAssets.open(res,id)` 探测文件头解密；按资源映射里的 **id** 定位最终路径（AGP 会先把
+  `res/raw/x` 扁平化成 `res/dz`）。`openRawResource(int, TypedValue)` 不改写；
+  `openRawResourceFd(int)` 指向加密条目时构建期**告警**。
+- **`obfuscateAttrNames`**（默认 `false`）：默认保留 `attr` 名（`AttributeSet.getAttributeName()`
+  与消费方 XML 按名引用），`style` / `styleable` 继续改名；AAB 的 `R.styleable.*` 已覆盖
+  （APK 的 styleable 会被 AGP 从 arsc 剥掉，无可改对象）。
+- **Maven Central 发布**：sources/javadoc、完整 POM 元数据、条件 GPG 签名、
+  `publish-central` workflow；只配 `mavenCentral()` 也能解析插件。
+- Kotlin `@Metadata` 同步改名、构建开销基准（`docs/PERFORMANCE`）在本周期完成。
+
+### 修复
+
+- **AAB 的 `base/res/raw` 之前只改调用点、不加密文件**：运行时靠魔数透传，等于没保护。
+- **release 产物里 `res/raw` 定位必然落空**：AGP 资源优化扁平化后旧路径不再含 `res/raw/`；
+  改为按映射两段的资源 id 连接。
+- **`RawAssets.open` 自递归**（`StackOverflowError`）：调用点改写器改到了 helper 自身。
+- **`openRawResource` 改写假定参数寄存器相邻**：真实产物是 `{v0, v2}`，被改成 `{v0, v1}`
+  → `Resources.NotFoundException`；现在照抄 `registerC/registerD`。
+
+### 验证
+
+- 单测 **354 条 / 0 失败**（14 条按环境跳过）。
+- 真机（Pixel 4，Android 13）：`raw=ok`、反射 / SPI、无 FATAL、无 `VerifyError`。
+- AAB：bundletool 还原成 APK 通过，还原后的 APK 含 `MOLTRAW` 条目。
+
+- CFF：sample 3 类 / 默认 5 方法；G32 单方法 blocks `[23,20,1]`，G32b keep-only `[11,7]` → `[23,20]`，
+  G32c DEX 确定性；Pixel 4 `cff=10`/`cffsum=1`/`cffmath=2:-1`/`cfftext=MOLT:cff`，无 `VerifyError`；
+  AGP 8.0.2/8.5.1/8.13.2/9.3.1 矩阵通过；非循环约 1.9×、循环约 4.7×（默认跳过）。
+
 ## 1.3.0
 
 ### 验证

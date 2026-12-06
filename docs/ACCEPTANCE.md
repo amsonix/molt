@@ -13,6 +13,7 @@ and a pass condition, so the whole table can be walked without any material that
 |---|---|---|
 | **A** | Automatic check, must be green | **Do not release** |
 | **B** | Cannot be automated; a human must run it and record the result | Do not release (unless the exception is stated in the release notes) |
+| **S** | Semi-automatic: the body is automated but one manual trigger/judgement is required (temp fixture, adb timing, external account) | Treat as B: finish before release and record the result |
 | **C** | One-off (first real execution) | Must have happened once before the first release |
 
 **Skip is not pass.** Scripts exit with code `3` when they skip (no device / no tool); the regression
@@ -26,7 +27,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 
 | ID | Item | Pass condition | How | Entry point |
 |---|---|---|---|---|
-| **G1** | Unit tests | 293 tests, 0 failures | **auto** | `./gradlew :plugin:test` |
+| **G1** | Unit tests | 356 tests, 0 failures | **auto** | `./gradlew :plugin:test` |
 | **G2** | AGP E2E probes | 8 probes (APK/AAB transform + AAR merge) pass | **auto** | `regression.sh` (skipped by `--fast`) |
 | **G3** | app-channel artifacts | APK and AAB both build | **auto** | `regression.sh` |
 | **G4** | APK resource obfuscation | original name `color_2E79B8` gone from arsc | **auto** | `regression.sh` |
@@ -47,6 +48,17 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **G19** | Consumer rules effective | SDK public API classes survive host R8 (only `proguard.txt` keeps them) | **auto** | `regression.sh --consumer` |
 | **G20** | Mutation check | all 8 mutations killed (0 survivors) | **auto** | `scripts/mutation-check.sh` |
 | **G21** | Upgrade continuity | names from the previous mapping are pinned; control without mapping is not | **auto** | `scripts/upgrade-continuity.sh` |
+| **G22** | Control-flow A/B | two off-builds share the same `classes.dex` SHA; on differs and `--info` reports L1/L2 (sample 896/298) | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `-PnoControlFlow` |
+| **G23** | attr/style policy | APK keeps `attr/*` names while `style/*` is shortened; AAB mapping has 0 `R.attr` and shortened `R.styleable` | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `aapt2 dump` + mapping |
+| **G24** | res/raw ciphertext | matched APK/AAB entries start with `MOLTRAW` (40 bytes = 12-byte header + payload) | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `unzip` + `xxd` |
+| **G25** | fd conflict warning | encrypted entry read via constant `openRawResourceFd` produces a build warning | **A · auto** (`regression.sh`; CI `runtime-smoke`) | see §1.3 |
+| **G26** | Central metadata | `publishToMavenLocal` emits sources/javadoc and a POM with licenses/developers/scm | **A · auto** (local; real upload is M6) | `~/.m2/.../1.4.0/` |
+| **G27** | AAB control flow | bundle build log reports the same L1/L2 counts | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `:app:bundleGoogleRelease` log |
+| **G28** | Control-flow startup cost | cold-start median regression ≤5% with control flow on | **S · semi-auto** (`am start -W` samples; threshold judged by hand) | see §1.3 |
+| **G29** | Deobfuscation cost (CFG) | DEX basic blocks must increase with control flow on (sample 1,651→3,443, +108.5%) | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `scripts/bench-control-flow.sh` |
+| **G30** | Native `.so` plaintext scan | APK/AAB emit `native-scan.txt`; URLs/key names/tokens warn at build time | **A · auto** (built into transform) | report + `regression.sh` |
+| **G31** | Build-time integrity | `integrity-report.txt` with the signing certificate SHA-256; pin with `expectedCertificateSha256` | **A · auto** (built into transform) | report + `regression.sh` |
+| **G32** | ASM CFF (PoC) | With `-Pcff`, `CffProbe.compute` is a state machine in DEX; device log `cff=` correct, no `VerifyError` | **S · semi-auto** (sample fixture + device) | see §1.3 |
 
 ```bash
 ./scripts/regression.sh --consumer --aab    # G1–G19 (~8 min, needs network)
@@ -68,6 +80,8 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **R8** | AAR renamed component | host starts the renamed component (`sdk-start=ok`) | **auto** (device) | `runtime-acceptance.sh` |
 | **R9** | Provider initialization | the AAR's `ContentProvider` initializes on process start | **auto** (device) | `runtime-acceptance.sh` |
 | **R10** | Host **release** runtime | release (R8 on) host behaves like debug for R7–R9 | **auto** (device) | `regression.sh --runtime` (debug + release passes) |
+| **R11** | Control flow on device | no `VerifyError`/`FATAL`, R4/R5 still pass | **A · auto** (device; CI `runtime-smoke` emulator) | `runtime-acceptance.sh --app` + logcat |
+| **R12** | res/raw at runtime | log shows `raw=ok:molt-raw-plain:raw-probe-ok` | **A · auto** (device; CI `runtime-smoke` emulator) | same as R11 |
 
 **Device runs**: 2026-11-29, R1–R10 passed on two devices — Pixel 4 (Android 13 / API 33, stock) and
 OnePlus PJE110 (Android 16 / API 36, non-stock ROM). The first run exposed and fixed a `VerifyError`
@@ -78,15 +92,90 @@ in the merged AAR (see §6).
 ./scripts/runtime-acceptance.sh --release      # R10 only
 ```
 
-### 1.3 Cross-version and release process
+### 1.3 1.4.0-specific checks (G22–G29 / R11–R12)
+
+```bash
+# 0. sample resolves 1.4.0 from mavenLocal; publish the current plugin first
+./gradlew :plugin:publishToMavenLocal
+
+# 1. Control-flow A/B (G22/G27): two off-builds must share the same hash, on must differ
+cd sample
+./gradlew :app:moltObfuscateTransformApkGoogleRelease -PnoControlFlow \
+    --rerun-tasks --no-build-cache
+unzip -p app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk \
+    classes.dex | shasum -a 256          # A
+./gradlew :app:moltObfuscateTransformApkGoogleRelease -PnoControlFlow \
+    --rerun-tasks --no-build-cache
+# hash again -> must still equal A
+./gradlew :app:moltObfuscateTransformApkGoogleRelease \
+    --rerun-tasks --no-build-cache --info | grep 控制流混淆
+# on-build hash must differ; sample expects L1=896 / L2=298
+./gradlew :app:bundleGoogleRelease --rerun-tasks --no-build-cache --info | grep 控制流混淆
+
+# 2. attr / style / styleable (G23)
+AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
+"$AAPT2" dump resources app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk \
+    | grep -E "attr/|style/"
+# expect: attr/fullscreenBackgroundColor, attr/moltProbeColor keep names; style is short
+grep -c "R.attr" ../build/molt/googleRelease/bundle-resource/resources-mapping.txt   # expect 0
+grep "R.styleable.MoltProbe" ../build/molt/googleRelease/bundle-resource/resources-mapping.txt
+# expect: MoltProbeView -> R.styleable.b
+# reverse: with -PobfuscateAttrNames the attrs above become short names
+
+# 3. res/raw ciphertext (G24)
+unzip -l app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk | grep " res/"
+# matched entry size = plaintext + 12; check the first 8 bytes
+unzip -p ...app-google-release.apk <final path> | head -c 8 | xxd   # expect MOLTRAW.
+unzip -p app/build/outputs/bundle/googleRelease/app-google-release.aab base/res/c/molt_raw_probe.txt \
+    | head -c 8 | xxd
+
+# 4. fd conflict warning (G25): -PfdProbe generates the probe class; same command in CI
+./gradlew :app:moltObfuscateTransformApkGoogleRelease -PfdProbe \
+    --rerun-tasks --no-build-cache
+# expect: res/raw ... openRawResourceFd ... molt_raw_probe.txt(0x7f070004)
+# restore the default artifact afterwards:
+./gradlew :app:moltObfuscateTransformApkGoogleRelease --rerun-tasks --no-build-cache
+
+# 5. Device (R11/R12)
+adb install -r -t app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk
+scripts/runtime-acceptance.sh --app --keep        # expect raw=ok / reflect=ok / spi=ok
+adb logcat -d | grep -i VerifyError               # expect empty
+
+# 6. AAB round-trip (G10/G24)
+scripts/verify-aab.sh                             # expect "res/raw 密文条目：1 个"
+
+# 7. Central artifacts (G26)
+ls ~/.m2/repository/io/github/amsonix/molt/plugin/1.4.0/   # -sources.jar / -javadoc.jar
+grep -A3 "<licenses>" ~/.m2/repository/io/github/amsonix/molt/plugin/1.4.0/plugin-1.4.0.pom
+
+# 8. Startup cost (G28, semi-auto)
+# install the on/off builds separately, take the median of 7 cold starts each; delta must be <=5%
+ACT=$(adb shell cmd package resolve-activity --brief com.example.shell.sample | tail -1 | tr -d '\r')
+for i in 1 2 3 4 5 6 7; do
+  adb shell am force-stop com.example.shell.sample
+  adb shell am start -W -n "$ACT" 2>/dev/null | awk '/TotalTime:/{print $2}'
+  sleep 0.5
+done
+
+# 9. Deobfuscation cost (G29)
+scripts/bench-control-flow.sh --jadx
+# expect: blocks increase; jadx lines/if for reference (sample 1,651→3,443, if 184→1,122)
+
+# 10. Native scan + integrity (G30/G31)
+cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/native-scan.txt
+cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity-report.txt
+# expect: libs/findings; verified=true and certificateSha256
+```
+
+### 1.4 Cross-version and release process
 
 | ID | Item | Pass condition | How | Entry point |
 |---|---|---|---|---|
 | **V1** | AGP matrix | per version (8.0.2 / 8.5.1 / 8.13.2 / 9.3.1) four probes: AAR merge + library/app apply + arsc-rename boundary + **single-mode cross-module rejection** | **auto** (local / scheduled / release tags) | `regression.sh --agp-matrix` |
 | **V2** | Release gate | `release-gate` green (unit + feature-probe-gate + runtime-smoke + mutation-check) | **auto** (CI) | push `v*` tag |
-| **V3** | Version consistency | `moltVersion` / sample plugin version / CHANGELOG agree | **auto** (manual check today) | `grep moltVersion gradle.properties` |
+| **V3** | Version consistency | `moltVersion` / sample plugin version / CHANGELOG agree | **S · semi-auto** (three greps, not scripted) | `grep moltVersion gradle.properties` |
 
-### 1.4 Not automatable (class B, human required)
+### 1.5 Not automatable (class B, human required)
 
 | ID | Item | Why | How | Record |
 |---|---|---|---|---|
@@ -95,6 +184,11 @@ in the merged AAR (see §6).
 | **M3** | **A real project** | done on 2026-11-30: a real app (AGP 9.3.1 / Gradle 9.5, multi-module + NDK + flavors + Baseline Profile + Crashlytics) builds in release and launches, see §6.1 | done | build passes · components renamed · starts without crash |
 | **M4** | Vendor ROM differences | done on 2026-11-29 on a OnePlus PJE110 (Android 16, non-stock ROM) | done | OnePlus / API 36 / all three phases passed |
 | **M5** | First real execution | done on 2026-11-29 on a Pixel 4 (Android 13); see §6 | done | Pixel 4 / API 33 / all three phases passed |
+| **M6** | Maven Central upload + release | requires external Central credentials and a GPG key (4 CI secrets) plus a manual Portal release click | configure secrets, run `publish-central`, then release in the Portal | **not done**: credentials missing, external blocker |
+| **M7** | jadx CFG obfuscation cost (P1 criterion 4) | **done (2026-12-03) and automated as G29**: DEX basic blocks 1,651→3,443 (+108.5%), jadx `if` 184→1,122 | `scripts/bench-control-flow.sh --jadx` | see G29 |
+| **M8** | Real-device control-flow check (second runtime) | **done (2026-12-03)**: Pixel 4 (Android 13/API 33) and OnePlus PJE110 (Android 16/API 36, non-stock ROM) both re-ran with no `VerifyError`/FATAL and `raw=ok` | `runtime-acceptance.sh --app` + `adb logcat` | both devices passed |
+
+**1.4.0 split**: A = G1–G31 (R1–R12 need a device); S = G28, V3, G32; B = M1–M8 (M7/M8 done; M6 blocked externally). G22–G25/G27/G29 now run in `regression.sh` (CI `runtime-smoke` / `extra-checks`), and R11/R12 run in `runtime-smoke`.
 
 ---
 
@@ -113,6 +207,15 @@ in the merged AAR (see §6).
 | R7–R9 AAR runtime | `runtime-acceptance.sh` | `runtime-smoke` |
 | V1 AGP matrix | `regression.sh --agp-matrix` | `agp-matrix` (schedule/manual + version tags; part of `release-gate`) |
 | V2 release gate | — | `release-gate` (tags; includes extra-checks + agp-matrix) |
+| G22–G25/G27/G29 1.4 build assertions | `./scripts/regression.sh` (`3b/6` step) | `runtime-smoke` / `extra-checks` |
+| G25 fd conflict | `./scripts/regression.sh` (`3b/6` step, `-PfdProbe`) | `runtime-smoke` / `extra-checks` |
+| G26 Central metadata | `:plugin:publishToMavenLocal` | `publish-central` (with secrets; real upload is M6) |
+| G28 startup cost | `adb shell am start -W` × N | — (local / manual judgement) |
+| G29 deobfuscation cost | `./scripts/bench-control-flow.sh [--jadx]`; regression uses the dexdump metric | `runtime-smoke` / `extra-checks` |
+| G30 native `.so` scan | APK/AAB transform writes `native-scan.txt` | `runtime-smoke` / `extra-checks` |
+| G31 build-time integrity | APK transform writes `integrity-report.txt` | `runtime-smoke` / `extra-checks` |
+| G32 ASM CFF | `./gradlew ... -Pcff`; `regression.sh` asserts methods and per-method blocks | `runtime-smoke` / `extra-checks` |
+| R11–R12 control flow / raw on device | `./scripts/runtime-acceptance.sh --app --keep` | `runtime-smoke` (API 30/36 emulator) |
 
 ---
 
@@ -134,7 +237,7 @@ in the merged AAR (see §6).
 # 4) class-B items M1–M4, recorded
 
 # 5) tag and wait for release-gate
-git tag -a v1.3.0 -m "molt 1.3.0" && git push origin v1.3.0
+git tag -a v1.4.0 -m "molt 1.4.0" && git push origin v1.4.0
 ```
 
 ---
@@ -281,7 +384,7 @@ not amplified by this change.
 | Item | Value (redacted) |
 |---|---|
 | Build | real project, release variant, with molt; `uploadCrashlyticsMappingFile` ran normally |
-| Mapping uploaded | `app/build/outputs/mapping/<variant>/shell-obfuscate-mapping.txt` (~246 MB, molt renames + line info) |
+| Mapping uploaded | `app/build/outputs/mapping/<variant>/molt-mapping.txt` (~246 MB, molt renames + line info) |
 | Trigger | `recordException(new Throwable("API 错误测试"))` inside the host Activity's `onCreate` (**non-fatal**) |
 | mappingFileId | `ab6e0c8e6b344130b14feebae8ef534d` |
 | Console readback | class name and line number restored |

@@ -9,3 +9,7 @@ sample/gradle.properties.local
 .DS_Store
 *.hprof
 .guserhome/
+
+# Python bytecode
+__pycache__/
+*.pyc

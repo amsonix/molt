@@ -1,5 +1,7 @@
 package io.github.amsonix.molt
 
+import io.github.amsonix.molt.internal.util.MoltOutputPaths
+
 import com.android.build.api.dsl.CommonExtension
 import com.android.build.api.variant.Variant
 import io.github.amsonix.molt.internal.util.AppLibraryDependencyGraph
@@ -42,7 +44,7 @@ internal object MoltObfuscateDescriptorWiring {
             description = "Write module scan descriptor for $variantName"
             moduleDirectory.set(project.layout.projectDirectory)
             descriptorFile.set(
-                project.layout.buildDirectory.file("shell-obfuscate/$variantName/module-scan.descriptor"),
+                project.layout.buildDirectory.file("${MoltOutputPaths.ROOT}/$variantName/module-scan.descriptor"),
             )
         }
         configureDescriptorTask(project, android, descriptorTask, sourceRoots, manifests, layoutDirs)
@@ -207,7 +209,7 @@ internal object MoltObfuscateDescriptorWiring {
             project.tasks.register<MoltObfuscateWriteDescriptorTask>("moltObfuscateWriteDescriptor") {
                 description = "Write module scan descriptor"
                 moduleDirectory.set(project.layout.projectDirectory)
-                descriptorFile.set(project.layout.buildDirectory.file("shell-obfuscate/module-scan.descriptor"))
+                descriptorFile.set(project.layout.buildDirectory.file("${MoltOutputPaths.ROOT}/module-scan.descriptor"))
             }
         }
         configureDescriptorTask(

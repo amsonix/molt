@@ -1,5 +1,7 @@
 package io.github.amsonix.molt
 
+import io.github.amsonix.molt.internal.util.MoltOutputPaths
+
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
@@ -20,6 +22,26 @@ abstract class MoltObfuscateExtension @Inject constructor(
 
     /** 混淆随机种子；默认由 app 的 applicationId hash 推导。 */
     val seed: Property<Int> = project.objects.property(Int::class.java)
+
+    /**
+     * 是否连 `attr` 资源名一起改（默认 `false`）。
+     *
+     * `attr` 的名字会出现在运行时的 `AttributeSet.getAttributeName()` 里，按名分发的库
+     * （自定义控件、三方 UI 框架）会因此失效；静态分析无法判断谁在按名读取。
+     * 因此默认保留 attr 名字，只改 `style` / `styleable` / `drawable` 等按 id 访问的类型。
+     *
+     * 打开后 APK / AAB / AAR 三条通道都会改 attr 名；AAR 还会改写自身 layout 里的
+     * `app:xxx=` 用法，但**消费方**工程里手写的 `app:原名=` 不会跟着改，跨模块引用会断裂。
+     */
+    val obfuscateAttrNames: Property<Boolean> =
+        project.objects.property(Boolean::class.java).convention(true)
+
+    /**
+     * 期望的 APK 签名证书 SHA-256（可省略冒号/大小写）。设置后构建期会校验 APK 的实际签名证书，
+     * 不匹配直接 fail；未设置时只验证签名有效并写 integrity-report.txt。
+     */
+    val expectedCertificateSha256: Property<String> =
+        project.objects.property(String::class.java).convention("")
 
     val keepXmlFiles: ConfigurableFileCollection = project.objects.fileCollection()
 
@@ -163,6 +185,14 @@ abstract class MoltObfuscateExtension @Inject constructor(
     val dexPerturb: DexPerturbExtension =
         project.objects.newInstance(DexPerturbExtension::class.java)
 
+    /** post-R8 控制流混淆（指令替换 + 不透明谓词）。 */
+    val dexControlFlow: DexControlFlowExtension =
+        project.objects.newInstance(DexControlFlowExtension::class.java)
+
+    /** class 文件阶段 CFF（ASM，R8 之前；实验性）。 */
+    val cff: CffExtension =
+        project.objects.newInstance(CffExtension::class.java)
+
     /** assets 文本加密（声明清单 + FogAssets 运行时解密，调用点改写）。 */
     val assetsEncrypt: AssetsEncryptExtension =
         project.objects.newInstance(AssetsEncryptExtension::class.java)
@@ -195,7 +225,7 @@ abstract class MoltObfuscateExtension @Inject constructor(
 
     internal val outputRoot: DirectoryProperty =
         project.objects.directoryProperty().convention(
-            project.rootProject.layout.buildDirectory.dir("shell-obfuscate"),
+            project.rootProject.layout.buildDirectory.dir(MoltOutputPaths.ROOT),
         )
 
 }
@@ -390,6 +420,65 @@ abstract class DexPerturbExtension @Inject constructor(
 
     /** 注入量级：`light`（每方法 1-3 条）/ `medium`（3-8）/ `heavy`（8-20）。 */
     val intensity: Property<String> = project.objects.property(String::class.java).convention("light")
+}
+
+/**
+ * post-R8 控制流混淆（P1）：L2 指令替换 + L1 不透明谓词。
+ *
+ * 与 `dexPerturb`（nop 注入）不同，这里真正改变指令序列与分支结构：
+ * - `light`：每方法 1 个不透明谓词点、约一半的 `add-int`/`sub-int` 被替换
+ * - `full`：每方法最多 3 个谓词点、全部可替换算术指令
+ *
+ * 默认关闭。`excludeMethods` 是匹配 `L类;->方法名(参数)返回` 的正则列表，
+ * 用于排除热点方法或与校验/签名相关的方法。
+ */
+abstract class DexControlFlowExtension @Inject constructor(
+    private val project: org.gradle.api.Project,
+) {
+    /** 总开关；默认 false。 */
+    val enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
+
+    /** `light` / `full`。 */
+    val intensity: Property<String> = project.objects.property(String::class.java).convention("light")
+
+    /** 方法签名正则（匹配 `Lcom/x/A;->run()V` 这类完整签名）。 */
+    val excludeMethods: ListProperty<String> =
+        project.objects.listProperty(String::class.java).convention(emptyList())
+
+}
+
+/**
+ * class 文件阶段的控制流平坦化（ASM，R8 之前）。
+ *
+ * 只处理 [includeClasses] 里的 project classes；不处理依赖、不处理 try/catch/switch 方法。
+ * 默认关闭，先用在 1 个类上做真机验证。
+ */
+abstract class CffExtension @Inject constructor(
+    private val project: org.gradle.api.Project,
+) {
+    val enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
+
+    /** 内部名，如 `com/example/shell/sample/MainActivity`。 */
+    val includeClasses: ListProperty<String> =
+        project.objects.listProperty(String::class.java).convention(emptyList())
+
+    /** 正则，匹配 `com/example/Foo#method`；用于排除热点/校验方法。 */
+    val excludeMethods: ListProperty<String> =
+        project.objects.listProperty(String::class.java).convention(emptyList())
+
+    val maxInstructions: Property<Int> =
+        project.objects.property(Int::class.java).convention(120)
+
+    val maxBlocks: Property<Int> =
+        project.objects.property(Int::class.java).convention(12)
+
+    /** 含循环的方法跳过（循环每轮过一次 dispatcher，实测约 4.7×）。 */
+    val skipLoops: Property<Boolean> =
+        project.objects.property(Boolean::class.java).convention(true)
+
+    /** 全工程最多平坦化多少个方法；0 表示不限制。 */
+    val maxFlattenedMethods: Property<Int> =
+        project.objects.property(Int::class.java).convention(500)
 }
 
 abstract class DexPerturbVariantOverrideExtension @Inject constructor(

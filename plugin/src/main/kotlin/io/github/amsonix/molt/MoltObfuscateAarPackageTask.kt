@@ -109,6 +109,9 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     @get:Input
     abstract val resourceNameObfuscateEnabled: Property<Boolean>
 
+    @get:Input
+    abstract val obfuscateAttrNames: Property<Boolean>
+
     /** 工程里显式声明/发现的 keep 文件；合并包内 res/raw 下的 XML 也会被解析。 */
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -729,6 +732,10 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     private fun mergedKeepRules(aar: File): List<KeepXmlParser.KeepResource> {
         val rules = linkedSetOf<KeepXmlParser.KeepResource>()
         rules += KeepXmlParser.mergeKeepXmlFiles(resourceKeepFiles.files)
+        if (!obfuscateAttrNames.getOrElse(false)) {
+            // 默认保留 attr 名：AttributeSet.getAttributeName() 与消费方 XML 都按名字引用。
+            rules += KeepXmlParser.KeepResource("attr", "*")
+        }
         ZipFile(aar).use { zip ->
             zip.entries().asSequence()
                 .filter { it.name.startsWith("res/raw/") && it.name.endsWith(".xml") }

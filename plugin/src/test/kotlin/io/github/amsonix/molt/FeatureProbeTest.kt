@@ -75,7 +75,7 @@ class FeatureProbeTest {
             assertEquals(TaskOutcome.SUCCESS, result.task(":app:moltObfuscateGenerateJunkKeep")?.outcome)
             assertEquals(TaskOutcome.SUCCESS, result.task(AgpTestFixture.CRASHLYTICS_ASSERT_SMOKE)?.outcome)
 
-            val mapping = File(context.projectDir, "build/shell-obfuscate/googleRelease/component-mapping.json")
+            val mapping = File(context.projectDir, "build/molt/googleRelease/component-mapping.json")
             assertTrue("component mapping should exist", mapping.isFile)
 
             FeatureProbeAssertions.assertSmoke(row, context.projectDir, result.output)

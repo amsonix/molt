@@ -18,7 +18,7 @@
 |----|-----|
 | Plugin ID | `io.github.amsonix.molt` |
 | 扩展块 | `molt { }` |
-| 当前版本 | `1.3.0` |
+| 当前版本 | `1.4.0` |
 | 要求 | AGP **8.0.0 – 9.3.x**（探测矩阵）· [探测报告](docs/COMPATIBILITY.zh-CN.md) |
 | 构建开销 | 真实多模块工程实测：**测不出显著开销** · [基准与复跑方法](docs/PERFORMANCE.zh-CN.md) |
 
@@ -28,15 +28,19 @@
 |------|------|
 | Junk Code | 生成 [utility 类](#术语说明) 增加 DEX 复杂度（`light` / `medium` / `heavy`）；可选生成 Activity，需 `activityCountPerPackage` + `mergeJunkManifest` 才写入 Manifest |
 | 资源 Overlay | 编译期 source set 改写图片 metadata、可选 XML 注释（打包前） |
-| 资源表混淆 | 产物打包后改写 APK/AAB 内 `resources.arsc` 与 res 路径 |
+| 资源表混淆 | 产物打包后改写 APK/AAB 内 `resources.arsc` 与 res 路径；`style`/`styleable` 改名，`attr` 名默认保留（`obfuscateAttrNames=false`，可显式打开） |
 | Component 改类名 | 将四大组件完整类名映射为随机短名（如 `SplashActivity` → `e3.gj1`），改写 DEX / Manifest |
 | View 改类名 | 替换 layout 中自定义 View 的完整类名 |
 | 字符串加密 | R8 完成后 DEX 内 `const-string` → `Fog.d(...)` 解密调用（工程包内，密钥由 seed 派生，每明文独立 key） |
 | DEX 控制流扰动 | 向方法体注入确定性 nop（`dexPerturb`，light/medium/heavy），可与字符串加密独立启用 |
+| 控制流混淆 | R8 后真正的指令序列改写：`add/sub-int` 等价三元组、`2addr` → 23x、常量前恒真谓词 + 死块（`dexControlFlow`，light/full，默认关，可按方法正则排除） |
+| 控制流平坦化 | class 文件阶段（R8 前）块级状态机（`cff`，opt-in 默认关；自动 keep、循环默认跳过、构建期输出候选/跳过原因） |
 | assets 扰动 | 向 `assets/` 注入假字段 / 注释 / seed 派生假文件（APK + AAB） |
-| assets 加密 | 清单命中文件加密 + `AssetManager.open()` 调用点改写为 `FogAssets.open()`（ContentProvider 自动初始化）；openFd 常量调用自动排除、AAPT no-compress 媒体扩展名（jpg/mp4/mp3/ttf 等 35 个）意图层排除、加密条目强制 DEFLATED（openFd 遇压缩必抛异常，杜绝密文 fd） |
+| assets 加密 | 清单命中文件加密 + `AssetManager.open()` 调用点改写为 `FogAssets.open()`；可选把 `res/raw` 命中文件也加密（`RawAssets`，魔数 + 头部密钥）（ContentProvider 自动初始化）；openFd 常量调用自动排除、AAPT no-compress 媒体扩展名（jpg/mp4/mp3/ttf 等 35 个）意图层排除、加密条目强制 DEFLATED（openFd 遇压缩必抛异常，杜绝密文 fd） |
 | Mapping 合成 | 合并 R8、资源、改类名对照表，供 Crashlytics 上传 |
 | Baseline Profile | 按合成 mapping 重编 `baseline.prof` / `baseline.profm` |
+| so 明文扫描 | 构建期扫描 `lib/**/*.so` 的 URL/key/token 明文，写 `native-scan.txt` 并告警 |
+| 构建期完整性 | `apksigner verify` + 证书 SHA-256 报告；`expectedCertificateSha256` 可钉死签名证书 |
 | Keep 验包 | 可选校验 keep 资源未被误混淆 |
 
 > **执行顺序**：编译期 Junk / 资源 Overlay → R8 代码混淆 → R8 完成后改类名与资源表混淆 → 合成 mapping。
@@ -88,11 +92,14 @@ pluginManagement {
 }
 
 plugins {
-    id("io.github.amsonix.molt") version "1.3.0" apply false
+    id("io.github.amsonix.molt") version "1.4.0" apply false
 }
 ```
 
 > 本地开发插件本身时，可用 Composite build：`pluginManagement { includeBuild("path/to/molt") }`，app 侧 `molt { }` 配置不变。
+
+> **发布渠道**：1.3.0 及更早只发 Gradle Plugin Portal；1.4.0 起同时发布到 **Maven Central**
+> （`repo1.maven.org`）。只配 `mavenCentral()` 的工程也能解析 `id("io.github.amsonix.molt")`。
 
 **2. 应用到模块**
 
@@ -285,19 +292,19 @@ molt {
 
 ## 产物路径
 
-app 默认输出根目录：`<rootProject>/build/shell-obfuscate/<variant>/`（不在 `app/build` 下）。
-library 的输出根目录：`<library>/build/shell-obfuscate/<variant>/`（避免与 app 同名 variant 撞路径）。mapping 只写入构建输出，**不打包进 AAR**。
+app 默认输出根目录：`<rootProject>/build/molt/<variant>/`（不在 `app/build` 下）。
+library 的输出根目录：`<library>/build/molt/<variant>/`（避免与 app 同名 variant 撞路径）。mapping 只写入构建输出，**不打包进 AAR**。
 
 | 路径 | 说明 |
 |------|------|
-| `build/shell-obfuscate/<variant>/component-mapping.json` | Component 改类名 mapping |
-| `build/shell-obfuscate/<variant>/component-mapping.txt` | Component 改类名报告 |
-| `build/shell-obfuscate/<variant>/view-mapping.json` | View 改类名 mapping |
-| `build/shell-obfuscate/<variant>/view-mapping.txt` | View 改类名报告 |
-| `build/shell-obfuscate/<variant>/apk-resource/resources-mapping.txt` | APK 资源表混淆 mapping |
-| `build/shell-obfuscate/<variant>/bundle-resource/resources-mapping.txt` | AAB 资源表混淆 mapping |
-| `app/build/outputs/mapping/<variant>/shell-obfuscate-mapping.txt` | **合成 mapping**（R8 + 改类名）；Crashlytics 上传目标 |
-| `app/build/shell-obfuscate/molt-junk-keep.pro` | Junk 类自动 ProGuard keep |
+| `build/molt/<variant>/component-mapping.json` | Component 改类名 mapping |
+| `build/molt/<variant>/component-mapping.txt` | Component 改类名报告 |
+| `build/molt/<variant>/view-mapping.json` | View 改类名 mapping |
+| `build/molt/<variant>/view-mapping.txt` | View 改类名报告 |
+| `build/molt/<variant>/apk-resource/resources-mapping.txt` | APK 资源表混淆 mapping |
+| `build/molt/<variant>/bundle-resource/resources-mapping.txt` | AAB 资源表混淆 mapping |
+| `app/build/outputs/mapping/<variant>/molt-mapping.txt` | **合成 mapping**（R8 + 改类名）；Crashlytics 上传目标 |
+| `app/build/molt/molt-junk-keep.pro` | Junk 类自动 ProGuard keep |
 | `library/build/molt-aar/<variant>/<artifactId>-<version>.aar` | 受保护的 AAR |
 | `library/build/molt-aar/<variant>/<artifactId>-<version>.pom` | 坐标 + 外部依赖 |
 | `library/build/molt-aar/<variant>/r8-mapping.txt` / `resource-mapping.txt` | 类名 / 资源名 mapping（发布时作为 classifier 附件） |
@@ -326,7 +333,7 @@ library 的输出根目录：`<library>/build/shell-obfuscate/<variant>/`（避�
 1. 在 molt 仓库跑 `./tools/agp-compat.sh`（或 CI 矩阵）验证目标 AGP。
 2. 跑 `FEATURE_PROBE_TIER=gate ./tools/feature-probe.sh` 做功能回归。
 3. 临时设 `molt { failOnAgpToolchainMismatch.set(true) }` 捕获 aapt2-proto / bundletool pin 漂移。
-4. 重编 release APK/AAB，核对 `shell-obfuscate-mapping.txt` 与 Crashlytics 接线（`moltPrintVariantPlan`）。
+4. 重编 release APK/AAB，核对 `molt-mapping.txt` 与 Crashlytics 接线（`moltPrintVariantPlan`）。
 
 详见 [docs/COMPATIBILITY.zh-CN.md](docs/COMPATIBILITY.zh-CN.md)。
 
