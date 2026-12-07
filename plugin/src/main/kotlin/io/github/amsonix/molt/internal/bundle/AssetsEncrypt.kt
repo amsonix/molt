@@ -118,7 +118,7 @@ internal object FogAssetsSource {
                     byte[] data = buffer.toByteArray();
                     int key = SEED ^ path.hashCode();
                     for (int i = 0; i < data.length; i++) {
-                        data[i] ^= (byte) (key ^ (i & 0xFF));
+                        data[i] ^= (byte) (${RawAssetCodec.JAVA_KEYSTREAM});
                     }
                     return new java.io.ByteArrayInputStream(data);
                 }
@@ -569,7 +569,7 @@ internal object ZipAssetEncryptor {
         val key = seed xor path.hashCode()
         val out = bytes.copyOf()
         for (i in out.indices) {
-            out[i] = (out[i].toInt() xor (key xor (i and 0xFF))).toByte()
+            out[i] = (out[i].toInt() xor RawAssetCodec.keystream(i, key)).toByte()
         }
         return out
     }

@@ -34,6 +34,19 @@ class RawAssetCodecTest {
     }
 
     @Test
+    fun samePlaintextAtDifferentOffsetsYieldsDifferentCiphertext() {
+        // 1.5.0 F1：位置扩散 keystream 不再 16 字节循环。
+        // 旧的 key ^ (i & 0xFF) 会让相同明文在相隔 16 的位置产生相同密文；
+        // 现在 golden-ratio 乘法让每个位置的 keystream 都不同。
+        val key = RawAssetCodec.keyFor(seed, path)
+        val repeated = ByteArray(128) { 0x41 } // 128 个相同字节 'A'
+        val encoded = RawAssetCodec.encrypt(repeated, key)
+        val cipher = encoded.copyOfRange(RawAssetCodec.HEADER_SIZE, encoded.size)
+        assertEquals("相同明文不应产生相同密文字节", cipher.toSet().size, 128)
+        assertArrayEquals(repeated, RawAssetCodec.decryptIfEncrypted(encoded))
+    }
+
+    @Test
     fun headerCarriesMagicAndKey() {
         val key = RawAssetCodec.keyFor(seed, path)
         val encoded = RawAssetCodec.encrypt(plaintext, key)

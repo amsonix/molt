@@ -36,6 +36,8 @@ public class MainActivity extends Activity {
         long cffMs = (System.nanoTime() - cffStart) / 1_000_000L;
         android.util.Log.i(TAG, "cffbench=" + cffMs + "ms acc=" + cffAcc);
         android.util.Log.i(TAG, "cfftext=" + CffText.upper("Molt") + ":" + CffText.lower("CFF"));
+        // 1.5.0 F3 代码形态夹具：lambda / 注解 / native 声明 / 匿名内部类 / 接口实现
+        android.util.Log.i(TAG, ShapeFixture.probe());
         long sumStart = System.nanoTime();
         int sumAcc = 0;
         for (int i = 0; i < 200_000; i++) {
