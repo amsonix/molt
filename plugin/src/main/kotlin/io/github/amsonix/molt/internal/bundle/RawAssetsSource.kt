@@ -71,7 +71,8 @@ internal object RawAssetsSource {
                     int n;
                     while ((n = in.read(buffer)) > 0) {
                         for (int i = 0; i < n; i++) {
-                            buffer[i] = (byte) (buffer[i] ^ (key ^ ((index + i) & 0xFF)));
+                            int pos = index + i;
+                            buffer[i] = (byte) (buffer[i] ^ (${RawAssetCodec.JAVA_KEYSTREAM.replace("i", "pos")}));
                         }
                         index += n;
                         out.write(buffer, 0, n);
