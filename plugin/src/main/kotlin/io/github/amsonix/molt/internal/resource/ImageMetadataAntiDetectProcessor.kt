@@ -24,6 +24,8 @@ internal object ImageMetadataAntiDetectProcessor {
         val pngExtraChunks: Boolean = true,
         val metadataToken: String = "",
         val perceptualNoise: Boolean = false,
+        /** 1.5.0 F4：产物标记前缀，默认兼容值；opt-in 设中性字符串去指纹。 */
+        val markerPrefix: String = "shell-obfuscate-",
     )
 
     fun process(
@@ -48,8 +50,8 @@ internal object ImageMetadataAntiDetectProcessor {
         // failOnUnchangedImageAntiDetect 不会误报"未变化"）。
         val updated = when (ext) {
             "png" -> injectPngMetadata(bytes, random, token, config.pngExtraChunks)
-            in JPEG_EXTENSIONS -> injectJpegMetadata(bytes, token, config.jpegMetadataMode)
-            "webp" -> injectWebpMetadata(bytes, random, token, input.name)
+            in JPEG_EXTENSIONS -> injectJpegMetadata(bytes, token, config.jpegMetadataMode, config.markerPrefix)
+            "webp" -> injectWebpMetadata(bytes, random, token, input.name, config.markerPrefix)
             else -> null
         } ?: return false
         if (!ImageDecodeVerifier.verifyDecodable(updated, input.name)) return false
@@ -155,8 +157,8 @@ internal object ImageMetadataAntiDetectProcessor {
         val fileName = entryName.substringAfterLast('/')
         val updated = when (ext) {
             "png" -> injectPngMetadata(working, random, token, config.pngExtraChunks)
-            in JPEG_EXTENSIONS -> injectJpegMetadata(working, token, config.jpegMetadataMode)
-            "webp" -> injectWebpMetadata(working, random, token, fileName)
+            in JPEG_EXTENSIONS -> injectJpegMetadata(working, token, config.jpegMetadataMode, config.markerPrefix)
+            "webp" -> injectWebpMetadata(working, random, token, fileName, config.markerPrefix)
             else -> null
         } ?: return null
         return updated.takeIf { ImageDecodeVerifier.verifyDecodable(it, fileName) }
@@ -298,6 +300,7 @@ internal object ImageMetadataAntiDetectProcessor {
         input: ByteArray,
         token: String,
         mode: JpegMetadataMode,
+        markerPrefix: String,
     ): ByteArray? {
         if (input.size < 4 || input[0] != 0xFF.toByte() || input[1] != 0xD8.toByte()) return null
         var bytes = input
@@ -305,7 +308,7 @@ internal object ImageMetadataAntiDetectProcessor {
             bytes = insertJpegSegment(bytes, 0xE1.toByte(), buildExifApp1Payload(token)) ?: return null
         }
         if (mode == JpegMetadataMode.COM || mode == JpegMetadataMode.BOTH) {
-            bytes = insertJpegComBeforeEoi(bytes, "shell-obfuscate-$token") ?: return null
+            bytes = insertJpegComBeforeEoi(bytes, "$markerPrefix$token") ?: return null
         }
         return bytes
     }
@@ -380,6 +383,7 @@ internal object ImageMetadataAntiDetectProcessor {
         random: Random,
         token: String,
         verifyName: String,
+        markerPrefix: String,
     ): ByteArray? {
         if (input.size < 12 || !input.contentEquals("RIFF", 0) || !input.contentEquals("WEBP", 8)) {
             return null
@@ -394,10 +398,10 @@ internal object ImageMetadataAntiDetectProcessor {
         val hasVp8lOnly = chunks.any { it.fourCC == "VP8L" } && chunks.none { it.fourCC == "VP8 " }
         val strategies = buildList<(MutableList<WebpChunk>) -> ByteArray?> {
             if (hasMixedVp8) add { injectWebpMixedPrivateChunk(it, token) }
-            if (hasVp8x) add { injectWebpXmpIntoExistingVp8x(it, random, token) }
+            if (hasVp8x) add { injectWebpXmpIntoExistingVp8x(it, random, token, markerPrefix) }
             if (hasVp8lOnly) add { injectWebpPrivateChunk(it, token) }
             if (chunks.any { it.fourCC == "VP8 " } && !hasMixedVp8) {
-                add { injectWebpWrapSimpleVp8WithXmp(it, random, token) }
+                add { injectWebpWrapSimpleVp8WithXmp(it, random, token, markerPrefix) }
             }
             add { injectWebpAppendPrivateChunkOnly(it, token) }
         }
@@ -432,6 +436,7 @@ internal object ImageMetadataAntiDetectProcessor {
         chunks: MutableList<WebpChunk>,
         random: Random,
         token: String,
+        markerPrefix: String,
     ): ByteArray? {
         val vp8xIndex = chunks.indexOfFirst { it.fourCC == "VP8X" }
         if (vp8xIndex < 0) return null
@@ -441,7 +446,7 @@ internal object ImageMetadataAntiDetectProcessor {
             it[0] = (it[0].toInt() or VP8X_FLAG_XMP).toByte()
         }
         chunks[vp8xIndex] = WebpChunk("VP8X", updatedVp8x)
-        chunks.add(vp8xIndex + 1, WebpChunk("XMP ", buildMinimalXmpPacket(token, random)))
+        chunks.add(vp8xIndex + 1, WebpChunk("XMP ", buildMinimalXmpPacket(token, random, markerPrefix)))
         return buildWebpFile(chunks)
     }
 
@@ -459,9 +464,10 @@ internal object ImageMetadataAntiDetectProcessor {
         chunks: MutableList<WebpChunk>,
         random: Random,
         token: String,
+        markerPrefix: String,
     ): ByteArray? {
         val canvas = resolveCanvasSize(chunks) ?: return null
-        val xmpData = buildMinimalXmpPacket(token, random)
+        val xmpData = buildMinimalXmpPacket(token, random, markerPrefix)
         chunks.add(0, WebpChunk("VP8X", buildVp8xPayload(canvas.first, canvas.second, chunkFeatureFlags(chunks))))
         chunks.add(1, WebpChunk("XMP ", xmpData))
         val flags = chunkFeatureFlags(chunks) or VP8X_FLAG_XMP
@@ -625,12 +631,12 @@ internal object ImageMetadataAntiDetectProcessor {
         return output.toByteArray()
     }
 
-    private fun buildMinimalXmpPacket(token: String, random: Random): ByteArray =
+    private fun buildMinimalXmpPacket(token: String, random: Random, markerPrefix: String): ByteArray =
         """
             <?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc4d"?>
             <x:xmpmeta xmlns:x="adobe:ns:meta/">
               <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-                <rdf:Description shell:token="$token" shell:nonce="${random.nextInt()}" xmlns:shell="https://shell-obfuscate.local/metadata"/>
+                <rdf:Description shell:token="$token" shell:nonce="${random.nextInt()}" xmlns:shell="https://${markerPrefix}local/metadata"/>
               </rdf:RDF>
             </x:xmpmeta>
             <?xpacket end="w"?>

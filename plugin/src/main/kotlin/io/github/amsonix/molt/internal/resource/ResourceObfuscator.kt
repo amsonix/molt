@@ -22,6 +22,8 @@ internal object ResourceObfuscator {
             ImageMetadataAntiDetectProcessor.JpegMetadataMode.BOTH,
         val imagePngExtraChunks: Boolean = true,
         val imagePerceptualNoise: Boolean = false,
+        /** 1.5.0 F4：产物标记前缀（默认兼容值）。 */
+        val markerPrefix: String = "shell-obfuscate-",
         val metadataScope: String = "",
         val overlayParallelism: Int = 0,
     )
@@ -174,7 +176,7 @@ internal object ResourceObfuscator {
                 outFile.parentFile.mkdirs()
                 var content = file.readText()
                 if (config.injectXmlJunk && resourceType == "layout") {
-                    content = XmlJunkInjector.inject(content, junkRandom)
+                    content = XmlJunkInjector.inject(content, junkRandom, config.markerPrefix)
                 }
                 outFile.writeText(content)
             }
@@ -269,6 +271,7 @@ internal object ResourceObfuscator {
             pngExtraChunks = config.imagePngExtraChunks,
             metadataToken = token,
             perceptualNoise = config.imagePerceptualNoise,
+            markerPrefix = config.markerPrefix,
         )
     }
 
@@ -333,9 +336,9 @@ internal object ResourceObfuscator {
 
 internal object XmlJunkInjector {
 
-    fun inject(xml: String, random: Random): String {
+    fun inject(xml: String, random: Random, markerPrefix: String = "shell-obfuscate-"): String {
         if (!xml.contains("<")) return xml
-        val junkComment = "\n    <!-- shell-obfuscate-junk:${random.nextInt()} -->"
+        val junkComment = "\n    <!-- ${markerPrefix}junk:${random.nextInt()} -->"
         val insertAt = xml.lastIndexOf("</")
         if (insertAt <= 0) return xml + junkComment
         return xml.substring(0, insertAt) + junkComment + xml.substring(insertAt)

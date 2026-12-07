@@ -195,6 +195,44 @@ class ImageMetadataAntiDetectProcessorTest {
     }
 
     @Test
+    fun markerPrefix_optInRemovesFingerprint_defaultKeepsIt() {
+        // 1.5.0 F4：中性 markerPrefix 后产物不含 shell-obfuscate- fingerprint；默认仍含（向下兼容）。
+        val jpeg = Files.createTempFile("meta-jpeg", ".jpg").toFile()
+        try {
+            writeSolidJpeg(jpeg)
+            val bytes = jpeg.readBytes()
+            val neutral = ImageMetadataAntiDetectProcessor.processBytes(
+                entryName = "res/drawable/probe.jpg",
+                bytes = bytes,
+                random = Random(11),
+                config = ImageMetadataAntiDetectProcessor.ProcessConfig(
+                    jpegMetadataMode = ImageMetadataAntiDetectProcessor.JpegMetadataMode.COM,
+                    metadataToken = "probe",
+                    markerPrefix = "x-",
+                ),
+            )
+            assertNotNull(neutral)
+            val neutralText = String(neutral!!, Charsets.ISO_8859_1)
+            assertFalse("中性前缀不应含 shell-obfuscate-", neutralText.contains("shell-obfuscate-"))
+            assertTrue("应含中性前缀", neutralText.contains("x-probe"))
+            assertTrue(ImageDecodeVerifier.verifyDecodable(neutral, "probe.jpg"))
+
+            val defaultOut = ImageMetadataAntiDetectProcessor.processBytes(
+                entryName = "res/drawable/probe.jpg",
+                bytes = bytes,
+                random = Random(11),
+                config = ImageMetadataAntiDetectProcessor.ProcessConfig(
+                    jpegMetadataMode = ImageMetadataAntiDetectProcessor.JpegMetadataMode.COM,
+                    metadataToken = "probe",
+                ),
+            )
+            assertTrue("默认前缀保持兼容", String(defaultOut!!, Charsets.ISO_8859_1).contains("shell-obfuscate-probe"))
+        } finally {
+            jpeg.delete()
+        }
+    }
+
+    @Test
     fun processBytes_webpApkFallback_preservesCanvasSize() {
         val fixture = realLossyWebpFixture() ?: return
         val inputBytes = fixture.readBytes()

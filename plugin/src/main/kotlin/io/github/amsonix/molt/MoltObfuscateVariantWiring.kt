@@ -273,6 +273,7 @@ internal object MoltObfuscateVariantWiring {
             imageJpegMetadataMode.set(extension.resourceObfuscate.imageJpegMetadataMode)
             imagePngExtraChunks.set(extension.resourceObfuscate.imagePngExtraChunks)
             imagePerceptualNoise.set(extension.resourceObfuscate.imagePerceptualNoise)
+            imageMarkerPrefix.set(extension.resourceObfuscate.imageMarkerPrefix)
             verifyImageAntiDetect.set(extension.resourceObfuscate.verifyImageAntiDetect)
             failOnUnchangedImageAntiDetect.set(extension.resourceObfuscate.failOnUnchangedImageAntiDetect)
             failOnSkippedUnsupportedImageAntiDetect.set(
