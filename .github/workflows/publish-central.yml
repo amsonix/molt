@@ -69,6 +69,7 @@ jobs:
         run: |
           ./gradlew :plugin:publishAllPublicationsToCentralRepository \
             -PmoltVersion="${{ steps.version.outputs.version }}" \
+            -PcentralPublish \
             --no-daemon --stacktrace
 
       - name: Upload staging repository to Central Portal deployment
