@@ -93,18 +93,3 @@ RUN_MAPPING_PARITY=1 ./tools/molt-verify.sh
 | `moltObfuscateFeatureProbeTest` | 单档 feature probe（`-PmoltFeature=`） |
 | `moltObfuscateFeatureProbeMatrix` | 全 feature 矩阵脚本 |
 | `moltObfuscateNightlyVerify` | nightly 聚合 |
-
-<details>
-<summary>从 shell-obfuscate 迁移的任务名对照</summary>
-
-| 旧名 | 新名 |
-|------|------|
-| `shellObfuscatePrepareMapping*` | `moltObfuscatePrepareMapping*` |
-| `shellObfuscateResources*` | `moltObfuscateResources*` |
-| `shellObfuscateJunkCode*` | `moltObfuscateJunkCode*` |
-| `shellObfuscateTransformApk*` | `moltObfuscateTransformApk*` |
-| `shellObfuscateTransformBundle*` | `moltObfuscateTransformBundle*` |
-| `shellObfuscateMergeMapping*` | `moltObfuscateMergeMapping*` |
-| `shellObfuscateGenerateJunkKeep` | `moltObfuscateGenerateJunkKeep` |
-
-</details>
