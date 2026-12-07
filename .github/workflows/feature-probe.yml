@@ -288,7 +288,8 @@ jobs:
       - name: Publish plugin to mavenLocal
         run: ./gradlew :plugin:publishToMavenLocal --no-daemon
       - name: AAB round-trip (bundletool)
-        run: ./scripts/regression.sh --fast --aab
+        # 冷缓存拉 bundletool/aapt2 常被限流；只在瞬态网络失败时重试，真失败立刻退出。
+        run: ./scripts/retry-transient.sh ./scripts/regression.sh --fast --aab
       - name: Upgrade continuity (mappingFile pins names)
         run: ./scripts/upgrade-continuity.sh
 
@@ -312,7 +313,8 @@ jobs:
       - uses: android-actions/setup-android@v4
       - uses: gradle/actions/setup-gradle@v4
       - name: AGP matrix (8.0.2 / 8.5.1 / 8.13.2 / 9.3.1)
-        run: ./scripts/regression.sh --agp-matrix
+        # 冷缓存拉 4 个 AGP + 3 个 Gradle 发行版，网络限流/超时高发；只重试瞬态失败。
+        run: ./scripts/retry-transient.sh ./scripts/regression.sh --agp-matrix
 
   # 变异检验：改坏实现，看测试会不会红。
   # 它验证的是"断言有效性"——绿色测试本身不说明问题能被发现。
