@@ -71,7 +71,31 @@ jobs:
             -PmoltVersion="${{ steps.version.outputs.version }}" \
             --no-daemon --stacktrace
 
-      - name: Next step (manual release)
+      - name: Upload staging repository to Central Portal deployment
+        # maven-publish 只创建 staging repository，不会出现在 Portal Deployments。
+        # 必须在**同一 IP**（本 job 刚上传 artifacts 的 runner）调用 manual upload，
+        # 把 staging repo 转成 deployment，之后才能在网页点 Publish。
+        # 官方: https://central.sonatype.org/publish/publish-portal-ossrh-staging-api/
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
         run: |
-          echo "上传完成。到 https://central.sonatype.com/ 的 Staging 里检查并 release；"
-          echo "release 之前 repo1.maven.org 仍解析不到该版本。"
+          set -euo pipefail
+          AUTH=$(printf '%s:%s' "$MAVEN_CENTRAL_USERNAME" "$MAVEN_CENTRAL_PASSWORD" | base64 | tr -d '\n')
+          HTTP=$(curl -sS -o /tmp/portal-upload-response.txt -w '%{http_code}' \
+            -X POST \
+            -H "Authorization: Bearer ${AUTH}" \
+            "https://ossrh-staging-api.central.sonatype.com/manual/upload/defaultRepository/io.github.amsonix?publishing_type=user_managed")
+          echo "manual upload http=${HTTP}"
+          if [ -s /tmp/portal-upload-response.txt ]; then
+            cat /tmp/portal-upload-response.txt
+          fi
+          if [ "${HTTP}" -lt 200 ] || [ "${HTTP}" -ge 300 ]; then
+            echo "::error::staging repo -> deployment 上传失败 (http=${HTTP})"
+            exit 1
+          fi
+
+      - name: Next step (manual Publish in Portal)
+        run: |
+          echo "staging repo 已转成 deployment。到 https://central.sonatype.com/publishing 检查"
+          echo "Validation Results，通过后点 Publish；约 15 分钟后 repo1.maven.org 生效。"
