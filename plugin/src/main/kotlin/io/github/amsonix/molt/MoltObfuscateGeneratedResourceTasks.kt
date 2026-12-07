@@ -276,6 +276,9 @@ abstract class MoltObfuscateResourcesTask : DefaultTask() {
     abstract val imagePerceptualNoise: Property<Boolean>
 
     @get:Input
+    abstract val imageMarkerPrefix: Property<String>
+
+    @get:Input
     abstract val verifyImageAntiDetect: Property<Boolean>
 
     @get:Input
@@ -336,6 +339,7 @@ abstract class MoltObfuscateResourcesTask : DefaultTask() {
             imageJpegMetadataMode = parseJpegMetadataMode(imageJpegMetadataMode.get()),
             imagePngExtraChunks = imagePngExtraChunks.get(),
             imagePerceptualNoise = imagePerceptualNoise.get(),
+            markerPrefix = imageMarkerPrefix.get(),
             metadataScope = metadataScope,
         )
         val outRoot = outputDirectory.get().asFile

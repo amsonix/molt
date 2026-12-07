@@ -329,6 +329,8 @@ abstract class ResourceObfuscateVariantOverrideExtension @Inject constructor(
 
     val injectXmlJunk: Property<Boolean> = project.objects.property(Boolean::class.java)
     val imageAntiDetect: Property<Boolean> = project.objects.property(Boolean::class.java)
+    /** 1.5.0 F4：产物标记前缀，默认兼容值；设中性字符串可去指纹。 */
+    val imageMarkerPrefix: Property<String> = project.objects.property(String::class.java)
     val imagePngMicroCompress: Property<Boolean> = project.objects.property(Boolean::class.java)
     val imageJpegMicroCompress: Property<Boolean> = project.objects.property(Boolean::class.java)
     val incrementalOverlay: Property<Boolean> = project.objects.property(Boolean::class.java)
@@ -550,6 +552,8 @@ abstract class ResourceObfuscateExtension @Inject constructor(
     /** 默认关闭；开启后在 layout 末尾注入注释占位（不影响 aapt）。 */
     val injectXmlJunk: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
     val imageAntiDetect: Property<Boolean> = project.objects.property(Boolean::class.java).convention(true)
+    /** 1.5.0 F4：产物标记前缀，默认 "shell-obfuscate-"。 */
+    val imageMarkerPrefix: Property<String> = project.objects.property(String::class.java).convention("shell-obfuscate-")
     /** master 开关；false 时 PNG/JPEG 微压缩均关闭。 */
     val imageMicroCompress: Property<Boolean> = project.objects.property(Boolean::class.java).convention(true)
     val imagePngMicroCompress: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)

@@ -88,6 +88,24 @@ class ResourceObfuscatorTest {
     }
 
     @Test
+    fun injectXmlJunk_neutralMarkerPrefixRemovesFingerprint() = withResourceTree { input, output ->
+        // 1.5.0 F4：opt-in 中性前缀后 XML 注释不含 shell-obfuscate-。
+        File(input, "layout/page.xml").apply {
+            parentFile.mkdirs()
+            writeText("<FrameLayout><TextView/></FrameLayout>")
+        }
+        ResourceObfuscator.obfuscateResTree(
+            inputResDir = input,
+            outputResDir = output,
+            keepRules = emptyList(),
+            config = config(injectXmlJunk = true, markerPrefix = "x-"),
+        )
+        val content = File(output, "layout/page.xml").readText()
+        assertFalse(content.contains("shell-obfuscate-"))
+        assertTrue(content.contains("x-junk:"))
+    }
+
+    @Test
     fun obfuscateResTree_writesDrawableDirectlyUnderOutputRoot() = withResourceTree { input, output ->
         val inputPng = File(input, "drawable-xxhdpi/cover.png")
         writePng(inputPng)
@@ -137,10 +155,12 @@ class ResourceObfuscatorTest {
     private fun config(
         imageAntiDetect: Boolean = true,
         injectXmlJunk: Boolean = false,
+        markerPrefix: String = "shell-obfuscate-",
     ) = ResourceObfuscator.Config(
         seed = 7,
         injectXmlJunk = injectXmlJunk,
         imageAntiDetect = imageAntiDetect,
+        markerPrefix = markerPrefix,
         imageMicroCompress = true,
         imagePngMicroCompress = false,
         imageJpegMicroCompress = true,
