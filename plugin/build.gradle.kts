@@ -263,8 +263,13 @@ publishing {
             }
         }
         if (name != "pluginMaven") return@configureEach
-        artifact(sourcesJar)
-        artifact(javadocJar)
+        // sources/javadoc 只在 Maven Central 发布时加：
+        // Central 要求 classifier 齐全；Plugin Portal 的 plugin-publish 会自己从
+        // java component 提供同名 artifact，这里再加会让 Portal 收到两份而拒绝。
+        if (providers.gradleProperty("centralPublish").isPresent) {
+            artifact(sourcesJar)
+            artifact(javadocJar)
+        }
         pom.withXml {
             val deps = asNode().get("dependencies") as? NodeList ?: return@withXml
             val depsNode = deps.firstOrNull() as? Node ?: return@withXml
