@@ -12,19 +12,36 @@ gradle.beforeProject { project ->
     }
 }
 
+// 插件 apply 必须在项目配置期（afterEvaluate 之前），否则 plugin-publish 的 publication 建不出来。
 gradle.projectsLoaded {
     def pluginProject = gradle.rootProject.findProject(":plugin")
     if (pluginProject == null) {
         return
     }
     pluginProject.afterEvaluate { project ->
-        if (project.plugins.hasPlugin("com.gradle.plugin-publish")) {
-            return
+        if (!project.plugins.hasPlugin("com.gradle.plugin-publish")) {
+            project.apply(plugin: "com.gradle.plugin-publish")
         }
-        project.apply(plugin: "com.gradle.plugin-publish")
         project.gradlePlugin {
             website = "https://github.com/amsonix/molt"
             vcsUrl = "https://github.com/amsonix/molt.git"
         }
     }
+}
+
+// 1.4.0 起 pluginMaven 手动加了 sources/javadoc artifact（为 Maven Central），
+// 而 plugin-publish 自己也发布同名 classifier，Portal 拒绝重复 artifact。
+// 必须在所有项目配置完之后移除（此时 publication 已建好）。
+gradle.projectsEvaluated {
+    def pluginProject = gradle.rootProject.findProject(":plugin")
+    if (pluginProject == null) {
+        return
+    }
+    def pub = pluginProject.publishing?.publications?.findByName("pluginMaven")
+    if (pub == null) {
+        return
+    }
+    def extras = pub.artifacts.findAll { it.classifier in ["sources", "javadoc"] }
+    extras.each { pub.artifacts.remove(it) }
+    println "portal-publish: removed ${extras.size()} duplicate artifacts (sources/javadoc)"
 }
