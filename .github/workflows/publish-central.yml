@@ -47,7 +47,24 @@ jobs:
           echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
           echo "publishing ${VERSION}"
 
+      - name: Check if version already published (idempotency)
+        id: check
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # 已发布到 Central 的版本不重复发布（例如 force-push tag 触发的重跑）。
+          URL="https://repo1.maven.org/maven2/io/github/amsonix/molt/io.github.amsonix.molt.gradle.plugin/${VERSION}/io.github.amsonix.molt.gradle.plugin-${VERSION}.pom"
+          CODE=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$URL" || echo 000)
+          echo "repo1 marker POM http=${CODE}"
+          if [ "${CODE}" = "200" ]; then
+            echo "already_published=true" >> "${GITHUB_OUTPUT}"
+            echo "::notice::${VERSION} 已在 Maven Central，跳过发布步骤（幂等）"
+          else
+            echo "already_published=false" >> "${GITHUB_OUTPUT}"
+          fi
+
       - name: Require publish secrets
+        if: steps.check.outputs.already_published != 'true'
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
@@ -67,6 +84,7 @@ jobs:
           exit "${missing}"
 
       - name: Publish to Central staging
+        if: steps.check.outputs.already_published != 'true'
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
@@ -79,6 +97,7 @@ jobs:
             --no-daemon --stacktrace
 
       - name: Upload staging repository to Central Portal deployment
+        if: steps.check.outputs.already_published != 'true'
         # maven-publish 只创建 staging repository，不会出现在 Portal Deployments。
         # 必须在**同一 IP**（本 job 刚上传 artifacts 的 runner）调用 manual upload，
         # 把 staging repo 转成 deployment，之后才能在网页点 Publish。
@@ -103,6 +122,7 @@ jobs:
           fi
 
       - name: Publish to Gradle Plugin Portal
+        if: steps.check.outputs.already_published != 'true'
         # publishMoltToGradlePortal 是 Exec 任务，会 fork 内部 gradlew：
         #  - gradle.publish.key/secret 必须用 -P 在外层传，才会转发给内部构建
         #  - SIGNING_KEY/PASSWORD 走环境变量，内部进程继承
@@ -119,6 +139,7 @@ jobs:
             --no-daemon --stacktrace
 
       - name: Next step (manual Publish in Portal)
+        if: steps.check.outputs.already_published != 'true'
         run: |
           echo "staging repo 已转成 deployment。到 https://central.sonatype.com/publishing 检查"
           echo "Validation Results，通过后点 Publish；约 15 分钟后 repo1.maven.org 生效。"
