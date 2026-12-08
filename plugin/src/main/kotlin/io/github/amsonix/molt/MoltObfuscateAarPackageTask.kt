@@ -6,8 +6,8 @@ import io.github.amsonix.molt.internal.bundle.AssetsEncryptConfig
 import io.github.amsonix.molt.internal.bundle.AssetsProtectionConfig
 import io.github.amsonix.molt.internal.bundle.AssetsProtectionEngine
 import io.github.amsonix.molt.internal.bundle.DexPerturbationConfig
-import io.github.amsonix.molt.internal.bundle.DexStringEncryptor
-import io.github.amsonix.molt.internal.bundle.DexStringEncryptionConfig
+import io.github.amsonix.molt.internal.bundle.StringEncryptor
+import io.github.amsonix.molt.internal.bundle.StringEncryptionConfig
 import io.github.amsonix.molt.internal.bundle.StringEncryptConfigFactory
 import io.github.amsonix.molt.internal.bundle.ZipAssetEncryptor
 import io.github.amsonix.molt.internal.bundle.ZipPostR8RenameProcessor
@@ -757,9 +757,9 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         val fieldMapping = resourceFieldMapping
         val encryptConfig = if (stringEncryptEnabled.get()) {
             val prefixes = projectPackagePrefixes.get()
-            DexStringEncryptionConfig(
+            StringEncryptionConfig(
                 fogDescriptor = fogDescriptor.get(),
-                key = DexStringEncryptor.deriveKey(seed.get()),
+                key = StringEncryptor.deriveKey(seed.get()),
                 encryptableR8Types = StringEncryptConfigFactory.buildEncryptableR8Types(
                     r8MappingFile = null,
                     projectPackagePrefixes = prefixes,

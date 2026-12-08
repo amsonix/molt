@@ -18,9 +18,9 @@ import org.objectweb.asm.Opcodes.SWAP
  * class 文件层的字符串加密：LDC(String) -> LDC(cipher) + INVOKESTATIC Fog.d。
  * 复用 DEX 通道的密钥派生、判定规则与密文格式，运行时同样由生成的 Fog 类解密。
  */
-internal class AarStringEncryptVisitor(
+internal class StringEncryptVisitor(
     delegate: ClassVisitor,
-    config: DexStringEncryptionConfig,
+    config: StringEncryptionConfig,
     fogDescriptor: String,
     enabledForClass: Boolean,
 ) : ClassVisitor(ASM9, delegate) {
@@ -29,7 +29,7 @@ internal class AarStringEncryptVisitor(
     private val keepStrings = config.keepStrings
     private val fogOwner = fogDescriptor.removePrefix("L").removeSuffix(";")
     private val enabled = enabledForClass
-    private val filterConfig = DexStringEncryptionConfig(
+    private val filterConfig = StringEncryptionConfig(
         fogDescriptor = fogDescriptor,
         key = config.key,
         encryptableR8Types = config.encryptableR8Types,
@@ -49,8 +49,8 @@ internal class AarStringEncryptVisitor(
         if (!enabled || access and (ACC_ABSTRACT or ACC_NATIVE) != 0) return mv
         return object : MethodVisitor(ASM9, mv) {
             override fun visitLdcInsn(value: Any?) {
-                if (value is String && DexStringEncryptor.shouldEncrypt(value, filterConfig)) {
-                    super.visitLdcInsn(DexStringEncryptor.encrypt(value, key))
+                if (value is String && StringEncryptor.shouldEncrypt(value, filterConfig)) {
+                    super.visitLdcInsn(StringEncryptor.encrypt(value, key))
                     super.visitMethodInsn(
                         INVOKESTATIC,
                         fogOwner,
@@ -70,7 +70,7 @@ internal class AarStringEncryptVisitor(
  * class 文件层的控制流扰动：在方法入口插入 seed 派生的 nop。
  * nop 无副作用、不改栈，放在入口对栈帧/分支偏移均安全；数量与 DEX 通道同一档位。
  */
-internal class AarPerturbVisitor(
+internal class PerturbVisitor(
     delegate: ClassVisitor,
     private val config: DexPerturbationConfig,
     private val className: String,
@@ -98,7 +98,7 @@ internal class AarPerturbVisitor(
 /** class 文件层的 assets 调用点改写：`AssetManager.open(...)` -> `FogAssets.open(...)`。 */
 internal data class AarAssetsCallSiteConfig(val fogAssetsDescriptor: String)
 
-internal class AarAssetsCallSiteVisitor(
+internal class AssetsCallSiteVisitor(
     delegate: ClassVisitor,
     private val config: AarAssetsCallSiteConfig,
     private val currentClass: String,

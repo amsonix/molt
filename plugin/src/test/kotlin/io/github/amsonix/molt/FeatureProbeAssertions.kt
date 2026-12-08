@@ -205,7 +205,7 @@ object FeatureProbeAssertions {
                 dexBytes.containsBytes("molt fog probe marker".encodeToByteArray()),
             )
             val fogDescriptor =
-                io.github.amsonix.molt.internal.bundle.DexStringEncryptor.fogDescriptor("fixture.app", 7)
+                io.github.amsonix.molt.internal.bundle.StringEncryptor.fogDescriptor("fixture.app", 7)
             assertTrue(
                 "Fog decryption class must be present ($fogDescriptor)",
                 dexBytes.containsBytes(fogDescriptor.encodeToByteArray()),

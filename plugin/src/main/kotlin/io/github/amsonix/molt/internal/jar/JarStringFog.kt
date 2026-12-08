@@ -7,7 +7,7 @@ import kotlin.io.path.createTempDirectory
 /**
  * JAR 通道的字符串解密 helper。
  *
- * 复用 DexStringEncryptor 的自包含密文格式：前 4 个 char 是每明文 key，
+ * 复用 StringEncryptor 的自包含密文格式：前 4 个 char 是每明文 key，
  * 之后是 XOR 密文；d() 解密逻辑与 buildFogSource 生成的 Java 逐字一致，
  * 但包名固定为 molt.jvm，不依赖 AGP/applicationId。
  */
@@ -16,14 +16,14 @@ internal object JarStringFog {
     const val CLASS_NAME = "molt.jvm.StringFog"
     const val DESCRIPTOR = "Lmolt/jvm/StringFog;"
 
-    // d() 方法体复用 DexStringEncryption 的唯一真相源，避免与 encrypt() 密文格式漂移。
+    // d() 方法体复用 StringEncryption 的唯一真相源，避免与 encrypt() 密文格式漂移。
     private val source: String = """
         package molt.jvm;
 
         public final class StringFog {
             private StringFog() {}
 
-${io.github.amsonix.molt.internal.bundle.DexStringEncryptor.fogDecryptMethodSource()}
+${io.github.amsonix.molt.internal.bundle.StringEncryptor.fogDecryptMethodSource()}
         }
     """.trimIndent()
 

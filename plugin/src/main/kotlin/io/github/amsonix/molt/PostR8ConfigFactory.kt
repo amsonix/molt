@@ -3,8 +3,8 @@ package io.github.amsonix.molt
 import io.github.amsonix.molt.internal.bundle.AssetsEncryptConfig
 import io.github.amsonix.molt.internal.bundle.DexControlFlowConfig
 import io.github.amsonix.molt.internal.bundle.DexPerturbationConfig
-import io.github.amsonix.molt.internal.bundle.DexStringEncryptor
-import io.github.amsonix.molt.internal.bundle.DexStringEncryptionConfig
+import io.github.amsonix.molt.internal.bundle.StringEncryptor
+import io.github.amsonix.molt.internal.bundle.StringEncryptionConfig
 import io.github.amsonix.molt.internal.bundle.StringEncryptConfigFactory
 import io.github.amsonix.molt.internal.bundle.ZipPostR8RenameProcessor
 import io.github.amsonix.molt.internal.mapping.R8MappingAliasExpander
@@ -117,7 +117,7 @@ internal object PostR8ConfigFactory {
         seed: Int,
         taskName: String,
         onWarning: (String) -> Unit,
-    ): DexStringEncryptionConfig? {
+    ): StringEncryptionConfig? {
         if (!inputs.stringEncryptEnabled.get()) return null
         val r8Mapping = inputs.r8MappingFile.orNull?.asFile?.takeIf { it.isFile }
         if (r8Mapping == null) {
@@ -128,9 +128,9 @@ internal object PostR8ConfigFactory {
             return null
         }
         val prefixes = inputs.projectPackagePrefixes.get()
-        return DexStringEncryptionConfig(
+        return StringEncryptionConfig(
             fogDescriptor = inputs.fogDescriptor.get(),
-            key = DexStringEncryptor.deriveKey(seed),
+            key = StringEncryptor.deriveKey(seed),
             encryptableR8Types = StringEncryptConfigFactory.buildEncryptableR8Types(
                 r8MappingFile = r8Mapping,
                 projectPackagePrefixes = prefixes,

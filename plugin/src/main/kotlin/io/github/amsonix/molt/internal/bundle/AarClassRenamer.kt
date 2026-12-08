@@ -31,7 +31,7 @@ internal object AarClassRenamer {
         outputJar: File,
         mapping: RenameMapping,
         resourceFieldMapping: Map<String, String> = emptyMap(),
-        stringEncrypt: DexStringEncryptionConfig? = null,
+        stringEncrypt: StringEncryptionConfig? = null,
         perturb: DexPerturbationConfig? = null,
         assetsCallSite: AarAssetsCallSiteConfig? = null,
     ): Result {
@@ -80,17 +80,17 @@ internal object AarClassRenamer {
                             val writer = ClassWriter(ClassWriter.COMPUTE_MAXS)
                             var visitor: ClassVisitor = ClassRemapper(writer, remapper)
                             if (assetsCallSite != null) {
-                                visitor = AarAssetsCallSiteVisitor(visitor, assetsCallSite, reader.className)
+                                visitor = AssetsCallSiteVisitor(visitor, assetsCallSite, reader.className)
                             }
                             if (perturb != null) {
-                                visitor = AarPerturbVisitor(visitor, perturb, reader.className)
+                                visitor = PerturbVisitor(visitor, perturb, reader.className)
                             }
                             if (stringEncrypt != null) {
-                                visitor = AarStringEncryptVisitor(
+                                visitor = StringEncryptVisitor(
                                     visitor,
                                     stringEncrypt,
                                     stringEncrypt.fogDescriptor,
-                                    DexStringEncryptor.shouldEncryptClass(
+                                    StringEncryptor.shouldEncryptClass(
                                         "L${reader.className};",
                                         stringEncrypt,
                                     ),

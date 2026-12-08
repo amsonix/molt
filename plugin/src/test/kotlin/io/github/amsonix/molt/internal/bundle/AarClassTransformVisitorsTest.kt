@@ -26,9 +26,9 @@ class AarClassTransformVisitorsTest {
     @Test
     fun encryptsLdcStringsWithFogAndCanBeDecrypted() {
         val (input, output) = jarWithSecretClass("encrypt")
-        val config = DexStringEncryptionConfig(
-            fogDescriptor = DexStringEncryptor.fogDescriptor("com.example.lib", 7),
-            key = DexStringEncryptor.deriveKey(7),
+        val config = StringEncryptionConfig(
+            fogDescriptor = StringEncryptor.fogDescriptor("com.example.lib", 7),
+            key = StringEncryptor.deriveKey(7),
             encryptableR8Types = emptySet(),
             projectPackagePrefixes = listOf("com.example."),
             excludeClassPatterns = emptyList(),

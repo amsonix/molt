@@ -90,7 +90,7 @@ public final class DexInPlaceRenameEngine {
             byte[] input,
             RenameMapping mapping,
             DexRewritePlan rewritePlan,
-            DexStringEncryptionConfig stringConfig
+            StringEncryptionConfig stringConfig
     ) throws IOException {
         return remapBytes(input, mapping, rewritePlan, stringConfig, null, null, null);
     }
@@ -99,7 +99,7 @@ public final class DexInPlaceRenameEngine {
             byte[] input,
             RenameMapping mapping,
             DexRewritePlan rewritePlan,
-            DexStringEncryptionConfig stringConfig,
+            StringEncryptionConfig stringConfig,
             DexPerturbationConfig dexPerturb
     ) throws IOException {
         return remapBytes(input, mapping, rewritePlan, stringConfig, dexPerturb, null, null);
@@ -109,7 +109,7 @@ public final class DexInPlaceRenameEngine {
             byte[] input,
             RenameMapping mapping,
             DexRewritePlan rewritePlan,
-            DexStringEncryptionConfig stringConfig,
+            StringEncryptionConfig stringConfig,
             DexPerturbationConfig dexPerturb,
             AssetsEncryptConfig assetsEncrypt,
             BuildLog log
@@ -121,7 +121,7 @@ public final class DexInPlaceRenameEngine {
             byte[] input,
             RenameMapping mapping,
             DexRewritePlan rewritePlan,
-            DexStringEncryptionConfig stringConfig,
+            StringEncryptionConfig stringConfig,
             DexPerturbationConfig dexPerturb,
             AssetsEncryptConfig assetsEncrypt,
             DexControlFlowConfig controlFlow,
