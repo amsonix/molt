@@ -418,6 +418,17 @@ if "$GRADLEW" -p "$SAMPLE" :jvm:jar --rerun-tasks --console=plain \
     else
       bad "StringFog helper 缺失"
     fi
+    if grep -qa "改名类=[1-9]" /tmp/molt-regression-jvm.log; then
+      ok "类名改名生效（改名数 > 0）"
+    else
+      bad "类名未生效"
+    fi
+    JVM_LIST=$(unzip -l "$JVM_JAR" 2>/dev/null)
+    if printf '%s' "$JVM_LIST" | grep -qa "Xf3.class" && ! printf '%s' "$JVM_LIST" | grep -qa "SecretFixture.class"; then
+      ok "改名后新类名存在、旧类名消失"
+    else
+      bad "类名改名产物异常"
+    fi
     if absent "$JVM_JAR" "hello-molt-jar-channel-secret" "明文不残留在 jar 字节码里"; then :; fi
     # 真 JVM：直接运行混淆后的 jar，输出必须是原文明文（验证 helper d() 解密正确）
     JVM_OUT=$(java -cp "$JVM_JAR" com.example.molt.jvm.Main 2>/dev/null)
@@ -425,6 +436,13 @@ if "$GRADLEW" -p "$SAMPLE" :jvm:jar --rerun-tasks --console=plain \
       ok "真 JVM 运行混淆 jar 解出明文"
     else
       bad "真 JVM 运行输出异常: $JVM_OUT"
+    fi
+    # 零 Android 依赖：发布 POM 不得含 bundletool / AGP（纯 JVM 项目无需 google() 仓库）
+    POM="$HOME/.m2/repository/io/github/amsonix/molt/plugin/$(grep -m1 '^moltVersion=' "$ROOT/gradle.properties" | cut -d= -f2)/plugin-$(grep -m1 '^moltVersion=' "$ROOT/gradle.properties" | cut -d= -f2).pom"
+    if [ -f "$POM" ] && ! grep -qaE "bundletool|android.gradle.plugin|com.android.tools" "$POM"; then
+      ok "插件 POM 零 Android 依赖（无 bundletool/AGP）"
+    else
+      bad "插件 POM 含 Android 依赖或 POM 缺失: $POM"
     fi
   else
     bad "JAR 通道产物缺失: $JVM_JAR"
