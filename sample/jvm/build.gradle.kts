@@ -14,9 +14,18 @@ java {
 }
 
 molt {
+    enabled.set(findProperty("jvmEnabled")?.toString()?.toBoolean() ?: true)
     cffEnabled.set(true)
-    // internal 名（斜杠）。SecretFixture 的方法会被 CFF 平坦化（多分支、无循环）。
+    // internal 名（斜杠）。SecretFixture 的方法会被 CFF 平坦化（多分支 + 一个循环方法）。
     includeClasses.set(listOf("com/example/molt/jvm/SecretFixture"))
+
+    // 进阶参数可由 -P 覆盖，供回归验证（默认保持生产值）。
+    maxInstructions.set(findProperty("jvmMaxInstructions")?.toString()?.toIntOrNull() ?: 120)
+    maxBlocks.set(findProperty("jvmMaxBlocks")?.toString()?.toIntOrNull() ?: 12)
+    skipLoops.set(findProperty("jvmSkipLoops")?.toString()?.toBoolean() ?: false)
+    excludeMethods.set(
+        findProperty("jvmExcludeMethods")?.toString()?.let { listOf(it) } ?: emptyList()
+    )
 
     stringEncryptEnabled.set(true)
     seed.set(7)
