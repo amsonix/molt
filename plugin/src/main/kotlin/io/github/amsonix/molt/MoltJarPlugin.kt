@@ -31,7 +31,8 @@ class MoltJarPlugin : Plugin<Project> {
     }
 
     private fun configureJar(project: Project, ext: MoltJarExtension) {
-        if (!ext.enabled.get()) return
+        // 不在注册时读 enabled：withId 回调发生在用户 molt{} DSL 之前，此时读到的还是默认值。
+        // 用 onlyIf 在执行期判断，配置顺序无关。
         // java-library 会自动应用 java 插件，两个 withId 分支都会触发；只配一次。
         if (project.tasks.findByName("moltObfuscateJar") != null) return
         // 原地替换 jar 归档：jar task 产出后读入、混淆、写回同路径，
@@ -51,6 +52,7 @@ class MoltJarPlugin : Plugin<Project> {
             projectPackagePrefixes.set(ext.projectPackagePrefixes)
             renameClasses.set(ext.renameClasses)
             classMapping.set(ext.classMapping)
+            onlyIf { ext.enabled.get() }
             outputs.upToDateWhen { false }
         }
         project.afterEvaluate {

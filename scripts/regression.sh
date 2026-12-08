@@ -444,6 +444,53 @@ if "$GRADLEW" -p "$SAMPLE" :jvm:jar --rerun-tasks --console=plain \
     else
       bad "插件 POM 含 Android 依赖或 POM 缺失: $POM"
     fi
+    jvm_methods() { grep -aoE "平坦化方法=[0-9]+" "$1" | head -1 | cut -d= -f2; }
+    BASE_M=$(jvm_methods /tmp/molt-regression-jvm.log)
+
+    run_jvm_probe() {
+      "$GRADLEW" -p "$SAMPLE" :jvm:jar --rerun-tasks --console=plain "${@:2}" > "$1" 2>&1
+    }
+    run_jvm_probe /tmp/molt-jvm-skip.log -PjvmSkipLoops=true
+    SKIP_M=$(jvm_methods /tmp/molt-jvm-skip.log)
+    if [ -n "$SKIP_M" ] && [ "$SKIP_M" -lt "$BASE_M" ]; then
+      ok "CFF skipLoops skips loop method ($BASE_M -> $SKIP_M)"
+    else
+      bad "skipLoops not effective (base=$BASE_M skip=$SKIP_M)"
+    fi
+    run_jvm_probe /tmp/molt-jvm-maxi.log -PjvmMaxInstructions=1
+    MAXI_M=$(jvm_methods /tmp/molt-jvm-maxi.log)
+    if [ "$MAXI_M" = "0" ]; then
+      ok "CFF maxInstructions=1 skips oversized methods"
+    else
+      bad "maxInstructions not effective (methods=$MAXI_M)"
+    fi
+    run_jvm_probe /tmp/molt-jvm-maxb.log -PjvmMaxBlocks=1
+    MAXB_M=$(jvm_methods /tmp/molt-jvm-maxb.log)
+    if [ "$MAXB_M" = "0" ]; then
+      ok "CFF maxBlocks=1 skips methods with too many blocks"
+    else
+      bad "maxBlocks not effective (methods=$MAXB_M)"
+    fi
+    run_jvm_probe /tmp/molt-jvm-excl.log "-PjvmExcludeMethods=com/example/molt/jvm/SecretFixture#greeting"
+    EXCL_M=$(jvm_methods /tmp/molt-jvm-excl.log)
+    if [ -n "$EXCL_M" ] && [ "$EXCL_M" -lt "$BASE_M" ]; then
+      ok "CFF excludeMethods skips selected method ($BASE_M -> $EXCL_M)"
+    else
+      bad "excludeMethods not effective (base=$BASE_M excl=$EXCL_M)"
+    fi
+    run_jvm_probe /tmp/molt-jvm-dis.log -PjvmEnabled=false
+    if grep -qaE "moltObfuscateJar SKIPPED" /tmp/molt-jvm-dis.log; then
+      ok "enabled=false skips moltObfuscateJar"
+    else
+      bad "enabled=false did not skip task"
+    fi
+    run_jvm_probe /tmp/molt-jvm-restore.log
+    RESTORE_M=$(jvm_methods /tmp/molt-jvm-restore.log)
+    if [ "$RESTORE_M" = "$BASE_M" ]; then
+      ok "JAR channel restored to default ($BASE_M)"
+    else
+      bad "JAR channel restore failed (base=$BASE_M restored=$RESTORE_M)"
+    fi
   else
     bad "JAR 通道产物缺失: $JVM_JAR"
   fi

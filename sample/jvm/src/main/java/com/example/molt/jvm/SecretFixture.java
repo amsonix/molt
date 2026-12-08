@@ -12,4 +12,13 @@ public final class SecretFixture {
         }
         return secret + ":other";
     }
+
+    /** 循环方法：skipLoops=true 时应被跳过（回归验证用）。 */
+    public static int sumLoop(int n) {
+        int total = 0;
+        for (int i = 0; i < n; i++) {
+            total += i;
+        }
+        return total;
+    }
 }
