@@ -1,4 +1,6 @@
 package io.github.amsonix.molt.internal.jar
+import io.github.amsonix.molt.internal.transform.StringEncryptor
+
 
 import javax.tools.ToolProvider
 import java.io.File
@@ -23,7 +25,7 @@ internal object JarStringFog {
         public final class StringFog {
             private StringFog() {}
 
-${io.github.amsonix.molt.internal.bundle.StringEncryptor.fogDecryptMethodSource()}
+${io.github.amsonix.molt.internal.transform.StringEncryptor.fogDecryptMethodSource()}
         }
     """.trimIndent()
 

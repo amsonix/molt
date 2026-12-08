@@ -1,5 +1,8 @@
 package io.github.amsonix.molt.internal.bundle;
 
+import io.github.amsonix.molt.internal.transform.StringEncryptionConfig;
+import io.github.amsonix.molt.internal.transform.StringEncryptor;
+
 import io.github.amsonix.molt.internal.rename.RenameMapping;
 
 import org.jf.dexlib2.dexbacked.DexBackedDexFile;

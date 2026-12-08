@@ -1,4 +1,6 @@
 package io.github.amsonix.molt
+import io.github.amsonix.molt.internal.transform.StringEncryptor
+
 
 import io.github.amsonix.molt.internal.util.MoltOutputPaths
 
@@ -449,7 +451,7 @@ internal object MoltObfuscateVariantWiring {
                 stringEncryptExcludePatterns.set(extension.stringEncrypt.excludePatterns)
                 stringEncryptKeepStrings.set(extension.stringEncrypt.keepStrings)
                 fogDescriptor.set(
-                    io.github.amsonix.molt.internal.bundle.StringEncryptor
+                    io.github.amsonix.molt.internal.transform.StringEncryptor
                         .fogDescriptor(variant.applicationId.get(), seedValue),
                 )
                 assetsProtectEnabled.set(variantSettings.assetsProtectEnabled)
@@ -554,7 +556,7 @@ internal object MoltObfuscateVariantWiring {
                 stringEncryptExcludePatterns.set(extension.stringEncrypt.excludePatterns)
                 stringEncryptKeepStrings.set(extension.stringEncrypt.keepStrings)
                 fogDescriptor.set(
-                    io.github.amsonix.molt.internal.bundle.StringEncryptor
+                    io.github.amsonix.molt.internal.transform.StringEncryptor
                         .fogDescriptor(variant.applicationId.get(), seedValue),
                 )
                 assetsProtectEnabled.set(variantSettings.assetsProtectEnabled)

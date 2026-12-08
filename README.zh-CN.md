@@ -175,6 +175,42 @@ molt {
 
 > app 的 `assemble` / `bundle` 不会触发 library 的 AAR 变换（library 的编译期任务仍会执行）。library 的产物保护只在显式构建/发布 library AAR 时发生。
 
+**4. 纯 JVM 项目（`java-library` / `java`）**
+
+用独立的 plugin id `io.github.amsonix.molt-jar`，**无 Android/AGP 依赖**——仓库只需 `mavenLocal()/mavenCentral()/gradlePluginPortal()`，不需要 `google()`。它通过 `moltObfuscateJar` 任务原地改写项目的 `jar` 产物。
+
+```kotlin
+// build.gradle.kts
+plugins {
+    `java-library`
+    id("io.github.amsonix.molt-jar") version "1.5.0"
+}
+
+molt {
+    cffEnabled.set(true)                  // 控制流平坦化（ASM）
+    includeClasses.set(listOf("com/example/internal/Foo"))  // internal 名（斜杠）
+
+    stringEncryptEnabled.set(true)       // LDC 字符串 → 密文 + StringFog.d()
+    seed.set(7)                          // key 种子，可复现
+    projectPackagePrefixes.set(listOf("com/example"))  // 只有这些包参与字符串加密
+
+    renameClasses.set(true)              // opt-in：反射/ServiceLoader 风险自负
+    classMapping.put("com/example/internal/Foo", "com/example/internal/Xa9")
+}
+```
+
+| 选项 | 默认值 | 说明 |
+|------|--------|------|
+| `cffEnabled` | `true` | `includeClasses` 用 internal 名（`com/example/Foo`）；为空则不平坦化任何类 |
+| `stringEncryptEnabled` | `false` | 会把纯 Java 的 `molt.jvm.StringFog` helper 编译进 jar；构建时需 JDK |
+| `projectPackagePrefixes` | 空 | 只有这些包下的类参与字符串加密 |
+| `renameClasses` | `false` | 对显式映射的类做 ASM 改名；所有类都会重写以保持引用同步 |
+| `classMapping` | 空 | `internal 名 -> internal 名`；不自动生成 |
+
+`renameClasses` 与字符串加密可能破坏反射、`ServiceLoader`、序列化和配置驱动的类名——把这类类排除在 `classMapping` / `projectPackagePrefixes` 之外。helper 的 `d()` 方法与加密格式和 Android 通道共用同一份真相源（`StringEncryption`），单次工具链升级不会让两端失配。
+
+完整设计与阶段记录：[JAR 支持设计](docs/design/JAR-SUPPORT-DESIGN.zh-CN.md)。
+
 ## 常用配置
 
 日常接入通常只需下列子块。**全部选项**（顶层、`resourceObfuscate` 细项、`verify*` / `failOn*` 等）见 [docs/CONFIG.zh-CN.md](docs/CONFIG.zh-CN.md)。

@@ -1,5 +1,6 @@
-package io.github.amsonix.molt.internal.bundle
+package io.github.amsonix.molt.internal.transform
 
+import io.github.amsonix.molt.internal.bundle.DexPerturbationConfig
 import io.github.amsonix.molt.internal.util.SeedRandom
 import org.objectweb.asm.ClassVisitor
 import org.objectweb.asm.MethodVisitor

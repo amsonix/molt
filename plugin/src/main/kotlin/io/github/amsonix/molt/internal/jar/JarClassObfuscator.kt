@@ -1,8 +1,8 @@
 package io.github.amsonix.molt.internal.jar
 
-import io.github.amsonix.molt.internal.bundle.StringEncryptVisitor
-import io.github.amsonix.molt.internal.bundle.StringEncryptor
-import io.github.amsonix.molt.internal.bundle.StringEncryptionConfig
+import io.github.amsonix.molt.internal.transform.StringEncryptVisitor
+import io.github.amsonix.molt.internal.transform.StringEncryptor
+import io.github.amsonix.molt.internal.transform.StringEncryptionConfig
 import io.github.amsonix.molt.internal.cff.CffClassTransformer
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassWriter
