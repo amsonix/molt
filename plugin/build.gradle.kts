@@ -128,7 +128,10 @@ dependencies {
     compileOnly(libs.android.gradle.plugin)
     compileOnly(libs.firebase.crashlytics.gradle.plugin)
     implementation("com.google.code.gson:gson:2.13.0")
-    implementation("com.android.tools.build:bundletool:1.17.2")
+    // 1.5.0 阶段 B：compileOnly 化，避免纯 java 项目解析插件 classpath 时需 google() 仓库。
+    // Android 通道运行时由 AGP 传递提供 bundletool（需 AGP ≥ 8.0.2）。
+    compileOnly("com.android.tools.build:bundletool:1.17.2")
+    testImplementation("com.android.tools.build:bundletool:1.17.2")
     // compileOnly：避免 Java 21 的 8.13 proto 进入发布 classpath（Gradle 8.0 / AGP 8.0 宿主无法加载）。
     // 运行时由宿主 AGP 传递依赖提供；bundle/apk transform 需 AGP ≥ 8.0.2。
     compileOnly("com.android.tools.build:aapt2-proto:8.13.2-14304508")
