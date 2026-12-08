@@ -59,7 +59,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **G30** | Native `.so` plaintext scan | APK/AAB emit `native-scan.txt`; URLs/key names/tokens warn at build time | **A · auto** (built into transform) | report + `regression.sh` |
 | **G31** | Build-time integrity | `integrity-report.txt` with the signing certificate SHA-256; pin with `expectedCertificateSha256` | **A · auto** (built into transform) | report + `regression.sh` |
 | **G32** | ASM CFF (PoC) | With `-Pcff`, `CffProbe.compute` is a state machine in DEX; device log `cff=` correct, no `VerifyError` | **S · semi-auto** (sample fixture + device) | see §1.3 |
-| **G33** | JVM/JAR channel | `io.github.amsonix.molt` on a `java-library` dispatches to `moltObfuscateJar`; CFF flattens ≥1 method, strings encrypted, `molt/jvm/StringFog.class` packed, plaintext absent from jar, and `java -cp <jar> com.example.molt.jvm.Main` prints the original plaintext | **A · auto** (`regression.sh` 3c, no device/JDK-only) | `sample/jvm` |
+| **G33** | JVM/JAR channel (all 3 features) | Unified id `io.github.amsonix.molt` on `java-library` dispatches to `moltObfuscateJar`. CFF flattens ≥1 method; strings encrypted with `molt/jvm/StringFog.class` packed and plaintext absent from jar; class rename maps `SecretFixture`→`Xf3` (old gone, new present) with references rewritten; `java -cp <jar> com.example.molt.jvm.Main` still prints the original plaintext; published POM has zero Android deps (no bundletool/AGP) | **A · auto** (`regression.sh` 3c, no device/JDK-only, 9 assertions) | `sample/jvm` |
 
 ```bash
 ./scripts/regression.sh --consumer --aab    # G1–G19 (~8 min, needs network)

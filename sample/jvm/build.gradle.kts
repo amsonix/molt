@@ -22,5 +22,7 @@ molt {
     seed.set(7)
     projectPackagePrefixes.set(listOf("com.example.molt.jvm"))
 
-    // 类名改名默认关（反射/ServiceLoader 风险）；单测已覆盖其真 JVM 验证。
+    // 类名改名：显式映射 SecretFixture，Main 对它的引用由 ClassRemapper 同步改写。
+    renameClasses.set(true)
+    classMapping.put("com/example/molt/jvm/SecretFixture", "com/example/molt/jvm/Xf3")
 }
