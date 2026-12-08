@@ -1,6 +1,13 @@
 package io.github.amsonix.molt.internal.jar
 
+import io.github.amsonix.molt.internal.bundle.AarStringEncryptVisitor
+import io.github.amsonix.molt.internal.bundle.DexStringEncryptor
+import io.github.amsonix.molt.internal.bundle.DexStringEncryptionConfig
 import io.github.amsonix.molt.internal.cff.CffClassTransformer
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.commons.ClassRemapper
+import org.objectweb.asm.commons.Remapper
 import java.io.File
 import java.util.jar.JarEntry
 import java.util.jar.JarFile
@@ -9,12 +16,15 @@ import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 
 /**
- * JAR 通道的 class 层混淆（1.5.0 阶段 A 最小可用版）。
+ * JAR 通道的 class 层混淆（纯 JVM，无 Android/AGP 依赖）。
  *
- * 纯 ASM / JVM 侧实现，不依赖 Android：遍历 jar 里的 .class，按 include 列表做 CFF，
- * 其余条目原样复制。class 层改名/字符串加密属于阶段 B，本版不做。
+ * 三类变换，全部可选：
+ *  - CFF：按 include 列表做控制流平坦化（复用 CffClassTransformer）
+ *  - 字符串加密：LDC(String) → cipher + StringFog.d()（复用 AarStringEncryptVisitor），
+ *    helper class 由 JarStringFog 编译后打进 jar
+ *  - 类名改名：ASM ClassRemapper，opt-in（默认关——反射/ServiceLoader 风险）
  *
- * 输出 jar 保持输入条目的顺序与压缩方式；目录条目、META-INF 等原样保留。
+ * 输出保持输入条目顺序与压缩方式；原地替换（input==output）安全（先读后写）。
  */
 internal object JarClassObfuscator {
 
@@ -25,65 +35,150 @@ internal object JarClassObfuscator {
         val maxInstructions: Int = 120,
         val maxBlocks: Int = 12,
         val skipLoops: Boolean = true,
+        val stringEncryptEnabled: Boolean = false,
+        val seed: Int = 0,
+        val projectPackagePrefixes: List<String> = emptyList(),
+        val renameClasses: Boolean = false,
+        val classMapping: Map<String, String> = emptyMap(), // internal name -> internal name
     )
 
     data class Result(
         val classCount: Int,
         val transformedCount: Int,
         val methodCount: Int,
+        val encryptedStrings: Int,
+        val renamedClasses: Int,
     )
 
     fun obfuscate(inputJar: File, outputJar: File, config: Config): Result {
         outputJar.parentFile?.mkdirs()
-        // 先完整读入并关闭输入（支持 outputJar == inputJar 的原地替换），再写输出。
         data class Entry(val name: String, val time: Long, val stored: Boolean, val bytes: ByteArray)
         val entriesIn: List<Entry>
         JarFile(inputJar).use { inJar ->
             entriesIn = inJar.entries().toList().map { entry ->
-                Entry(
-                    name = entry.name,
-                    time = entry.time,
-                    stored = entry.method == ZipEntry.STORED,
-                    bytes = inJar.getInputStream(entry).use { it.readBytes() },
-                )
+                Entry(entry.name, entry.time, entry.method == ZipEntry.STORED,
+                    inJar.getInputStream(entry).use { it.readBytes() })
             }
         }
+
+        val encryptConfig = if (config.stringEncryptEnabled) DexStringEncryptionConfig(
+            fogDescriptor = JarStringFog.DESCRIPTOR,
+            key = DexStringEncryptor.deriveKey(config.seed),
+            encryptableR8Types = emptySet(),
+            projectPackagePrefixes = config.projectPackagePrefixes,
+            excludeClassPatterns = emptyList(),
+            keepStrings = emptyList(),
+        ) else null
+
+        val helperBytes = if (config.stringEncryptEnabled) JarStringFog.compile() else null
+
         var classCount = 0
         var transformed = 0
         var methods = 0
+        var encrypted = 0
+        var renamed = 0
+
+        val remapper = object : Remapper() {
+            override fun map(internalName: String): String =
+                config.classMapping[internalName] ?: internalName
+        }
+
         JarOutputStream(outputJar.outputStream().buffered()).use { outJar ->
             for (entry in entriesIn) {
                 var outBytes = entry.bytes
-                if (!entry.name.endsWith("/") && entry.name.endsWith(".class") && config.cffEnabled) {
+                var outName = entry.name
+                if (!entry.name.endsWith("/") && entry.name.endsWith(".class")) {
                     classCount++
-                    val result = CffClassTransformer.transform(
-                        classBytes = entry.bytes,
-                        includeClasses = config.includeClasses,
-                        excludeMethods = config.excludeMethods,
-                        maxInstructions = config.maxInstructions,
-                        maxBlocks = config.maxBlocks,
-                        skipLoops = config.skipLoops,
-                    )
-                    if (result.methods > 0) {
-                        outBytes = result.bytes
-                        transformed++
-                        methods += result.methods
+                    var changed = false
+                    var bytes = entry.bytes
+
+                    // 1) CFF
+                    if (config.cffEnabled) {
+                        val r = CffClassTransformer.transform(
+                            classBytes = bytes,
+                            includeClasses = config.includeClasses,
+                            excludeMethods = config.excludeMethods,
+                            maxInstructions = config.maxInstructions,
+                            maxBlocks = config.maxBlocks,
+                            skipLoops = config.skipLoops,
+                        )
+                        if (r.methods > 0) { bytes = r.bytes; methods += r.methods; changed = true }
                     }
+
+                    // 2) 字符串加密（只对工程包内的类）
+                    if (encryptConfig != null && helperBytes != null) {
+                        val classType = "L${ClassReader(bytes).className};"
+                        if (DexStringEncryptor.shouldEncryptClass(classType, encryptConfig)) {
+                            val before = bytes
+                            val writer = ClassWriter(ClassWriter.COMPUTE_MAXS)
+                            ClassReader(before).accept(
+                                AarStringEncryptVisitor(writer, encryptConfig, JarStringFog.DESCRIPTOR, true), 0,
+                            )
+                            bytes = writer.toByteArray()
+                            if (!bytes.contentEquals(before)) {
+                                changed = true
+                                encrypted += countEncryptedStrings(before, encryptConfig)
+                            }
+                        }
+                    }
+
+                    // 3) 类名改名：所有 class 都过 ClassRemapper（未映射的名字保持不变），
+                    //    这样其他 class 对改名类的引用（NEW/INVOKESPECIAL 等）才会同步改写。
+                    if (config.renameClasses && config.classMapping.isNotEmpty()) {
+                        val reader = ClassReader(bytes)
+                        val internalName = reader.className
+                        val mapped = config.classMapping[internalName]
+                        val writer = ClassWriter(ClassWriter.COMPUTE_MAXS)
+                        reader.accept(ClassRemapper(writer, remapper), 0)
+                        val remappedBytes = writer.toByteArray()
+                        if (!remappedBytes.contentEquals(bytes)) {
+                            bytes = remappedBytes
+                            changed = true
+                        }
+                        if (mapped != null && mapped != internalName) {
+                            outName = "$mapped.class"
+                            renamed++
+                        }
+                    }
+
+                    if (changed) { outBytes = bytes; transformed++ }
                 }
-                val outEntry = JarEntry(entry.name)
-                outEntry.time = entry.time
-                outEntry.method = if (entry.stored) ZipEntry.STORED else ZipEntry.DEFLATED
-                if (entry.stored) {
-                    val crc = CRC32().apply { update(outBytes) }
-                    outEntry.size = outBytes.size.toLong()
-                    outEntry.compressedSize = outBytes.size.toLong()
-                    outEntry.crc = crc.value
-                }
-                outJar.putNextEntry(outEntry)
-                outJar.write(outBytes)
-                outJar.closeEntry()
+                writeEntry(outJar, entry.name, entry.time, entry.stored, outBytes, outName)
+            }
+
+            // helper class：字符串加密开启且编译成功时打进 jar（避免与已有条目冲突）
+            if (helperBytes != null && entriesIn.none { it.name == "molt/jvm/StringFog.class" }) {
+                writeEntry(outJar, "molt/jvm/StringFog.class", 0L, false, helperBytes, "molt/jvm/StringFog.class")
             }
         }
-        return Result(classCount, transformed, methods)
+        return Result(classCount, transformed, methods, encrypted, renamed)
+    }
+
+    private fun countEncryptedStrings(bytes: ByteArray, config: DexStringEncryptionConfig): Int {
+        var count = 0
+        val reader = ClassReader(bytes)
+        reader.accept(object : org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+            override fun visitMethod(access: Int, name: String?, descriptor: String?, signature: String?, exceptions: Array<out String?>?): org.objectweb.asm.MethodVisitor? =
+                object : org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                    override fun visitLdcInsn(value: Any?) {
+                        if (value is String && DexStringEncryptor.shouldEncrypt(value, config)) count++
+                    }
+                }
+        }, 0)
+        return count
+    }
+
+    private fun writeEntry(
+        out: JarOutputStream, name: String, time: Long, stored: Boolean,
+        bytes: ByteArray, outName: String = name,
+    ) {
+        val e = JarEntry(outName)
+        e.time = time
+        e.method = if (stored) ZipEntry.STORED else ZipEntry.DEFLATED
+        if (stored) {
+            val crc = CRC32().apply { update(bytes) }
+            e.size = bytes.size.toLong(); e.compressedSize = bytes.size.toLong(); e.crc = crc.value
+        }
+        out.putNextEntry(e); out.write(bytes); out.closeEntry()
     }
 }

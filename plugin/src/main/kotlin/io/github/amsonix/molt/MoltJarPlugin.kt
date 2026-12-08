@@ -3,6 +3,7 @@ package io.github.amsonix.molt
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.bundling.Jar
 import org.gradle.kotlin.dsl.named
@@ -42,6 +43,11 @@ class MoltJarPlugin : Plugin<Project> {
             maxInstructions.set(ext.maxInstructions)
             maxBlocks.set(ext.maxBlocks)
             skipLoops.set(ext.skipLoops)
+            stringEncryptEnabled.set(ext.stringEncryptEnabled)
+            seed.set(ext.seed)
+            projectPackagePrefixes.set(ext.projectPackagePrefixes)
+            renameClasses.set(ext.renameClasses)
+            classMapping.set(ext.classMapping)
             outputs.upToDateWhen { false }
         }
         project.afterEvaluate {
@@ -71,4 +77,22 @@ abstract class MoltJarExtension @Inject constructor(project: Project) {
     val maxInstructions: Property<Int> = project.objects.property(Int::class.java).convention(120)
     val maxBlocks: Property<Int> = project.objects.property(Int::class.java).convention(12)
     val skipLoops: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
+
+    /** 字符串加密（opt-in）：LDC 密文化，StringFog helper 打进 jar。 */
+    val stringEncryptEnabled: Property<Boolean> =
+        project.objects.property(Boolean::class.java).convention(false)
+
+    /** 混淆 seed：决定密文 key；同一 seed 可复现。 */
+    val seed: Property<Int> = project.objects.property(Int::class.java).convention(7)
+
+    /** 工程包前缀（内部名，如 com/example）——只有这些包内的类参与字符串加密。 */
+    val projectPackagePrefixes: ListProperty<String> =
+        project.objects.listProperty(String::class.java).convention(emptyList())
+
+    /** 类名改名（opt-in，默认关——反射/ServiceLoader 风险，用户需自行 keep）。 */
+    val renameClasses: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
+
+    /** 显式类名映射（internal name -> internal name）；只改这里列出的类。 */
+    val classMapping: MapProperty<String, String> =
+        project.objects.mapProperty(String::class.java, String::class.java).convention(emptyMap())
 }

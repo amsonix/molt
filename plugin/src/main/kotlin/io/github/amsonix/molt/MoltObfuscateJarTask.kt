@@ -5,6 +5,7 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.file.RegularFile
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
@@ -43,6 +44,22 @@ abstract class MoltObfuscateJarTask : DefaultTask() {
     @get:Input
     abstract val skipLoops: Property<Boolean>
 
+    @get:Input
+    abstract val stringEncryptEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val renameClasses: Property<Boolean>
+
+    @get:Input
+    abstract val seed: Property<Int>
+
+    @get:Input
+    abstract val projectPackagePrefixes: ListProperty<String>
+
+    /** 显式类名映射：internal name -> internal name。renameClasses=true 时生效。 */
+    @get:Input
+    abstract val classMapping: MapProperty<String, String>
+
     @TaskAction
     fun obfuscate() {
         val config = JarClassObfuscator.Config(
@@ -52,6 +69,11 @@ abstract class MoltObfuscateJarTask : DefaultTask() {
             maxInstructions = maxInstructions.get(),
             maxBlocks = maxBlocks.get(),
             skipLoops = skipLoops.get(),
+            stringEncryptEnabled = stringEncryptEnabled.get(),
+            seed = seed.get(),
+            projectPackagePrefixes = projectPackagePrefixes.get(),
+            renameClasses = renameClasses.get(),
+            classMapping = classMapping.get(),
         )
         val result = JarClassObfuscator.obfuscate(
             inputJar.get().asFile,
@@ -60,7 +82,8 @@ abstract class MoltObfuscateJarTask : DefaultTask() {
         )
         logger.lifecycle(
             "molt: jar 混淆完成 classes=${result.classCount} " +
-                "平坦化方法=${result.methodCount} 改动类=${result.transformedCount}",
+                "平坦化方法=${result.methodCount} 加密字符串=${result.encryptedStrings} " +
+                "改名类=${result.renamedClasses} 改动类=${result.transformedCount}",
         )
     }
 }

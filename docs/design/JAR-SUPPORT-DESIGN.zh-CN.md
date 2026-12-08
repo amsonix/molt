@@ -157,3 +157,13 @@ target.plugins.withId("com.android.application") { ... }
 结论：JAR 通道现在真正做到"零 Android 仓库依赖"。
 
 **阶段 B 剩余**：类名改名/字符串加密（class 层）；未发布（1.5.0 未发）。
+
+### 阶段 B 剩余项实施记录（2026-12-08，类名改名 + 字符串加密已实施）
+
+- **字符串加密**：`JarStringFog` 用 JDK JavaCompiler 编译纯 Java `molt.jvm.StringFog`（d() 解密逻辑与 DexStringEncryptor 逐位一致、自包含密文）；`JarClassObfuscator` 复用 `AarStringEncryptVisitor` 对工程包内的 class 做 LDC 密文化，helper class 打进 jar。opt-in（`stringEncryptEnabled`）。
+- **类名改名**：ASM `ClassRemapper` + 用户显式 `classMapping`（internal name→internal name），opt-in 默认关（反射/ServiceLoader 风险用户自负）。关键修复：所有 class 都过 remapper（未映射名字保持不变），否则其他 class 对改名类的引用不会同步改写 → NoClassDefFoundError。
+- 真实 JVM 验证（2 个新测试，URLClassLoader 加载加密/改名后的 jar + 反射调用）：字符串解出原文、改名后引用同步且执行正常。
+- 全量单测 365/0、regression 40/0、AGP 四档矩阵 45/0。
+
+**molt-jar 通道现在提供 CFF + 字符串加密 + 类名改名三项 class 层混淆，零 Android/AGP 依赖。**
+未发布（1.5.0 未发）；JavaCompiler 依赖宿主 JDK（JRE 环境下字符串加密不可用，会自动跳过 helper）。
