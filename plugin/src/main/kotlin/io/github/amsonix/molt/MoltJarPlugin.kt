@@ -19,7 +19,10 @@ import javax.inject.Inject
 class MoltJarPlugin : Plugin<Project> {
 
     override fun apply(target: Project) {
-        val ext = target.extensions.create("moltJar", MoltJarExtension::class.java)
+        check(target.extensions.findByName("molt") == null) {
+            "molt-jar 与 molt(Android) 插件不能同时应用（extension 名冲突）"
+        }
+        val ext = target.extensions.create("molt", MoltJarExtension::class.java)
         listOf("java-library", "java").forEach { pluginId ->
             target.plugins.withId(pluginId) {
                 configureJar(target, ext)
