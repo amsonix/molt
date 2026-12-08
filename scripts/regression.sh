@@ -391,6 +391,48 @@ PY
   fi
 fi
 
+# ---------------------------------------------------------------- 3c. JVM/JAR 通道
+step "3c/6 JVM 通道：纯 java-library jar 混淆（CFF + 字符串加密 + 真 JVM 运行）"
+if "$GRADLEW" -p "$SAMPLE" :jvm:jar --rerun-tasks --console=plain \
+    > /tmp/molt-regression-jvm.log 2>&1; then
+  JVM_JAR="$SAMPLE/jvm/build/libs/jvm-1.0.0.jar"
+  if [ -f "$JVM_JAR" ]; then
+    ok "JAR 通道构建通过（:jvm:jar）"
+    if grep -qa "moltObfuscateJar" /tmp/molt-regression-jvm.log && grep -qa "molt: jar 混淆完成" /tmp/molt-regression-jvm.log; then
+      ok "moltObfuscateJar 任务触发（统一 id 分流到 JAR 通道）"
+    else
+      bad "moltObfuscateJar 未触发"
+    fi
+    if grep -qa "平坦化方法=[1-9]" /tmp/molt-regression-jvm.log; then
+      ok "CFF 平坦化生效（方法数 > 0）"
+    else
+      bad "CFF 未平坦化任何方法"
+    fi
+    if grep -qa "加密字符串=[1-9]" /tmp/molt-regression-jvm.log; then
+      ok "字符串加密生效（加密数 > 0）"
+    else
+      bad "字符串未加密"
+    fi
+    if unzip -l "$JVM_JAR" 2>/dev/null | grep -qa "molt/jvm/StringFog.class"; then
+      ok "StringFog helper 打入 jar"
+    else
+      bad "StringFog helper 缺失"
+    fi
+    if absent "$JVM_JAR" "hello-molt-jar-channel-secret" "明文不残留在 jar 字节码里"; then :; fi
+    # 真 JVM：直接运行混淆后的 jar，输出必须是原文明文（验证 helper d() 解密正确）
+    JVM_OUT=$(java -cp "$JVM_JAR" com.example.molt.jvm.Main 2>/dev/null)
+    if [ "$JVM_OUT" = "hello-molt-jar-channel-secret:positive" ]; then
+      ok "真 JVM 运行混淆 jar 解出明文"
+    else
+      bad "真 JVM 运行输出异常: $JVM_OUT"
+    fi
+  else
+    bad "JAR 通道产物缺失: $JVM_JAR"
+  fi
+else
+  bad "JAR 通道构建失败 → /tmp/molt-regression-jvm.log"
+fi
+
 # ---------------------------------------------------------------- 4. 整包 AAR
 step "4/6 library 整包（mode=merge）：fat AAR"
 if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \

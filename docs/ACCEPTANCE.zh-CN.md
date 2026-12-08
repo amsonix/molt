@@ -60,6 +60,8 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **G31** | 构建期完整性 | 生成 `integrity-report.txt`，含签名证书 SHA-256；可用 `expectedCertificateSha256` 钉死 | **A 类·自动**（transform 内置） | 报告 + `regression.sh` |
 | **G32** | ASM CFF（opt-in 稳定） | 默认 `skipLoops=true` 时候选 6、实平坦化 5、跳过循环 1（CffProbe.sum）；日志区分不支持/指令超限/块超限/分析失败/其他；DEX 基本块 3,453→3,480（+27）；keep-only 基线 top2 11/7 块→CFF 23/20 块；连续两次构建 DEX SHA-256 一致；Pixel 4 微基准：compute+clamp 2M 调用 12ms→23ms（约 1.9×），sum 200k 调用 3ms→14ms（约 4.7×）；AGP 矩阵 4/4 通过；真机 `cff=`/`cffsum=` 正确、无 `VerifyError` | **S 类·半自动**（sample 夹具 + 真机） | 见 §1.3 |
 
+| **G33** | JVM/JAR 通道 | `java-library` 应用统一 id `io.github.amsonix.molt` 自动分流到 `moltObfuscateJar`；CFF 平坦化 ≥1 个方法、字符串加密、`molt/jvm/StringFog.class` 打进 jar、jar 内无明文，且 `java -cp <jar> com.example.molt.jvm.Main` 输出原文明文 | **A 类·自动**（`regression.sh` 3c，无需设备/仅 JDK） | `sample/jvm` |
+
 **运行入口（本地一条命令）**：
 
 ```bash
