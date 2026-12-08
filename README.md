@@ -165,13 +165,13 @@ Artifacts land in `build/molt-aar/<variant>/` — the AAR, a POM, `r8-mapping.tx
 
 ### Pure JVM (`java-library` / `java`)
 
-Use the separate `io.github.amsonix.molt-jar` plugin id. It has **no Android/AGP dependency** — only `mavenLocal()/mavenCentral()/gradlePluginPortal()` are needed, no `google()` repo. It rewrites the project's `jar` output in place via the `moltObfuscateJar` task.
+Use the **same** `io.github.amsonix.molt` id — the plugin auto-dispatches by project type (Android → Android channels, `java-library`/`java` → JAR channel). The JAR channel has **no Android/AGP dependency** — only `mavenLocal()/mavenCentral()/gradlePluginPortal()` are needed, no `google()` repo. It rewrites the project's `jar` output in place via the `moltObfuscateJar` task.
 
 ```kotlin
 // build.gradle.kts
 plugins {
     `java-library`
-    id("io.github.amsonix.molt-jar") version "1.5.0"
+    id("io.github.amsonix.molt") version "1.5.0"
 }
 
 molt {

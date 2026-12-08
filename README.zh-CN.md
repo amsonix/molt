@@ -177,13 +177,13 @@ molt {
 
 **4. 纯 JVM 项目（`java-library` / `java`）**
 
-用独立的 plugin id `io.github.amsonix.molt-jar`，**无 Android/AGP 依赖**——仓库只需 `mavenLocal()/mavenCentral()/gradlePluginPortal()`，不需要 `google()`。它通过 `moltObfuscateJar` 任务原地改写项目的 `jar` 产物。
+用**同一个** `io.github.amsonix.molt` id——插件按项目类型自动分流（Android → Android 通道，`java-library`/`java` → JAR 通道）。JAR 通道**无 Android/AGP 依赖**——仓库只需 `mavenLocal()/mavenCentral()/gradlePluginPortal()`，不需要 `google()`。它通过 `moltObfuscateJar` 任务原地改写项目的 `jar` 产物。
 
 ```kotlin
 // build.gradle.kts
 plugins {
     `java-library`
-    id("io.github.amsonix.molt-jar") version "1.5.0"
+    id("io.github.amsonix.molt") version "1.5.0"
 }
 
 molt {

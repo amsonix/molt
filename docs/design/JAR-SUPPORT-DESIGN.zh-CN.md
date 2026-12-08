@@ -121,8 +121,9 @@ target.plugins.withId("com.android.application") { ... }
 常量池带 AGP 类型（ApplicationExtension 等），Gradle 生成 decorated class 时会解析，纯 java 项目
 连插件类都加载不了。改签名无效（Kotlin lambda 编译后的方法签名仍带 AGP 类型）。
 
-**最终方案**：独立 plugin id `io.github.amsonix.molt-jar` + 独立 `MoltJarPlugin` 类（纯 Gradle API，
-零 AGP 引用），与原 `io.github.amsonix.molt` 并存于同一 jar。用户按项目类型选 id。
+**最终方案**：统一 plugin id `io.github.amsonix.molt`，中性入口 `MoltPlugin`（零 AGP 引用）按项目类型
+用字符串 id 委托——Android → 内部 `molt-android`，`java-library`/`java` → 内部 `molt-jar`（纯 Gradle API）。
+用户只需记一个 id；`molt-jar`/`molt-android` 为内部实现 id。
 
 已交付：
 - `MoltJarPlugin` + `MoltJarExtension`（`molt { }` DSL：cffEnabled / includeClasses / excludeMethods / maxInstructions / maxBlocks / skipLoops）
