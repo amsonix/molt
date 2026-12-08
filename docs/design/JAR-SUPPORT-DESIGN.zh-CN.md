@@ -125,7 +125,7 @@ target.plugins.withId("com.android.application") { ... }
 零 AGP 引用），与原 `io.github.amsonix.molt` 并存于同一 jar。用户按项目类型选 id。
 
 已交付：
-- `MoltJarPlugin` + `MoltJarExtension`（`moltJar { }` DSL：cffEnabled / includeClasses / excludeMethods / maxInstructions / maxBlocks / skipLoops）
+- `MoltJarPlugin` + `MoltJarExtension`（`molt { }` DSL：cffEnabled / includeClasses / excludeMethods / maxInstructions / maxBlocks / skipLoops）
 - `MoltObfuscateJarTask` + `JarClassObfuscator`（纯 ASM，jar→jar，原地替换；先读后写避免流冲突）
 - 第二个 plugin id 注册在 build.gradle.kts
 - 3 个单测（CFF 真平坦化 / 非 class 条目保留 / 原地替换）
