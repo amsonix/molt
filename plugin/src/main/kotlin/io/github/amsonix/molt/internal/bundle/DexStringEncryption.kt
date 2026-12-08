@@ -74,12 +74,12 @@ internal object DexStringEncryptor {
     fun fogDescriptor(applicationId: String, seed: Int): String =
         "L${fogPackagePrefix(applicationId).replace('.', '/')}/${fogClassName(seed)};"
 
-    fun buildFogSource(applicationId: String, key: IntArray, seed: Int): String = """
-        package ${fogPackagePrefix(applicationId)};
-
-        public final class ${fogClassName(seed)} {
-            private static final int[] KEY = {${key.joinToString()}};
-
+    /**
+     * 解密方法体（唯一真相源）——Android 的 [buildFogSource] 与 JAR 通道的
+     * JarStringFog 都复用它，避免两处 d() 逻辑漂移导致解密失配。
+     * 与 [encrypt] 的密文格式严格对应：4-char 前缀 key + salt + 位置 XOR。
+     */
+    fun fogDecryptMethodSource(): String = """
             public static String d(String s) {
                 if (s == null) {
                     return null;
@@ -103,6 +103,15 @@ internal object DexStringEncryptor {
                 }
                 return new String(chars, 4, chars.length - 4);
             }
+    """.trimIndent()
+
+    fun buildFogSource(applicationId: String, key: IntArray, seed: Int): String = """
+        package ${fogPackagePrefix(applicationId)};
+
+        public final class ${fogClassName(seed)} {
+            private static final int[] KEY = {${key.joinToString()}};
+
+${fogDecryptMethodSource()}
         }
     """.trimIndent()
 
