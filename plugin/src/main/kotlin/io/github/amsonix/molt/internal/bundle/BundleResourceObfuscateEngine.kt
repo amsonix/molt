@@ -1,5 +1,7 @@
 package io.github.amsonix.molt.internal.bundle
 
+import io.github.amsonix.molt.internal.transform.StringEncryptionConfig
+
 import io.github.amsonix.molt.internal.reschiper.android.JarSigner
 import io.github.amsonix.molt.internal.reschiper.bundle.AppBundleAnalyzer
 import io.github.amsonix.molt.internal.reschiper.bundle.AppBundlePackager

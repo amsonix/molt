@@ -163,6 +163,42 @@ Artifacts land in `build/molt-aar/<variant>/` — the AAR, a POM, `r8-mapping.tx
 
 **Why package visibility is the premise for all of this, the eight options, how to declare the public surface, caveats and troubleshooting: [Library / SDK delivery](docs/LIBRARY.md).**
 
+### Pure JVM (`java-library` / `java`)
+
+Use the separate `io.github.amsonix.molt-jar` plugin id. It has **no Android/AGP dependency** — only `mavenLocal()/mavenCentral()/gradlePluginPortal()` are needed, no `google()` repo. It rewrites the project's `jar` output in place via the `moltObfuscateJar` task.
+
+```kotlin
+// build.gradle.kts
+plugins {
+    `java-library`
+    id("io.github.amsonix.molt-jar") version "1.5.0"
+}
+
+molt {
+    cffEnabled.set(true)                  // control-flow flattening (ASM)
+    includeClasses.set(listOf("com/example/internal/Foo"))  // internal names (slashes)
+
+    stringEncryptEnabled.set(true)       // LDC strings -> cipher + StringFog.d()
+    seed.set(7)                          // key seed, reproducible
+    projectPackagePrefixes.set(listOf("com/example"))  // only these packages get string encryption
+
+    renameClasses.set(true)              // opt-in: reflection/ServiceLoader risk is yours
+    classMapping.put("com/example/internal/Foo", "com/example/internal/Xa9")
+}
+```
+
+| Option | Default | Notes |
+|---|---|---|
+| `cffEnabled` | `true` | `includeClasses` uses internal names (`com/example/Foo`); empty = no classes flattened |
+| `stringEncryptEnabled` | `false` | A pure-Java `molt.jvm.StringFog` helper is compiled into the jar; needs a JDK at build time |
+| `projectPackagePrefixes` | empty | Only classes under these packages get string encryption |
+| `renameClasses` | `false` | ASM remap of explicitly mapped classes; all classes are re-written so references stay in sync |
+| `classMapping` | empty | `internal name -> internal name`; not auto-generated |
+
+`renameClasses` and string encryption can break reflection, `ServiceLoader`, serialization and config-driven class names — keep such classes out of `classMapping` / `projectPackagePrefixes`. The helper's `d()` method and the encryption format are shared with the Android channels (single source of truth in `StringEncryption`), so a single toolchain upgrade cannot desync them.
+
+Full design and stage notes: [JAR support design](docs/design/JAR-SUPPORT-DESIGN.zh-CN.md).
+
 ## Common configuration
 
 Daily use usually needs only the blocks below. **All options** (top-level, `resourceObfuscate` details, `verify*` / `failOn*`, etc.) are in [docs/CONFIG.md](docs/CONFIG.md).

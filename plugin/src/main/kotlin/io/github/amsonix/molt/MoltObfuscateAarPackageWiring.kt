@@ -1,4 +1,6 @@
 package io.github.amsonix.molt
+import io.github.amsonix.molt.internal.transform.StringEncryptor
+
 
 import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.variant.Variant
@@ -82,7 +84,7 @@ internal object MoltObfuscateAarPackageWiring {
             stringEncryptExcludePatterns.set(extension.stringEncrypt.excludePatterns)
             stringEncryptKeepStrings.set(extension.stringEncrypt.keepStrings)
             fogDescriptor.set(
-                io.github.amsonix.molt.internal.bundle.StringEncryptor.fogDescriptor(namespace, seed),
+                io.github.amsonix.molt.internal.transform.StringEncryptor.fogDescriptor(namespace, seed),
             )
             dexPerturbEnabled.set(extension.dexPerturb.enabled)
             dexPerturbIntensity.set(extension.dexPerturb.intensity)

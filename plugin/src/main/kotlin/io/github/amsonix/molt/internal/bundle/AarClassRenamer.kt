@@ -1,5 +1,12 @@
 package io.github.amsonix.molt.internal.bundle
 
+import io.github.amsonix.molt.internal.transform.StringEncryptionConfig
+import io.github.amsonix.molt.internal.transform.StringEncryptor
+import io.github.amsonix.molt.internal.transform.StringEncryptVisitor
+import io.github.amsonix.molt.internal.transform.PerturbVisitor
+import io.github.amsonix.molt.internal.transform.AssetsCallSiteVisitor
+import io.github.amsonix.molt.internal.transform.AarAssetsCallSiteConfig
+
 import io.github.amsonix.molt.internal.rename.RenameMapping
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassVisitor

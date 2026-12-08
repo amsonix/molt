@@ -1,4 +1,4 @@
-package io.github.amsonix.molt.internal.bundle
+package io.github.amsonix.molt.internal.transform
 
 import io.github.amsonix.molt.internal.mapping.R8MappingAliasExpander
 import io.github.amsonix.molt.internal.util.SeedRandom

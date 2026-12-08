@@ -3,9 +3,9 @@ package io.github.amsonix.molt
 import io.github.amsonix.molt.internal.bundle.AssetsEncryptConfig
 import io.github.amsonix.molt.internal.bundle.DexControlFlowConfig
 import io.github.amsonix.molt.internal.bundle.DexPerturbationConfig
-import io.github.amsonix.molt.internal.bundle.StringEncryptor
-import io.github.amsonix.molt.internal.bundle.StringEncryptionConfig
-import io.github.amsonix.molt.internal.bundle.StringEncryptConfigFactory
+import io.github.amsonix.molt.internal.transform.StringEncryptor
+import io.github.amsonix.molt.internal.transform.StringEncryptionConfig
+import io.github.amsonix.molt.internal.transform.StringEncryptConfigFactory
 import io.github.amsonix.molt.internal.bundle.ZipPostR8RenameProcessor
 import io.github.amsonix.molt.internal.mapping.R8MappingAliasExpander
 import io.github.amsonix.molt.internal.rename.RenameMapping

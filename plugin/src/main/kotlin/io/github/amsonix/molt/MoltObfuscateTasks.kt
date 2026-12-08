@@ -1,4 +1,6 @@
 package io.github.amsonix.molt
+import io.github.amsonix.molt.internal.transform.StringEncryptor
+
 
 import io.github.amsonix.molt.internal.util.MoltOutputPaths
 
@@ -262,18 +264,18 @@ abstract class MoltObfuscateGenerateFogTask : DefaultTask() {
         javaDir.mkdirs()
         val packageDir = File(
             javaDir,
-            io.github.amsonix.molt.internal.bundle.StringEncryptor
+            io.github.amsonix.molt.internal.transform.StringEncryptor
                 .fogPackagePrefix(applicationId.get()).replace('.', '/'),
         )
         packageDir.mkdirs()
         val fogSeed = seed.get()
         File(
             packageDir,
-            io.github.amsonix.molt.internal.bundle.StringEncryptor.fogClassName(fogSeed) + ".java",
+            io.github.amsonix.molt.internal.transform.StringEncryptor.fogClassName(fogSeed) + ".java",
         ).writeText(
-            io.github.amsonix.molt.internal.bundle.StringEncryptor.buildFogSource(
+            io.github.amsonix.molt.internal.transform.StringEncryptor.buildFogSource(
                 applicationId = applicationId.get(),
-                key = io.github.amsonix.molt.internal.bundle.StringEncryptor.deriveKey(fogSeed),
+                key = io.github.amsonix.molt.internal.transform.StringEncryptor.deriveKey(fogSeed),
                 seed = fogSeed,
             ),
         )

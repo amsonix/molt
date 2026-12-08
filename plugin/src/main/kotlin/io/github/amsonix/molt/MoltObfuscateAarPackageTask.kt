@@ -1,14 +1,14 @@
 package io.github.amsonix.molt
 
-import io.github.amsonix.molt.internal.bundle.AarAssetsCallSiteConfig
+import io.github.amsonix.molt.internal.transform.AarAssetsCallSiteConfig
 import io.github.amsonix.molt.internal.bundle.AarClassRenamer
 import io.github.amsonix.molt.internal.bundle.AssetsEncryptConfig
 import io.github.amsonix.molt.internal.bundle.AssetsProtectionConfig
 import io.github.amsonix.molt.internal.bundle.AssetsProtectionEngine
 import io.github.amsonix.molt.internal.bundle.DexPerturbationConfig
-import io.github.amsonix.molt.internal.bundle.StringEncryptor
-import io.github.amsonix.molt.internal.bundle.StringEncryptionConfig
-import io.github.amsonix.molt.internal.bundle.StringEncryptConfigFactory
+import io.github.amsonix.molt.internal.transform.StringEncryptor
+import io.github.amsonix.molt.internal.transform.StringEncryptionConfig
+import io.github.amsonix.molt.internal.transform.StringEncryptConfigFactory
 import io.github.amsonix.molt.internal.bundle.ZipAssetEncryptor
 import io.github.amsonix.molt.internal.bundle.ZipPostR8RenameProcessor
 import io.github.amsonix.molt.internal.bundle.AarResourceRenamer
