@@ -57,7 +57,7 @@ Use cases: raise the cost of reverse engineering / repackaging, protect resource
 | Term | Meaning |
 |------|---------|
 | AGP | Android Gradle Plugin |
-| R8 | Android code shrinker / obfuscator; Release must set `isMinifyEnabled = true` |
+| R8 | Android code shrinker / obfuscator. App channel: Release needs `isMinifyEnabled = true` for post-R8 rename. Library package channel: controlled by `aarPackage { minifyEnabled }` (default `false`), independent of AGP's own `minifyEnabled`. Library compile-time channel: not used |
 | Post-R8 | Artifact transform stage after R8 finishes and before the final APK/AAB is produced |
 | DEX | Android bytecode packaged into APK/AAB |
 | Utility class | Junk Code helper class with random methods/fields; not a manifest component; Manifest unchanged by default |
@@ -296,7 +296,7 @@ Run `./gradlew :app:moltPrintVariantPlan` to print flags and paths for each vari
 
 ## Notes
 
-1. **Release must enable R8** (`isMinifyEnabled = true`). Component / View rename patches DEX post-R8; skipped when minify is off.
+1. **R8 requirement depends on the channel.** App channel (APK/AAB): Release must set `isMinifyEnabled = true` — Component / View rename patches DEX after R8 and is skipped when minify is off. Library channels: compile-time mode (`aarPackage { mode = off }`, default) does not touch R8 at all; package mode runs R8 through `aarPackage { minifyEnabled = true }` (default `false`) — do **not** also enable AGP's own `minifyEnabled`.
 2. **Default build types**: default is `enabledBuildTypes = ["release"]` only. Add `debug`, `alpha`, or other custom build types explicitly when needed.
 3. **Junk** `profile` **≠ Manifest**: `light/medium/heavy` only scales utility classes; Manifest changes need `activityCountPerPackage` + `mergeJunkManifest`.
 4. **Keep before obfuscate**: put ad / Firebase / SDK-critical resources in `keep.xml`; enable `verifyApkKeep` / `verifyBundleKeep` when appropriate.
