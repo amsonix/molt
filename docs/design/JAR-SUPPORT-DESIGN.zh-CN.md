@@ -1,170 +1,95 @@
-# molt JAR 通道设计（方案，未实施）
+# molt JAR 通道设计说明（已交付）
 
-> 状态：**设计草案**。用户问"纯 JVM 项目（服务端/桌面/中间件）能否支持 JAR"，本文给出基于现有代码的可行性分析与实施方案。
-> 不是承诺排期；实施前需确认目标场景（见 §7）。
+> 状态：**已实现、已验收，未发布**（随 1.5.0 发布）。本文描述已交付的架构、能力与边界，不是排期草案。
+> 用法见 [README 的「纯 JVM 项目」章节](../../README.zh-CN.md)，验收标准见 [ACCEPTANCE G33](../ACCEPTANCE.zh-CN.md)。
 
-## 1. 结论先行
+## 1. 定位
 
-**能支持，且比想象中便宜**——因为 class 层引擎已经存在。
-**但不是"全能力支持"**：依赖 DEX / Android 资源的那批能力在 JAR 上结构性不可用。
+JAR 通道是 molt 的**纯 JVM 产品线**：为 `java-library` / `java` 项目的 `jar` 产物做 class 层混淆。
 
-核心发现：`AarClassRenamer.rewriteJar(inputJar, outputJar, ...)` 已经是 **jar → jar 的 ASM 变换引擎**，
-且内部已挂了字符串加密（`stringEncrypt`）、扰动（`perturb`）、assets 调用点改写（`assetsCallSite`）。
-`CffClassTransformer.transform(classBytes, ...)` 是**纯 ASM、class 进 class 出**，无 Android 依赖。
+- **零 Android / AGP 依赖**：构建只需 `mavenLocal()` / `mavenCentral()` / `gradlePluginPortal()`，不需要 `google()` 仓库。
+- **molt 的 class 层子集**，不是完整 molt：依赖 DEX / Android 资源的能力（组件/View 改名、资源与 arsc 混淆、assets 加密、基线 Profile、so 扫描、完整性校验）在 JAR 上结构性不可用。
+- **一个 id 自动分流**：用户只写 `io.github.amsonix.molt`，入口按项目类型委托到内部实现。
 
-所以 JAR 通道不是"从零实现 class 层工具"，而是：
-**复用现有 class 引擎 + 新增一条 Gradle 接入路径（java-library）+ 适配配置/产物路径 + 验证。**
+## 2. 架构
 
-## 2. 为什么现在不行
+### 2.1 统一入口与委托
 
-`MoltObfuscatePlugin.apply()` 只挂两个钩子：
+`io.github.amsonix.molt` 的实现类是 `MoltPlugin`——一个**零 AGP 引用**的中性入口。它按项目实际应用的插件，用**字符串 id** 委托：
 
-```
-target.plugins.withId("com.android.library") { ... }
-target.plugins.withId("com.android.application") { ... }
-```
-
-所有 wiring 都走 `androidComponents.onVariants`。纯 `java-library` / `java` 项目：
-- 不触发任何钩子 → 插件等于没应用
-- 没有 AGP variant → 现有 variant wiring 全部无法复用
-
-## 3. 能力清单（JAR 通道可用 / 不可用）
-
-| 能力 | JAR 支持 | 依据 / 备注 |
-|---|:---:|---|
-| 类名 / 方法名 / 字段名混淆 | ✅ | 复用 `AarClassRenamer` 的 ASM Remapper（去掉 R 类/resourceField 部分） |
-| 字符串加密 | ✅ | 复用 `replaceStringsConstString`（class 层），需去掉对 DEX FogAssets 描述符的依赖 |
-| 垃圾代码注入 | ✅ | 生成 .class 即可，不依赖 Manifest |
-| DEX 扰动（dexPerturb） | ⚠️ | 现有 `AarPerturbVisitor` 是 class 层，可复用；但 `dexPerturb` 名字/配置语义要区分 |
-| CFF 控制流平坦化 | ✅ | `CffClassTransformer` 纯 ASM，直接复用（含保守跳过策略） |
-| 组件 / View 改名 | ❌ | 需要 AndroidManifest + R 类 + DEX post-R8，JAR 无这些 |
-| dexControlFlow / L1 / L2 | ❌ | 基于 dexlib2 的 DEX 指令，JAR 无 DEX 阶段 |
-| 资源名 / arsc / styleable 混淆 | ❌ | JAR 无 Android 资源 / resources.arsc |
-| assets / res/raw 加密 | ❌ | JAR 无 assets / res（普通资源用 jar 条目，无运行期解密入口） |
-| Baseline Profile / Crashlytics mapping | ❌ | Android 产物概念 |
-| 构建期 so 扫描 / 完整性校验 | ❌ | APK/AAB 概念 |
-| 可验证性（单测/确定性/反向断言） | ✅ | 本项目的横向能力，JAR 通道同样适用 |
-
-**定位**：JAR 通道 = "molt 的 class 层子集"，不是完整 molt。
-
-## 4. 实施方案（分阶段）
-
-### 阶段 A：最小可用（先证明能跑通）
-
-1. **接入钩子**：`MoltObfuscatePlugin.apply()` 增加
-   ```
-   target.plugins.withId("java-library") { wireJarChannel(target) }
-   target.plugins.withId("java") { wireJarChannel(target) }   // 可选
-   ```
-2. **新 extension `jar { }`**（或复用顶层，但加 `jar.enabled`）：
-   - `enabled`（默认 false）
-   - `renameClasses`、`cff.enabled`、`stringEncrypt.enabled`、`junk.enabled`
-   - `include` / `exclude` 类匹配（正则）
-   - `seed`、`outputDir`（默认 `build/molt-jar/<sourceSet>/`）
-3. **新 task `MoltObfuscateJarTask`**：
-   - 输入：`jar` task 的输出（或 sourceSets 的 classes dirs）
-   - 处理：调用 `AarClassRenamer.rewriteJar()` 的 class 变换部分（拆出一个不依赖 R 类/资源的纯 class 变换入口）
-   - 输出：混淆后的 jar，替换 `jar` task 产物供下游消费
-4. **接入点**：`jar` task 的 `archiveFile` / `classes` 输出；用 `tasks.named("jar") { finalizedBy(...) }` 或 artifact transform。
-   **注意**：不能破坏 Gradle 的 up-to-date / cache —— 新 task 必须有完整 `@Input` / `@Output` 声明。
-5. **单测**：造 fixture jar（几个 .class），断言改名后类名变化、字符串不再明文、CFF 生效、可 `java -cp` 运行。
-
-### 阶段 B：能力补齐与边界
-
-- 拆出 `ClassTransformPipeline`：把 `AarClassRenamer.rewriteJar()` 里的 class 变换逻辑抽成独立函数，AAR 通道和 JAR 通道共用，避免两套实现漂移。
-- 字符串加密的 FogAssets 依赖解耦：JAR 没有 Android 的 `FogAssets`，需要生成纯 Java 的解密 helper（现有 `FogAssetsSource` 生成的是 Android 版）。
-- junk code：生成 .class 后要能被 jar 打包，且不引用 Android 类。
-- 映射输出：`class-mapping.txt`（原名→混淆名），供堆栈还原。
-
-### 阶段 C：可验证性（molt 差异化，必须做）
-
-- 反向断言：关掉 `jar.enabled` 产物回到基线；逐能力关掉能恢复对应变化。
-- 确定性：同 seed 同输入两次构建 jar 字节一致。
-- 运行验证：混淆后的 jar 能被真实 JVM 加载并跑通既有测试（用 sample JVM fixture 或真实项目）。
-- CI：接入 `regression.sh` 的 `--jar` 档 + `release-gate`。
-
-## 5. 关键风险与对策
-
-| 风险 | 对策 |
-|---|---|
-| **反射 / 序列化 / 配置驱动类名被改坏** | 这是 JVM 混淆的头号问题（Spring、Jackson、ServiceLoader、资源里的类名）。默认 `renameClasses=false`（opt-in），并强制 keep 规则：`META-INF/services/*`、注解、反射字符串。 |
-| **双层混淆**：JAR 被 Android app 消费时，app 端 molt 会再混淆一次 | 文档明确：JAR 通道与 app 通道不要同时开同类能力；提供"已混淆"标记供 app 端识别跳过。 |
-| **Gradle up-to-date / cache 破坏** | 新 task 完整声明 `@Input`/`@Output`；沿用现有 `MoltOutputPaths` 和增量策略。 |
-| **class 引擎漂移** | 抽取公共 `ClassTransformPipeline`，AAR/JAR 共用一套实现。 |
-| **Java 版本兼容** | ASM 已支持到 Java 21+；生成 class 的 major version 保持与输入一致。 |
-
-## 6. 工作量估计
-
-| 阶段 | 估计 | 说明 |
+| 项目类型 | 委托到（内部 id） | 实现类 |
 |---|---|---|
-| A 最小可用 | 2–3 天 | 接入 + 改名/CFF + 单测 |
-| B 能力补齐 | 3–5 天 | 引擎抽取、字符串加密解耦、junk、映射 |
-| C 可验证性 + CI | 2–3 天 | 反向断言、确定性、运行验证、CI |
-| **合计** | **约 1–2 周** | 与 AAR 通道从零实现同级（正如之前判断） |
+| `com.android.application` / `com.android.library` | `io.github.amsonix.molt-android` | `MoltObfuscatePlugin` |
+| `java-library` / `java` | `io.github.amsonix.molt-jar` | `MoltJarPlugin` |
 
-## 7. 必须先确认的问题（决定要不要做、怎么做）
+`molt-android` / `molt-jar` 是内部实现 id，用户不需直接使用（仍注册，向下兼容）。
 
-1. **目标场景**：纯 JVM 服务端/桌面/中间件？还是 Android 项目里的本地 JAR 依赖？
-   - 前者 → 本方案成立
-   - 后者 → 更合理是把 JAR 转 AAR，或让 AAR 通道吞并它，不该单独开 JAR 通道
-2. **最需要的能力**：类名混淆 / 字符串加密 / CFF / junk，优先级？
-3. **是否接受"class 层子集"定位**：不接受 DEX/资源那批能力（结构性不可行）。
-4. **反射重的框架**（Spring/Jackson 等）是否在目标项目里——决定 keep 策略复杂度。
+**为什么这样设计**：早期方案是"主插件加第三个 `withId` 分支"，但 `MoltObfuscatePlugin` 的类常量池引用 AGP 类型（`ApplicationExtension` 等），Gradle 为 `Plugin` 生成 decorated class 时会解析这些类型，纯 java 项目连插件类都加载不了。改方法签名无效（Kotlin lambda 编译后的方法签名仍带 AGP 类型）。中性入口 + 字符串 id 委托，使入口类的常量池不静态引用任何实现插件类。
 
-确认后再进入阶段 A。不建议在场景未明时动手——这等于盲开一条新产品线。
+两个插件不会同时应用到同一项目；`MoltJarPlugin` 用 `check` 防止 extension 名冲突。
 
----
+### 2.2 接入时机
 
-## 阶段 A 实施记录（2026-12-08，已实施）
+`MoltJarPlugin` 在 `plugins.withId("java-library"/"java")` 回调里注册 `moltObfuscateJar`，用 `afterEvaluate` 把 `jar` 归档接到该 task（`finalizedBy`）。
 
-**关键决策变更**：原方案"同一个 plugin id 加第三个 withId 分支"不可行——`MoltObfuscatePlugin` 类的方法
-常量池带 AGP 类型（ApplicationExtension 等），Gradle 生成 decorated class 时会解析，纯 java 项目
-连插件类都加载不了。改签名无效（Kotlin lambda 编译后的方法签名仍带 AGP 类型）。
+- `withId` 回调发生在用户 `molt { }` DSL 之前，因此**不在注册时读配置**；总开关 `enabled` 用 `onlyIf { ext.enabled.get() }` 在执行期判断（早期版本在注册时读，导致 `enabled=false` 失效，已修）。
+- task 输入输出同为 `jar` 归档（原地替换），关闭 up-to-date 检查；`JarClassObfuscator` 先全读入内存再写，避免流冲突。
 
-**最终方案**：统一 plugin id `io.github.amsonix.molt`，中性入口 `MoltPlugin`（零 AGP 引用）按项目类型
-用字符串 id 委托——Android → 内部 `molt-android`，`java-library`/`java` → 内部 `molt-jar`（纯 Gradle API）。
-用户只需记一个 id；`molt-jar`/`molt-android` 为内部实现 id。
+### 2.3 代码复用
 
-已交付：
-- `MoltJarPlugin` + `MoltJarExtension`（`molt { }` DSL：cffEnabled / includeClasses / excludeMethods / maxInstructions / maxBlocks / skipLoops）
-- `MoltObfuscateJarTask` + `JarClassObfuscator`（纯 ASM，jar→jar，原地替换；先读后写避免流冲突）
-- 第二个 plugin id 注册在 build.gradle.kts
-- 3 个单测（CFF 真平坦化 / 非 class 条目保留 / 原地替换）
-- wiring 用 afterEvaluate 延后（withId 回调里 named().configure / withType().configureEach 都会报非法配置）
+JAR 通道复用现有 class 层引擎，不重复实现：
 
-验证：单测 362/0、regression --fast 40/0、AGP 四档矩阵 45/0；真实 java-library fixture
-（`/tmp/jar-fixture`）跑通 `moltObfuscateJar`、BUILD SUCCESSFUL。
+| 能力 | 复用的现有代码 |
+|---|---|
+| CFF 控制流平坦化 | `CffClassTransformer.transform()` |
+| 字符串加密 visitor | `StringEncryptVisitor`（`internal/transform`） |
+| 密钥派生 / 字符串与类筛选 | `StringEncryptor.deriveKey/shouldEncrypt/shouldEncryptClass` |
+| 解密方法体 | `StringEncryption.fogDecryptMethodSource()`——Android 与 JAR 共用唯一真相源，避免与加密格式漂移 |
+| 配置类型 | `StringEncryptionConfig` |
+| 类名改名 | ASM `ClassRemapper`（外部库） |
 
-**已知局限（阶段 B 待办）**：
-- fixture 的简单方法被 CFF 保守跳过（平坦化 0）——CFF 既有 skip 策略，单测用复杂方法验证过能平坦化；不代表功能不可用
-- bundletool 依赖仍在插件 POM，纯 java 项目需 google() 仓库才能解析 classpath（阶段 B 应把 AGP 依赖 compileOnly 化或拆 jar）
-- 只做 CFF；类名改名/字符串加密属阶段 B
-- 未发布（1.4.0 已发布不能动，1.5.0 未发）
+未复用的两处是有意为之：jar 遍历 / CRC 写入（JAR 通道必须支持原地替换，与 AAR 的"两文件边读边写"模式不同）；简化 remapper（`AarClassRenamer` 的 remapper 绑定 Android `RenameMapping`，JAR 没有那套体系）。
 
-### 阶段 B 实施记录（2026-12-08，bundletool 解耦已实施）
+## 3. 能力矩阵
 
-**问题**：插件 POM 把 `com.android.tools.build:bundletool:1.17.2` 列为 implementation，
-纯 java 项目解析插件 classpath 时需要 google() 仓库，否则 `Could not find bundletool`。
+| 能力 | 支持 | 配置 | 说明 |
+|---|:---:|---|---|
+| CFF 控制流平坦化 | ✅ | `cffEnabled`、`includeClasses`、`excludeMethods`、`maxInstructions`、`maxBlocks`、`skipLoops` | 复用 `CffClassTransformer`，含保守跳过策略 |
+| 字符串加密 | ✅ | `stringEncryptEnabled`、`seed`、`projectPackagePrefixes` | LDC→cipher + 纯 Java `molt.jvm.StringFog.d()` helper 打进 jar |
+| 类名改名 | ✅ opt-in | `renameClasses`、`classMapping` | 显式 internal-name 映射；所有 class 过 remapper 以同步引用 |
+| 总开关 | ✅ | `enabled` | 执行期判断，`false` 时 task SKIPPED |
 
-**修法**：bundletool 改为 `compileOnly` + `testImplementation`（Android 通道运行时由 AGP 传递提供）。
-一行依赖声明变更，零代码改动。
+`molt { }` DSL 在 Android 与纯 JVM 项目里同名；两边的可用字段不同（JAR 通道只有上表这些）。
 
-**双向验证**：
-- 正向：compileOnly 版本 + fixture 仅 `mavenLocal() + gradlePluginPortal()`（无 google()）
-  → `moltObfuscateJar` 触发、BUILD SUCCESSFUL
-- 负向对照：implementation 版本 + 同样无 google() → `Could not find bundletool` 失败
-- 回归：单测 362/0、regression --fast 40/0、AGP 四档矩阵 45/0（Android 通道未受影响）
+## 4. 实现要点与已修问题
 
-结论：JAR 通道现在真正做到"零 Android 仓库依赖"。
+- **插件加载**：中性入口解决 AGP 类型耦合（§2.1）。
+- **配置时序**：`enabled` 改 `onlyIf` 执行期判断（§2.2）。
+- **Gradle 配置上下文**：`withId` 回调里 `named().configure` / `withType().configureEach` 会报"cannot be executed in the current context"；wiring 用 `afterEvaluate` 延后。
+- **原地替换**：`JarClassObfuscator` 先读全部条目再写，支持 `input == output`。
+- **引用同步**：类名改名必须让**所有** class 过 `ClassRemapper`（未映射名字保持不变），否则其他 class 对改名类的引用不会改写，运行时 `NoClassDefFoundError`。
+- **零 Android 依赖**：插件 POM 中 `bundletool` 由 `implementation` 改为 `compileOnly` + `testImplementation`；Android 通道由宿主 AGP 传递提供。正负对照：implementation 版本无 `google()` 报 `Could not find bundletool`，compileOnly 版本通过。
+- **解密真相源**：`JarStringFog` 的 helper 源码用 `StringEncryption.fogDecryptMethodSource()` 插值生成，不手写 `d()`（早期手写版已删除，避免漂移）。
 
-**阶段 B 剩余**：类名改名/字符串加密（class 层）；未发布（1.5.0 未发）。
+## 5. 安全边界（用户须知）
 
-### 阶段 B 剩余项实施记录（2026-12-08，类名改名 + 字符串加密已实施）
+- **类名改名是显式映射**，不自动生成短名；反射、`ServiceLoader`、序列化、配置驱动的类名需自行排除在 `classMapping` 之外。
+- **字符串加密只处理工程包**（`projectPackagePrefixes`）；helper 的 `d()` 与加密格式共用唯一真相源。
+- **字符串加密依赖宿主 JDK**：helper 由 JDK `JavaCompiler` 编译；JRE 环境下不可用，会自动跳过。
 
-- **字符串加密**：`JarStringFog` 用 JDK JavaCompiler 编译纯 Java `molt.jvm.StringFog`（d() 解密逻辑与 DexStringEncryptor 逐位一致、自包含密文）；`JarClassObfuscator` 复用 `AarStringEncryptVisitor` 对工程包内的 class 做 LDC 密文化，helper class 打进 jar。opt-in（`stringEncryptEnabled`）。
-- **类名改名**：ASM `ClassRemapper` + 用户显式 `classMapping`（internal name→internal name），opt-in 默认关（反射/ServiceLoader 风险用户自负）。关键修复：所有 class 都过 remapper（未映射名字保持不变），否则其他 class 对改名类的引用不会同步改写 → NoClassDefFoundError。
-- 真实 JVM 验证（2 个新测试，URLClassLoader 加载加密/改名后的 jar + 反射调用）：字符串解出原文、改名后引用同步且执行正常。
-- 全量单测 365/0、regression 40/0、AGP 四档矩阵 45/0。
+## 6. 验收
 
-**molt-jar 通道现在提供 CFF + 字符串加密 + 类名改名三项 class 层混淆，零 Android/AGP 依赖。**
-未发布（1.5.0 未发）；JavaCompiler 依赖宿主 JDK（JRE 环境下字符串加密不可用，会自动跳过 helper）。
+验收标准 [G33](../ACCEPTANCE.zh-CN.md)，入口 `sample/jvm`（纯 `java-library` 模块，开三项能力 + 真 JVM 运行入口）。
+
+`scripts/regression.sh` 的 3c 段共 **15 条断言**：
+
+- 核心：构建通过、`moltObfuscateJar` 触发、CFF 平坦化 > 0、字符串加密 > 0、`StringFog` 打进 jar、类名改名生效且旧类名消失、jar 内无明文、真 JVM 运行混淆 jar 解出明文、POM 零 Android 依赖。
+- 进阶 CFF 参数：`skipLoops`（循环方法被跳）、`maxInstructions` / `maxBlocks`（超限跳过）、`excludeMethods`（指定方法被排除）、`enabled=false`（task SKIPPED）、恢复默认配置。
+
+真 JVM 验证方式：`java -cp <jar> com.example.molt.jvm.Main` 输出原文明文；另有两个单测用 `URLClassLoader` 加载加密 / 改名后的 jar 并反射调用。
+
+## 7. 发布状态
+
+- 代码、单测、文档、验收均完成；main 分支 HEAD 见 git log。
+- **未发布**：1.5.0 尚未发版；tag `1.4.0` 不动。
+- Java 侧 CFF fixture 的简单方法被保守 skip 策略跳过（复杂方法单测已验证可平坦化）——这是既有安全策略，非功能失效。
