@@ -165,18 +165,25 @@ gradlePlugin {
     plugins {
         create("molt") {
             id = "io.github.amsonix.molt"
-            implementationClass = "io.github.amsonix.molt.MoltObfuscatePlugin"
+            implementationClass = "io.github.amsonix.molt.MoltPlugin"
             displayName = "Molt"
             description =
-                "Android build-time code & resource obfuscation: junk code, resource overlay, arsc, post-R8 component/view rename."
-            tags.set(listOf("android", "obfuscation", "protection", "molt"))
+                "Build-time code & resource obfuscation for Android and pure JVM projects. One id, auto-dispatches by project type."
+            tags.set(listOf("android", "jvm", "obfuscation", "protection", "molt"))
+        }
+        // 内部实现 id：由 MoltPlugin 按项目类型委托，用户无需直接使用。
+        create("moltAndroid") {
+            id = "io.github.amsonix.molt-android"
+            implementationClass = "io.github.amsonix.molt.MoltObfuscatePlugin"
+            displayName = "Molt Android"
+            description = "Internal implementation for Android projects (use io.github.amsonix.molt)."
+            tags.set(listOf("android", "obfuscation", "molt"))
         }
         create("moltJar") {
             id = "io.github.amsonix.molt-jar"
             implementationClass = "io.github.amsonix.molt.MoltJarPlugin"
             displayName = "Molt for JVM"
-            description =
-                "Pure-JVM jar class obfuscation: ASM control-flow flattening, no Android/AGP dependency."
+            description = "Internal implementation for pure JVM projects (use io.github.amsonix.molt)."
             tags.set(listOf("jvm", "java", "obfuscation", "molt"))
         }
     }
