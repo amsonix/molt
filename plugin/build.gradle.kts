@@ -168,6 +168,14 @@ gradlePlugin {
                 "Android build-time code & resource obfuscation: junk code, resource overlay, arsc, post-R8 component/view rename."
             tags.set(listOf("android", "obfuscation", "protection", "molt"))
         }
+        create("moltJar") {
+            id = "io.github.amsonix.molt-jar"
+            implementationClass = "io.github.amsonix.molt.MoltJarPlugin"
+            displayName = "Molt for JVM"
+            description =
+                "Pure-JVM jar class obfuscation: ASM control-flow flattening, no Android/AGP dependency."
+            tags.set(listOf("jvm", "java", "obfuscation", "molt"))
+        }
     }
 }
 

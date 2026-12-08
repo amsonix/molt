@@ -1,0 +1,66 @@
+package io.github.amsonix.molt
+
+import io.github.amsonix.molt.internal.jar.JarClassObfuscator
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.RegularFile
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.TaskAction
+import org.gradle.work.DisableCachingByDefault
+
+/**
+ * JAR 通道（1.5.0）：对 java-library / java 项目产出的 jar 做 class 层混淆。
+ * 当前阶段复用 CFF；改名/字符串加密属阶段 B。
+ */
+@DisableCachingByDefault(because = "CFF output depends on ASM frames")
+abstract class MoltObfuscateJarTask : DefaultTask() {
+
+    @get:InputFile
+    abstract val inputJar: RegularFileProperty
+
+    @get:OutputFile
+    abstract val outputJar: RegularFileProperty
+
+    @get:Input
+    abstract val cffEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val includeClasses: ListProperty<String>
+
+    @get:Input
+    abstract val excludeMethods: ListProperty<String>
+
+    @get:Input
+    abstract val maxInstructions: Property<Int>
+
+    @get:Input
+    abstract val maxBlocks: Property<Int>
+
+    @get:Input
+    abstract val skipLoops: Property<Boolean>
+
+    @TaskAction
+    fun obfuscate() {
+        val config = JarClassObfuscator.Config(
+            cffEnabled = cffEnabled.get(),
+            includeClasses = includeClasses.get().toSet(),
+            excludeMethods = excludeMethods.get().map { Regex(it) },
+            maxInstructions = maxInstructions.get(),
+            maxBlocks = maxBlocks.get(),
+            skipLoops = skipLoops.get(),
+        )
+        val result = JarClassObfuscator.obfuscate(
+            inputJar.get().asFile,
+            outputJar.get().asFile,
+            config,
+        )
+        logger.lifecycle(
+            "molt: jar 混淆完成 classes=${result.classCount} " +
+                "平坦化方法=${result.methodCount} 改动类=${result.transformedCount}",
+        )
+    }
+}

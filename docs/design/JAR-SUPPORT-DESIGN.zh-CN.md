@@ -112,3 +112,30 @@ target.plugins.withId("com.android.application") { ... }
 4. **反射重的框架**（Spring/Jackson 等）是否在目标项目里——决定 keep 策略复杂度。
 
 确认后再进入阶段 A。不建议在场景未明时动手——这等于盲开一条新产品线。
+
+---
+
+## 阶段 A 实施记录（2026-12-08，已实施）
+
+**关键决策变更**：原方案"同一个 plugin id 加第三个 withId 分支"不可行——`MoltObfuscatePlugin` 类的方法
+常量池带 AGP 类型（ApplicationExtension 等），Gradle 生成 decorated class 时会解析，纯 java 项目
+连插件类都加载不了。改签名无效（Kotlin lambda 编译后的方法签名仍带 AGP 类型）。
+
+**最终方案**：独立 plugin id `io.github.amsonix.molt-jar` + 独立 `MoltJarPlugin` 类（纯 Gradle API，
+零 AGP 引用），与原 `io.github.amsonix.molt` 并存于同一 jar。用户按项目类型选 id。
+
+已交付：
+- `MoltJarPlugin` + `MoltJarExtension`（`moltJar { }` DSL：cffEnabled / includeClasses / excludeMethods / maxInstructions / maxBlocks / skipLoops）
+- `MoltObfuscateJarTask` + `JarClassObfuscator`（纯 ASM，jar→jar，原地替换；先读后写避免流冲突）
+- 第二个 plugin id 注册在 build.gradle.kts
+- 3 个单测（CFF 真平坦化 / 非 class 条目保留 / 原地替换）
+- wiring 用 afterEvaluate 延后（withId 回调里 named().configure / withType().configureEach 都会报非法配置）
+
+验证：单测 362/0、regression --fast 40/0、AGP 四档矩阵 45/0；真实 java-library fixture
+（`/tmp/jar-fixture`）跑通 `moltObfuscateJar`、BUILD SUCCESSFUL。
+
+**已知局限（阶段 B 待办）**：
+- fixture 的简单方法被 CFF 保守跳过（平坦化 0）——CFF 既有 skip 策略，单测用复杂方法验证过能平坦化；不代表功能不可用
+- bundletool 依赖仍在插件 POM，纯 java 项目需 google() 仓库才能解析 classpath（阶段 B 应把 AGP 依赖 compileOnly 化或拆 jar）
+- 只做 CFF；类名改名/字符串加密属阶段 B
+- 未发布（1.4.0 已发布不能动，1.5.0 未发）
