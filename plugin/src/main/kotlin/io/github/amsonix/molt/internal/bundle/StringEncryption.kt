@@ -26,7 +26,7 @@ import java.io.File
  * [encryptableR8Types]：R8 改名后属于工程包（projectPackagePrefixes）的类描述符集合，
  * 由 [StringEncryptConfigFactory] 按 R8 mapping 的 original 名计算。
  */
-internal data class DexStringEncryptionConfig(
+internal data class StringEncryptionConfig(
     val fogDescriptor: String,
     val key: IntArray,
     val encryptableR8Types: Set<String>,
@@ -41,7 +41,7 @@ internal data class DexStringEncryptionConfig(
  * `const-string-jumbo` + `invoke-static Fog.d` + `move-result-object`（复用同一寄存器）。
  * 与组件/View 改名共用同一趟 dexlib2 重建（见 [DexBinaryPatchWriter]）。
  */
-internal object DexStringEncryptor {
+internal object StringEncryptor {
 
     /** 类全名形态（反射/Intent 组件名等，不可加密）。 */
     private val CLASS_NAME = Regex("""^[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)+$""")
@@ -145,7 +145,7 @@ ${fogDecryptMethodSource()}
         return String(prefix) + String(chars)
     }
 
-    fun shouldEncrypt(string: String, config: DexStringEncryptionConfig): Boolean {
+    fun shouldEncrypt(string: String, config: StringEncryptionConfig): Boolean {
         if (string.isEmpty() || string.length < config.minLength) return false
         if (config.keepStrings.any { it.containsMatchIn(string) }) return false
         if (CLASS_NAME.matches(string) || DESCRIPTOR.matches(string)) return false
@@ -155,7 +155,7 @@ ${fogDecryptMethodSource()}
     }
 
     /** 类是否参与加密：R8 改名后属工程包（[encryptableR8Types]），或未被 R8 改名且仍带工程包前缀（keep 类）。 */
-    fun shouldEncryptClass(classType: String, config: DexStringEncryptionConfig): Boolean {
+    fun shouldEncryptClass(classType: String, config: StringEncryptionConfig): Boolean {
         if (config.encryptableR8Types.contains(classType)) return true
         val dotName = classType.removePrefix("L").removeSuffix(";").replace('/', '.')
         for (prefix in config.projectPackagePrefixes) {
@@ -166,7 +166,7 @@ ${fogDecryptMethodSource()}
     }
 
     /** classDef 为 DexRewriter 改写后的（lazy，类型已改名）；只对需加密的类做字符串替换。 */
-    fun rewriteClassStrings(classDef: ClassDef, config: DexStringEncryptionConfig): ClassDef {
+    fun rewriteClassStrings(classDef: ClassDef, config: StringEncryptionConfig): ClassDef {
         val direct = classDef.directMethods.map { rewriteMethod(it, config) }
         val virtual = classDef.virtualMethods.map { rewriteMethod(it, config) }
         return ImmutableClassDef(
@@ -183,7 +183,7 @@ ${fogDecryptMethodSource()}
         )
     }
 
-    private fun rewriteMethod(method: Method, config: DexStringEncryptionConfig): Method {
+    private fun rewriteMethod(method: Method, config: StringEncryptionConfig): Method {
         val implementation = method.implementation ?: return method
         val rewritten = rewriteImplementation(implementation, config) ?: return method
         return ImmutableMethod(
@@ -200,7 +200,7 @@ ${fogDecryptMethodSource()}
 
     private fun rewriteImplementation(
         implementation: MethodImplementation,
-        config: DexStringEncryptionConfig,
+        config: StringEncryptionConfig,
     ): MethodImplementation? {
         // 用 dexlib2 builder 重写：构造时所有分支/switch/try/debug 偏移都已转为 Label 引用，
         // 插入指令后 getInstructions()/getTryBlocks() 触发 fixInstructions() 自动重算全部偏移。

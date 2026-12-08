@@ -1,8 +1,8 @@
 package io.github.amsonix.molt.internal.jar
 
-import io.github.amsonix.molt.internal.bundle.AarStringEncryptVisitor
-import io.github.amsonix.molt.internal.bundle.DexStringEncryptor
-import io.github.amsonix.molt.internal.bundle.DexStringEncryptionConfig
+import io.github.amsonix.molt.internal.bundle.StringEncryptVisitor
+import io.github.amsonix.molt.internal.bundle.StringEncryptor
+import io.github.amsonix.molt.internal.bundle.StringEncryptionConfig
 import io.github.amsonix.molt.internal.cff.CffClassTransformer
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassWriter
@@ -20,7 +20,7 @@ import java.util.zip.ZipEntry
  *
  * 三类变换，全部可选：
  *  - CFF：按 include 列表做控制流平坦化（复用 CffClassTransformer）
- *  - 字符串加密：LDC(String) → cipher + StringFog.d()（复用 AarStringEncryptVisitor），
+ *  - 字符串加密：LDC(String) → cipher + StringFog.d()（复用 StringEncryptVisitor），
  *    helper class 由 JarStringFog 编译后打进 jar
  *  - 类名改名：ASM ClassRemapper，opt-in（默认关——反射/ServiceLoader 风险）
  *
@@ -61,9 +61,9 @@ internal object JarClassObfuscator {
             }
         }
 
-        val encryptConfig = if (config.stringEncryptEnabled) DexStringEncryptionConfig(
+        val encryptConfig = if (config.stringEncryptEnabled) StringEncryptionConfig(
             fogDescriptor = JarStringFog.DESCRIPTOR,
-            key = DexStringEncryptor.deriveKey(config.seed),
+            key = StringEncryptor.deriveKey(config.seed),
             encryptableR8Types = emptySet(),
             projectPackagePrefixes = config.projectPackagePrefixes,
             excludeClassPatterns = emptyList(),
@@ -108,11 +108,11 @@ internal object JarClassObfuscator {
                     // 2) 字符串加密（只对工程包内的类）
                     if (encryptConfig != null && helperBytes != null) {
                         val classType = "L${ClassReader(bytes).className};"
-                        if (DexStringEncryptor.shouldEncryptClass(classType, encryptConfig)) {
+                        if (StringEncryptor.shouldEncryptClass(classType, encryptConfig)) {
                             val before = bytes
                             val writer = ClassWriter(ClassWriter.COMPUTE_MAXS)
                             ClassReader(before).accept(
-                                AarStringEncryptVisitor(writer, encryptConfig, JarStringFog.DESCRIPTOR, true), 0,
+                                StringEncryptVisitor(writer, encryptConfig, JarStringFog.DESCRIPTOR, true), 0,
                             )
                             bytes = writer.toByteArray()
                             if (!bytes.contentEquals(before)) {
@@ -154,14 +154,14 @@ internal object JarClassObfuscator {
         return Result(classCount, transformed, methods, encrypted, renamed)
     }
 
-    private fun countEncryptedStrings(bytes: ByteArray, config: DexStringEncryptionConfig): Int {
+    private fun countEncryptedStrings(bytes: ByteArray, config: StringEncryptionConfig): Int {
         var count = 0
         val reader = ClassReader(bytes)
         reader.accept(object : org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
             override fun visitMethod(access: Int, name: String?, descriptor: String?, signature: String?, exceptions: Array<out String?>?): org.objectweb.asm.MethodVisitor? =
                 object : org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9) {
                     override fun visitLdcInsn(value: Any?) {
-                        if (value is String && DexStringEncryptor.shouldEncrypt(value, config)) count++
+                        if (value is String && StringEncryptor.shouldEncrypt(value, config)) count++
                     }
                 }
         }, 0)

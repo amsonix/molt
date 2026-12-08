@@ -14,7 +14,7 @@ import java.io.File
  */
 class RealDexRegressionTest {
 
-    private val config = DexStringEncryptionConfig(
+    private val config = StringEncryptionConfig(
         fogDescriptor = "Lcom/example/app/shell/fog/Fog;",
         key = intArrayOf(0x1234, 0x5678, 0x9abc, 0xdef0),
         encryptableR8Types = setOf("Lak/d;"),
@@ -38,7 +38,7 @@ class RealDexRegressionTest {
         val method = (cls.directMethods + cls.virtualMethods).single { it.name == "invokeSuspend" }
         val impl = method.implementation!!
 
-        val rewritten = DexStringEncryptor.rewriteClassStrings(cls, config)
+        val rewritten = StringEncryptor.rewriteClassStrings(cls, config)
         val outMethod = (rewritten.directMethods + rewritten.virtualMethods).single { it.name == "invokeSuspend" }
         val outImpl = outMethod.implementation!!
         println("orig try: " + impl.tryBlocks.map { "0x${Integer.toHexString(it.startCodeAddress)},${it.codeUnitCount}" })

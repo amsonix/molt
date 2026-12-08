@@ -33,7 +33,7 @@ internal object ZipPostR8RenameProcessor {
         /** glob：匹配 zip entry 名则跳过 layout XML 改写与残留类名校验。 */
         val excludeResXmlEntryPatterns: List<String> = emptyList(),
         /** post-R8 DEX 字符串加密；null = 关闭。 */
-        val stringEncrypt: DexStringEncryptionConfig? = null,
+        val stringEncrypt: StringEncryptionConfig? = null,
         /** post-R8 DEX 垃圾指令注入；null = 关闭。 */
         val dexPerturb: DexPerturbationConfig? = null,
         /** post-R8 控制流混淆（指令替换 + 不透明谓词）；null = 关闭。 */

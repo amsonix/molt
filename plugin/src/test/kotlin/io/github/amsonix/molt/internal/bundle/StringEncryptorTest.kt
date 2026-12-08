@@ -24,9 +24,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 
-class DexStringEncryptorTest {
+class StringEncryptorTest {
 
-    private val config = DexStringEncryptionConfig(
+    private val config = StringEncryptionConfig(
         fogDescriptor = "Lcom/example/app/shell/fog/Fog;",
         key = intArrayOf(1, 2, 3, 4),
         encryptableR8Types = setOf("Lcom/example/app/renamed/a;"),
@@ -38,18 +38,18 @@ class DexStringEncryptorTest {
     @Test
     fun encrypt_fogDecrypt_roundTrip_andDeduplicating_andPerPlaintextKey() {
         val plain = "user_token_12345"
-        val cipher = DexStringEncryptor.encrypt(plain, config.key)
+        val cipher = StringEncryptor.encrypt(plain, config.key)
         assertFalse("cipher must differ from plaintext", cipher == plain)
         assertEquals("fogDecrypt must restore plaintext", plain, fogDecrypt(cipher))
 
         assertEquals(
             "identical plaintext must produce identical ciphertext (string pool dedup)",
-            DexStringEncryptor.encrypt(plain, config.key),
-            DexStringEncryptor.encrypt(plain, config.key),
+            StringEncryptor.encrypt(plain, config.key),
+            StringEncryptor.encrypt(plain, config.key),
         )
 
         // 每明文独立 key：不同明文 -> 密文前缀 key 不同。
-        val other = DexStringEncryptor.encrypt("another_message", config.key)
+        val other = StringEncryptor.encrypt("another_message", config.key)
         assertTrue(
             "different plaintexts must embed different keys",
             cipher.take(4) != other.take(4),
@@ -59,7 +59,7 @@ class DexStringEncryptorTest {
     @Test
     fun buildFogSource_decryptLoopAlignsToPlaintextIndex() {
         val key = intArrayOf(0x1234, 0x5678, 0x9ABC, 0xDEF0)
-        val source = DexStringEncryptor.buildFogSource("com.example.app", key, 42)
+        val source = StringEncryptor.buildFogSource("com.example.app", key, 42)
         assertTrue(
             "解密循环位置项必须用明文索引 plainIndex（encrypt 按明文位置派生）",
             source.contains("plainIndex & 0xFF"),
@@ -87,23 +87,23 @@ class DexStringEncryptorTest {
     @Test
     fun shouldEncrypt_skipsClassNamesDescriptorsIdentifiersPathsAndKeepList() {
         val encryptable = "visit vip page"
-        assertTrue(DexStringEncryptor.shouldEncrypt(encryptable, config))
+        assertTrue(StringEncryptor.shouldEncrypt(encryptable, config))
 
-        assertFalse(DexStringEncryptor.shouldEncrypt("com.example.app.MainActivity", config))
-        assertFalse(DexStringEncryptor.shouldEncrypt("Lcom/example/app/MainActivity;", config))
-        assertFalse(DexStringEncryptor.shouldEncrypt("userId", config))
-        assertFalse(DexStringEncryptor.shouldEncrypt("/data/data/com.example.app/cache", config))
-        assertFalse(DexStringEncryptor.shouldEncrypt("KEEP_REFERENCE_TARGET", config))
-        assertFalse(DexStringEncryptor.shouldEncrypt("ab", config))
-        assertFalse(DexStringEncryptor.shouldEncrypt("", config))
+        assertFalse(StringEncryptor.shouldEncrypt("com.example.app.MainActivity", config))
+        assertFalse(StringEncryptor.shouldEncrypt("Lcom/example/app/MainActivity;", config))
+        assertFalse(StringEncryptor.shouldEncrypt("userId", config))
+        assertFalse(StringEncryptor.shouldEncrypt("/data/data/com.example.app/cache", config))
+        assertFalse(StringEncryptor.shouldEncrypt("KEEP_REFERENCE_TARGET", config))
+        assertFalse(StringEncryptor.shouldEncrypt("ab", config))
+        assertFalse(StringEncryptor.shouldEncrypt("", config))
     }
 
     @Test
     fun shouldEncryptClass_matchesKeptPrefixAndR8MappedTypes_butHonorsExcludes() {
-        assertTrue("kept class under prefix must encrypt", DexStringEncryptor.shouldEncryptClass("Lcom/example/app/Main;", config))
-        assertTrue("R8-mapped project type must encrypt", DexStringEncryptor.shouldEncryptClass("Lcom/example/app/renamed/a;", config))
-        assertFalse("debug class must be excluded", DexStringEncryptor.shouldEncryptClass("Lcom/example/app/debug/Tools;", config))
-        assertFalse("library class outside prefix must not encrypt", DexStringEncryptor.shouldEncryptClass("Lcom/other/lib/Thing;", config))
+        assertTrue("kept class under prefix must encrypt", StringEncryptor.shouldEncryptClass("Lcom/example/app/Main;", config))
+        assertTrue("R8-mapped project type must encrypt", StringEncryptor.shouldEncryptClass("Lcom/example/app/renamed/a;", config))
+        assertFalse("debug class must be excluded", StringEncryptor.shouldEncryptClass("Lcom/example/app/debug/Tools;", config))
+        assertFalse("library class outside prefix must not encrypt", StringEncryptor.shouldEncryptClass("Lcom/other/lib/Thing;", config))
     }
 
     @Test

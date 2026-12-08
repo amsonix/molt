@@ -28,7 +28,7 @@ internal object BundleResourceObfuscateEngine {
         val signing: SigningConfigSnapshot,
         val componentMapping: RenameMapping? = null,
         val viewMapping: RenameMapping? = null,
-        val stringEncrypt: DexStringEncryptionConfig? = null,
+        val stringEncrypt: StringEncryptionConfig? = null,
         val axmlStrictMode: Boolean = false,
         val projectPackagePrefixes: List<String> = emptyList(),
         val excludeResXmlEntryPatterns: List<String> = emptyList(),

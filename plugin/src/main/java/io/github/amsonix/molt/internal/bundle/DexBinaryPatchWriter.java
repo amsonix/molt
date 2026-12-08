@@ -46,7 +46,7 @@ final class DexBinaryPatchWriter {
             byte[] input,
             RenameMapping mapping,
             Set<String> publicClassDescriptors,
-            DexStringEncryptionConfig stringConfig
+            StringEncryptionConfig stringConfig
     ) throws IOException {
         return patch(input, mapping, publicClassDescriptors, stringConfig, null, null, null);
     }
@@ -55,7 +55,7 @@ final class DexBinaryPatchWriter {
             byte[] input,
             RenameMapping mapping,
             Set<String> publicClassDescriptors,
-            DexStringEncryptionConfig stringConfig,
+            StringEncryptionConfig stringConfig,
             DexPerturbationConfig dexPerturb
     ) throws IOException {
         return patch(input, mapping, publicClassDescriptors, stringConfig, dexPerturb, null, null);
@@ -65,7 +65,7 @@ final class DexBinaryPatchWriter {
             byte[] input,
             RenameMapping mapping,
             Set<String> publicClassDescriptors,
-            DexStringEncryptionConfig stringConfig,
+            StringEncryptionConfig stringConfig,
             DexPerturbationConfig dexPerturb,
             AssetsEncryptConfig assetsEncrypt,
             BuildLog log
@@ -86,7 +86,7 @@ final class DexBinaryPatchWriter {
             byte[] input,
             RenameMapping mapping,
             Set<String> publicClassDescriptors,
-            DexStringEncryptionConfig stringConfig,
+            StringEncryptionConfig stringConfig,
             DexPerturbationConfig dexPerturb,
             AssetsEncryptConfig assetsEncrypt,
             DexControlFlowConfig controlFlow,
@@ -137,8 +137,8 @@ final class DexBinaryPatchWriter {
                 rewritten = DexPerturber.INSTANCE.rewriteClass(rewritten, dexPerturb);
             }
             if (stringConfig != null
-                    && DexStringEncryptor.INSTANCE.shouldEncryptClass(classDef.getType(), stringConfig)) {
-                rewritten = DexStringEncryptor.INSTANCE.rewriteClassStrings(rewritten, stringConfig);
+                    && StringEncryptor.INSTANCE.shouldEncryptClass(classDef.getType(), stringConfig)) {
+                rewritten = StringEncryptor.INSTANCE.rewriteClassStrings(rewritten, stringConfig);
             }
             if (assetsEncrypt != null) {
                 rewritten = DexAssetEncryptor.INSTANCE.rewriteClass(rewritten, assetsEncrypt);
@@ -196,13 +196,13 @@ final class DexBinaryPatchWriter {
 
     private static boolean containsEncryptableClass(
             DexBackedDexFile dexFile,
-            DexStringEncryptionConfig stringConfig
+            StringEncryptionConfig stringConfig
     ) {
         if (stringConfig == null) {
             return false;
         }
         for (ClassDef classDef : dexFile.getClasses()) {
-            if (DexStringEncryptor.INSTANCE.shouldEncryptClass(classDef.getType(), stringConfig)) {
+            if (StringEncryptor.INSTANCE.shouldEncryptClass(classDef.getType(), stringConfig)) {
                 return true;
             }
         }
