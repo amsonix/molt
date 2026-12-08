@@ -66,7 +66,7 @@
 | 术语 | 含义 |
 |------|------|
 | AGP | Android Gradle Plugin，Android 构建插件 |
-| R8 | Android 官方代码压缩与混淆工具；Release 需开启 `isMinifyEnabled` |
+| R8 | Android 官方代码压缩与混淆工具。app 通道：Release 需开 `isMinifyEnabled` 才有 post-R8 改类名；library package 通道：由 `aarPackage { minifyEnabled }` 控制（默认 `false`），与 AGP 自身的 `minifyEnabled` 无关；library compile-time 通道：不涉及 R8 |
 | R8 完成后 | R8 跑完、APK/AAB 最终打包前的产物变换阶段（文档中曾写作 post-R8） |
 | DEX | Android 字节码，打进 APK/AAB 的可执行代码 |
 | utility 类 | Junk Code 生成的普通 Java 工具类，仅含随机方法/字段；不声明 Activity 等组件，默认不写 Manifest |
@@ -314,7 +314,7 @@ library 的输出根目录：`<library>/build/molt/<variant>/`（避免与 app �
 
 ## 注意事项
 
-1. **Release 必须开启 R8**（`isMinifyEnabled = true`），Component / View 改类名在 R8 完成后 patch DEX，无混淆则跳过。
+1. **是否需要 R8 取决于通道**：app 通道（APK/AAB）的 Release 需开启 `isMinifyEnabled = true`，Component / View 改类名在 R8 完成后 patch DEX，无混淆则跳过；library 的编译期通道（`aarPackage { mode = off }`，默认）完全不涉及 R8；library 的打包通道由 `aarPackage { minifyEnabled = true }` 控制（默认 `false`），且不要同时开启 AGP 自身的 `minifyEnabled`。
 2. **默认 buildType**：默认仅对 `release` 生效（`enabledBuildTypes`）；要对 `debug` 或自定义 buildType（如 `alpha`）生效需显式加入。
 3. **Junk** `profile` **≠ Manifest**：`light/medium/heavy` 只调 utility 类数量；Manifest 变更需 `activityCountPerPackage` + `mergeJunkManifest`。
 4. **keep 先于混淆**：广告 / Firebase 等 SDK 关键资源写入 `keep.xml`，并视情况开启 `verifyApkKeep` / `verifyBundleKeep`。
