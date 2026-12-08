@@ -139,3 +139,21 @@ target.plugins.withId("com.android.application") { ... }
 - bundletool 依赖仍在插件 POM，纯 java 项目需 google() 仓库才能解析 classpath（阶段 B 应把 AGP 依赖 compileOnly 化或拆 jar）
 - 只做 CFF；类名改名/字符串加密属阶段 B
 - 未发布（1.4.0 已发布不能动，1.5.0 未发）
+
+### 阶段 B 实施记录（2026-12-08，bundletool 解耦已实施）
+
+**问题**：插件 POM 把 `com.android.tools.build:bundletool:1.17.2` 列为 implementation，
+纯 java 项目解析插件 classpath 时需要 google() 仓库，否则 `Could not find bundletool`。
+
+**修法**：bundletool 改为 `compileOnly` + `testImplementation`（Android 通道运行时由 AGP 传递提供）。
+一行依赖声明变更，零代码改动。
+
+**双向验证**：
+- 正向：compileOnly 版本 + fixture 仅 `mavenLocal() + gradlePluginPortal()`（无 google()）
+  → `moltObfuscateJar` 触发、BUILD SUCCESSFUL
+- 负向对照：implementation 版本 + 同样无 google() → `Could not find bundletool` 失败
+- 回归：单测 362/0、regression --fast 40/0、AGP 四档矩阵 45/0（Android 通道未受影响）
+
+结论：JAR 通道现在真正做到"零 Android 仓库依赖"。
+
+**阶段 B 剩余**：类名改名/字符串加密（class 层）；未发布（1.5.0 未发）。
