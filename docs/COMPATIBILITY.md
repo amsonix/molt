@@ -42,7 +42,9 @@ execution time; only declared-level dependency reads remain at configuration tim
 ./tools/agp-compat.sh
 ```
 
-**Requirements:** JDK 17–21 (Gradle 8.0–8.4 TestKit cannot run on JDK 22+). AGP 9.x rows use Gradle 9.x. The script auto-selects Temurin 17.
+**Requirements:** JDK **17 minimum** — this is a hard constraint of the plugin itself, not a preference: it is compiled with `jvmTarget = JVM_17` / `sourceCompatibility = 17`, so the classes are Java 17 bytecode (major version **61**, verified: `cafe babe 0000 003d`). JDK 8/11 cannot load them (`UnsupportedClassVersionError`; JDK 8 compilation was tested and fails). Kotlin 2.0 also requires JDK 17+ to run.
+
+**Upper bound is imposed by Gradle, not by the plugin.** The plugin compiles fine on JDK 21 and 24 (tested). The practical "17–21" range comes from the Gradle versions used here: Gradle 8.0–8.4 TestKit cannot run on JDK 22+, and Gradle 8.13 fails to create a `Test` task on JDK 24 (`Type T not present`). Using JDK 22+ requires a Gradle 9.x host. AGP 9.x rows use Gradle 9.x. The script auto-selects Temurin 17.
 
 ### Crashlytics upload 探针
 

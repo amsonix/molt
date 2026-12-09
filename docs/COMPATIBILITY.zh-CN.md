@@ -32,7 +32,9 @@ English: [COMPATIBILITY.md](COMPATIBILITY.md)
 ./tools/agp-compat.sh
 ```
 
-**环境要求：** JDK 17–21；AGP 9.x 对应 Gradle 9.x。若 shell 里 `MOLT_PROBE_JAVA_HOME` 指向 JDK 24，脚本会忽略并自动选 Temurin 17（可 `unset MOLT_PROBE_JAVA_HOME` 去掉 WARN）。
+**环境要求：** JDK **最低 17**——这是插件本身的硬约束，不是偏好：编译目标为 `jvmTarget = JVM_17` / `sourceCompatibility = 17`，产物是 Java 17 字节码（major version **61**，实测 `cafe babe 0000 003d`）。JDK 8/11 无法加载（`UnsupportedClassVersionError`；JDK 8 编译已实测失败）。Kotlin 2.0 也要求 JDK 17+ 才能运行。
+
+**上限来自 Gradle，不是插件。** 插件在 JDK 21 与 24 上都能编译（实测通过）。实践中的"17–21"区间受本机 Gradle 版本限制：Gradle 8.0–8.4 的 TestKit 无法在 JDK 22+ 运行，Gradle 8.13 在 JDK 24 上连 `Test` task 都创建不了（`Type T not present`）。要用 JDK 22+ 需要 Gradle 9.x 宿主。AGP 9.x 对应 Gradle 9.x。若 shell 里 `MOLT_PROBE_JAVA_HOME` 指向 JDK 24，脚本会忽略并自动选 Temurin 17（可 `unset MOLT_PROBE_JAVA_HOME` 去掉 WARN）。
 
 ## Gradle 配对
 
