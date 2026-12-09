@@ -92,10 +92,10 @@ Verified both ways: the implementation version without `google()` fails with `Co
 
 ## 9. Verification
 
-`scripts/regression.sh` section 3c has 15 assertions, entry module `sample/jvm`:
+`scripts/regression.sh` section 3c has 17 assertions, entry module `sample/jvm`:
 
 - Core: build succeeds, `moltObfuscateJar` runs, CFF flattens methods, strings encrypted, `StringFog` packed, class renamed with the old name gone, no plaintext in the jar, the real JVM prints the original plaintext, POM free of Android deps.
-- Advanced: `skipLoops` / `maxInstructions` / `maxBlocks` / `excludeMethods` / `enabled=false` / restore-to-default.
+- Advanced: `skipLoops` / `maxInstructions` / `maxBlocks` / `excludeMethods` / `enabled=false` / restore-to-default; `projectPackagePrefixes` scope (out-of-package class stays plaintext), seed determinism (same seed identical, different seed differs).
 
 Real-JVM check: `java -cp <jar> com.example.molt.jvm.Main` prints the original plaintext; two unit tests load the encrypted / renamed jar with `URLClassLoader` and call into it reflectively.
 

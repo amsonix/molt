@@ -491,6 +491,27 @@ if "$GRADLEW" -p "$SAMPLE" :jvm:jar --rerun-tasks --console=plain \
     else
       bad "JAR channel restore failed (base=$BASE_M restored=$RESTORE_M)"
     fi
+    # projectPackagePrefixes: out-of-package class stays plaintext, in-package encrypted
+    OUT_PLAIN=$(unzip -p "$JVM_JAR" com/outside/OutsideFixture.class 2>/dev/null | strings | grep -c "outside-fixture-plaintext-should-stay" || true)
+    IN_PLAIN=$(unzip -p "$JVM_JAR" com/example/molt/jvm/Xf3.class 2>/dev/null | strings | grep -c "hello-molt-jar-channel-secret" || true)
+    if [ "$OUT_PLAIN" -ge 1 ] && [ "$IN_PLAIN" -eq 0 ]; then
+      ok "string encryption scoped to projectPackagePrefixes (outside stays plaintext)"
+    else
+      bad "string encryption scope wrong (outside=$OUT_PLAIN inside=$IN_PLAIN)"
+    fi
+    # seed determinism: same seed -> same ciphertext hash; different seed -> different
+    run_jvm_probe /tmp/molt-jvm-seed7a.log -PjvmSeed=7
+    H7A=$(unzip -p "$JVM_JAR" com/example/molt/jvm/Xf3.class 2>/dev/null | shasum | awk '{print $1}')
+    run_jvm_probe /tmp/molt-jvm-seed7b.log -PjvmSeed=7
+    H7B=$(unzip -p "$JVM_JAR" com/example/molt/jvm/Xf3.class 2>/dev/null | shasum | awk '{print $1}')
+    run_jvm_probe /tmp/molt-jvm-seed99.log -PjvmSeed=99
+    H99=$(unzip -p "$JVM_JAR" com/example/molt/jvm/Xf3.class 2>/dev/null | shasum | awk '{print $1}')
+    if [ "$H7A" = "$H7B" ] && [ "$H7A" != "$H99" ]; then
+      ok "seed determinism (same seed identical, different seed differs)"
+    else
+      bad "seed determinism failed (7a=$H7A 7b=$H7B 99=$H99)"
+    fi
+    run_jvm_probe /tmp/molt-jvm-seed-restore.log
   else
     bad "JAR 通道产物缺失: $JVM_JAR"
   fi
