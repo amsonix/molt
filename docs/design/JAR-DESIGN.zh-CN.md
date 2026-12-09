@@ -92,10 +92,10 @@ JVM 生态里类名常被反射、`ServiceLoader`、序列化、配置驱动使�
 
 ## 9. 验证
 
-`scripts/regression.sh` 的 3c 段共 15 条断言，入口 `sample/jvm`：
+`scripts/regression.sh` 的 3c 段共 17 条断言，入口 `sample/jvm`：
 
 - 核心：构建通过、`moltObfuscateJar` 触发、CFF 平坦化、字符串加密、`StringFog` 打进 jar、类名改名生效且旧类名消失、jar 内无明文、真 JVM 运行解出明文、POM 零 Android 依赖；
-- 进阶：`skipLoops` / `maxInstructions` / `maxBlocks` / `excludeMethods` / `enabled=false` / 恢复默认。
+- 进阶：`skipLoops` / `maxInstructions` / `maxBlocks` / `excludeMethods` / `enabled=false` / 恢复默认；`projectPackagePrefixes` 范围（包外类明文保留）、seed 确定性（同 seed 密文一致、不同 seed 不同）。
 
 真 JVM 验证：`java -cp <jar> com.example.molt.jvm.Main` 输出原文明文；另有两个单测用 `URLClassLoader` 加载加密 / 改名后的 jar 并反射调用。
 
