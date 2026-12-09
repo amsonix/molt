@@ -98,3 +98,5 @@ JVM 生态里类名常被反射、`ServiceLoader`、序列化、配置驱动使�
 - 进阶：`skipLoops` / `maxInstructions` / `maxBlocks` / `excludeMethods` / `enabled=false` / 恢复默认。
 
 真 JVM 验证：`java -cp <jar> com.example.molt.jvm.Main` 输出原文明文；另有两个单测用 `URLClassLoader` 加载加密 / 改名后的 jar 并反射调用。
+
+Android 真机验证：Android 能引用普通 jar，因此 `sample/jvm-consumer` 是一个**不应用 molt** 的 Android 宿主，通过 `files(...)` 依赖混淆 jar。`scripts/jar-device-acceptance.sh` 把它装到已连接真机，断言解密后的明文（`greeting=hello-molt-jar-channel-secret:positive`）——证明改名引用与 `StringFog` helper 经 javac / D8 / ART 后仍成立。无设备时该检查跳过而非失败。

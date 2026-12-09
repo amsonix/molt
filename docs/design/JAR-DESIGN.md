@@ -98,3 +98,5 @@ Verified both ways: the implementation version without `google()` fails with `Co
 - Advanced: `skipLoops` / `maxInstructions` / `maxBlocks` / `excludeMethods` / `enabled=false` / restore-to-default.
 
 Real-JVM check: `java -cp <jar> com.example.molt.jvm.Main` prints the original plaintext; two unit tests load the encrypted / renamed jar with `URLClassLoader` and call into it reflectively.
+
+Because Android can consume a plain jar, `sample/jvm-consumer` is an Android host (no molt applied) that depends on the obfuscated jar via `files(...)`. `scripts/jar-device-acceptance.sh` installs it on a connected device and asserts the decrypted plaintext (`greeting=hello-molt-jar-channel-secret:positive`) — proving that class-rename references and the `StringFog` helper still work after javac / D8 / ART. Without a device this check is skipped, not failed.

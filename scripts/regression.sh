@@ -875,6 +875,20 @@ if [ "$RUNTIME" = "1" ]; then
   else
     printf '  （找不到宿主 release APK，跳过 R10；先跑 --consumer）\n'
   fi
+
+  # JAR 通道真机验收：混淆 jar 放进 Android 宿主（不应用 molt），验改名引用 + 字符串解密在 ART 上成立。
+  if "$GRADLEW" -p "$SAMPLE" :jvm-consumer:assembleDebug --console=plain \
+      > /tmp/molt-jvm-consumer-build.log 2>&1; then
+    "$ROOT/scripts/jar-device-acceptance.sh" > /tmp/molt-regression-runtime-jar.log 2>&1
+    jar_rc=$?
+    case "$jar_rc" in
+      0) ok "JAR 通道真机验收通过（Android 宿主引用混淆 jar：改名引用 + 字符串解密）" ;;
+      3) printf '  （JAR 真机验收跳过：%s）\n' "$(grep -m1 -E "没有已连接|找不到 adb|找不到宿主" /tmp/molt-regression-runtime-jar.log)" ;;
+      *) bad "JAR 通道真机验收失败 → /tmp/molt-regression-runtime-jar.log" ;;
+    esac
+  else
+    bad "JAR 宿主 APK 构建失败 → /tmp/molt-jvm-consumer-build.log"
+  fi
 fi
 
 # ---------------------------------------------------------------- 汇总
