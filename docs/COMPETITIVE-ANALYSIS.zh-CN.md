@@ -114,4 +114,7 @@ molt 的价值主张是**免费、构建期、可验证、工程化友好**—�
 ### 后续动作
 
 - 短期：把 app 通道字符串加密从 post-R8 dex 迁到 class 层，复用现有 ASM `StringEncryptVisitor`，让 R8 接管 dex 拆分
-- 兜底：参考 Codename One 加"超限跳过 + warning"，保证超大工程不因全开加密而构建失败
+- 兜底（已实施 2026-12-09）：`DexBinaryPatchWriter` 读 dex header 的 method_ids_size，
+  贴顶（≥65535）时跳过该 dex 的字符串加密并打 warning（"method_ids 已达上限，缩小 stringEncrypt 范围可避免"），
+  保证超大工程不因全开加密而构建失败；其余 dex 与其余功能照常。代价是贴顶 dex 的字符串保留明文。
+  代价是贴顶 dex 的字符串保留明文；根治仍是架构迁移到 class 层。

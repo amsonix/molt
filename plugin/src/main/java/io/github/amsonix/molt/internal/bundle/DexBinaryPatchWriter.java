@@ -105,6 +105,17 @@ final class DexBinaryPatchWriter {
         }
 
         DexBackedDexFile dexFile = openDex(input);
+        // 保守降级（竞品同款思路）：字符串加密会为 dex 新增 Fog.d 这一个 method reference；
+        // R8 已把方法数拆到 65535 上限的 dex，再加一个就会让 35c 指令的 16 位 method index
+        // 溢出（writeUshort "out of range: 65536"），整个构建失败。若该 dex 的 method_ids
+        // 已达/超过阈值，跳过它的字符串加密（保留明文 + warning），其余功能照常、其余 dex 照常。
+        if (stringConfig != null && methodIdsAtLimit(input)) {
+            if (log != null) {
+                log.warn("molt: 跳过该 dex 的字符串加密——method_ids 已达 65535 上限" +
+                        "（R8 拆 dex 边界，再加 Fog.d 会溢出；缩小 stringEncrypt 范围可避免）");
+            }
+            stringConfig = null;
+        }
         DexTypeRewriter typeRewriter = new DexTypeRewriter(mapping);
         if (!anyTypeNeedsRewrite(dexFile, typeRewriter)
                 && !containsClassToPublicize(dexFile, publicClassDescriptors)
@@ -260,6 +271,20 @@ final class DexBinaryPatchWriter {
                 classDef.getDirectMethods(),
                 classDef.getVirtualMethods()
         );
+    }
+
+    /**
+     * 读 dex header 的 method_ids_size（小端 uint32 @ 0x58）。
+     * 达到/超过 65535 即视为贴顶——字符串加密新增的 Fog.d method reference 会让
+     * 35c 指令的 16 位 method index 溢出。用 header 直读而非 dexlib2 API，避免版本差异。
+     */
+    static boolean methodIdsAtLimit(byte[] dex) {
+        if (dex == null || dex.length < 0x5C) return false;
+        long count = (dex[0x58] & 0xFFL)
+                | ((dex[0x59] & 0xFFL) << 8)
+                | ((dex[0x5A] & 0xFFL) << 16)
+                | ((dex[0x5B] & 0xFFL) << 24);
+        return count >= 65535;
     }
 
     private static DexBackedDexFile openDex(byte[] input) throws IOException {
