@@ -1,0 +1,23 @@
+// JAR 通道真机验收宿主：引用 :jvm 产出的混淆 jar，不应用 molt（避免双层混淆）。
+// 验证混淆 jar（改名 + 字符串加密）被 Android javac/D8/ART 消费后仍正确运行。
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.example.jarhost'
+    compileSdk 33
+    defaultConfig {
+        applicationId 'com.example.jarhost'
+        minSdk 24
+        targetSdk 33
+    }
+}
+
+dependencies {
+    // 指向 :jvm 的 jar 归档（原地混淆后的产物）；用 files 而非 project，避免拿到未混淆的 classes。
+    implementation(files("../jvm/build/libs/jvm-1.0.0.jar"))
+}
+
+// 保证 :jvm:jar 先产出（含 moltObfuscateJar 原地替换），再编译宿主。
+preBuild.dependsOn(':jvm:moltObfuscateJar')
