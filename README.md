@@ -197,7 +197,7 @@ molt {
 
 `renameClasses` and string encryption can break reflection, `ServiceLoader`, serialization and config-driven class names — keep such classes out of `classMapping` / `projectPackagePrefixes`. The helper's `d()` method and the encryption format are shared with the Android channels (single source of truth in `StringEncryption`), so a single toolchain upgrade cannot desync them.
 
-Full design and stage notes: [JAR support design](docs/design/JAR-SUPPORT-DESIGN.zh-CN.md).
+Full design notes: [JAR channel design](docs/design/JAR-DESIGN.md).
 
 ## Common configuration
 

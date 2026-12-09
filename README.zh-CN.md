@@ -209,7 +209,7 @@ molt {
 
 `renameClasses` 与字符串加密可能破坏反射、`ServiceLoader`、序列化和配置驱动的类名——把这类类排除在 `classMapping` / `projectPackagePrefixes` 之外。helper 的 `d()` 方法与加密格式和 Android 通道共用同一份真相源（`StringEncryption`），单次工具链升级不会让两端失配。
 
-完整设计与阶段记录：[JAR 支持设计](docs/design/JAR-SUPPORT-DESIGN.zh-CN.md)。
+完整设计与阶段记录：[JAR 支持设计](docs/design/JAR-DESIGN.zh-CN.md)。
 
 ## 常用配置
 
