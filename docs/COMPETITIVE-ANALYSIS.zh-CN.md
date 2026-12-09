@@ -84,3 +84,34 @@ molt 的价值主张是**免费、构建期、可验证、工程化友好**—�
 4. 国内四代加固的最新能力边界
 
 这些只影响"竞品当前状态"，不影响上文的层级判断（层级基于位置与能力类型，不基于版本号）。
+
+---
+
+## 6. 字符串加密切入点调研（2026-12-09）
+
+### 背景
+
+某真实工程 真实工程（AGP 9.3.1 / Gradle 9.5，R8 后 7 个 dex，部分 dex method_ids 已达 65535/65536）在全功能接入时，molt 的字符串加密失败：
+`InstructionWriter.writeUshort` 抛 `Unsigned short value out of range: 65536`。R8 拆分 dex 时允许 method_ids 贴到 65535，molt 在 post-R8 阶段新增 `Fog.d` method reference 把已贴顶的 dex 推过上限，16 位 method index 装不下。DEX 没有 method-jumbo 指令，无法在 dex 层修补。
+
+### 开源/商业实现怎么做（网络调研，外部资料按数据看待）
+
+| 实现 | 切入点 | 证据 | 65535 处理 |
+|---|---|---|---|
+| **StringFog / StringFogPro** | **class 层**：`AsmClassVisitorFactory` + `onVariants`，R8 生成 dex **之前** | [StringFogPro README](https://github.com/pangu-immortal/stringfogpro/blob/fac890a09d5a47c485e4ef56ad3f85b531353a5f/README_EN.md) 明确"ASM 字节码层，Application/Library 共用一套 ASM 变换核心"；现代版用 `AsmClassVisitorFactory`（AGP 8.7/9.2 验证） | 无此问题——R8 负责 dex 拆分，新增解密调用一并纳入计算 |
+| **Codename One Hardening** | **class 层**：ASM `ClassNode` / `LdcInsnNode` | [StringEncryptTransform.java](https://github.com/codenameone/CodenameOne/blob/40a71a5f47469c4183311745c7c1450734388946/maven/cn1-hardening/src/main/java/com/codename1/hardening/StringEncryptTransform.java) 有 `countOversizedLiterals` / `isOversized`，超限字符串主动跳过并报 warning | 主动跳过 + 警告，不让构建崩 |
+| **DexGuard**（闭源） | 混淆流水线内（基于 R8/ProGuard 规则体系，推断 R8 前/中） | [DexGuard 文档](https://www.nets.eu/supplier/Documents/GL-016%20.pdf)、[SO 40217563](https://stackoverflow.com/questions/40217563) 报 `ldc_w #65536` 索引溢出，官方建议只加密敏感字符串、缩小范围 | 限制加密范围 |
+| **专利 CN114741715A / CN111400736A** | **class 层**：Transform API 拦截编译后 class 字节码 | [CN114741715A](http://patentimages.storage.googleapis.com/cb/8a/38/fb74871ffb48e3/CN114741715A.pdf)、[CN111400736A](https://patentimages.storage.googleapis.com/5d/05/f9/ef44ac909141d5/CN111400736A.pdf) | R8 接管拆分 |
+| **molt 当前实现** | **post-R8 dex**（`MoltObfuscateTransformApkTask` artifact transform） | 本仓 `MoltObfuscateVariantWiring` | 溢出——本次失败根因 |
+
+### 结论
+
+1. **molt 的切入点与其他实现相反**：所有主流开源（StringFog / Codename One）和商业（DexGuard）实现都在 **class 层 / R8 前** 做字符串加密，**唯独 molt 在 post-R8 dex 层**。这是它踩 65535 坑而别人不踩的根本原因。
+2. **class 层是正解**：R8 生成 dex 时会把新增的解密调用一起纳入 65535 拆分计算，从根本上避开 method index 溢出；molt 的 JAR 通道字符串加密（`AarStringEncryptVisitor` + ASM）已经在做 class 层实现，可复用。
+3. **竞品也有同类问题但靠"限制范围"规避**：DexGuard 全开 `-encryptstrings` 同样报索引溢出，官方建议缩小加密范围；Codename One 对超限字符串主动跳过 + warning。这条是短期降级方案。
+4. **不是 1.5.0 回归**：post-R8 字符串加密从 1.1.0 就有，之前在 某真实工程 没开全包范围所以未触发。
+
+### 后续动作
+
+- 短期：把 app 通道字符串加密从 post-R8 dex 迁到 class 层，复用现有 ASM `StringEncryptVisitor`，让 R8 接管 dex 拆分
+- 兜底：参考 Codename One 加"超限跳过 + warning"，保证超大工程不因全开加密而构建失败
