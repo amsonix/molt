@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.5.0
+
+### 新增
+
+- **JAR 通道**：`java-library` / `java` 项目的 jar 产物 class 层混淆（CFF / 字符串加密 / 类名改名），
+  零 Android/AGP 依赖，统一 plugin id `io.github.amsonix.molt` 按项目类型自动分流。
+- **F1 抗动态加密**：res/raw 与 assets 加密改用位置扩散 keystream，消除同明文同密文；
+  每明文独立 key + 4-char 前缀自包含，构建期与运行时多路径同步。
+- **F2 可验证性量化**：`scripts/obfuscation-metrics.py` 输出 DEX 字节差异率、标识符熵、可见 Android 名数、明文数。
+- **F3 代码形态夹具**：sample 补 lambda / 注解 / JNI native / 匿名内部类 / 接口实现覆盖。
+- **F4 产物去指纹（opt-in）**：`imageMarkerPrefix` 可配置，默认兼容旧值。
+
+### 修复
+
+- **字符串加密迁移到 class 层（R8 前）**：根治真实大工程 method_ids 贴顶时 post-R8 dex
+  新增 `Fog.d` 引用导致 16 位 method index 溢出（`writeUshort out of range: 65536`）。
+  class 层加密让 R8 把新增 method 一起纳入 dex 拆分；AGP `Scope.ALL` 覆盖依赖库 class。
+  另加 method_ids 贴顶时的保守降级（超限 dex 跳过加密 + warning）作双保险。
+- **dexControlFlow L2 越界寄存器**：dest/right ≥16 跳过等价替换，避免真实大方法 Invalid register。
+- **dexControlFlow L1 引用类型锚点 VerifyError**：const-string/class、new-instance 不再作谓词锚点。
+- **JAR 通道类名改名引用同步**：所有 class 都过 ClassRemapper，避免 NoClassDefFoundError。
+
+### 文档
+
+- 新增 `JAR-DESIGN.md` / `.zh-CN.md`、`docs/releases/1.5.0.md`；
+  `COMPETITIVE-ANALYSIS.zh-CN.md` 补字符串加密切入点竞品调研（class 层 vs post-R8 dex）。
+- `COMPATIBILITY.md` / `.zh-CN.md` 说清 JDK 边界：下限 17 是插件硬约束，上限由 Gradle 版本决定。
+
 ## 1.4.0
 
 ### 修复（真实工程验证暴露）

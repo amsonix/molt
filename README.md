@@ -18,7 +18,7 @@ Use cases: raise the cost of reverse engineering / repackaging, protect resource
 |---|---|
 | Plugin ID | `io.github.amsonix.molt` |
 | Extension | `molt { }` |
-| Version | `1.4.0` |
+| Version | `1.5.0` |
 | Requirements | AGP **8.0.0 – 9.3.x** (probed) · [probe report](docs/COMPATIBILITY.md) |
 | Build cost | measured on a real multi-module app: **no measurable overhead** · [benchmark](docs/PERFORMANCE.md) |
 
@@ -83,7 +83,7 @@ pluginManagement {
 }
 
 plugins {
-    id("io.github.amsonix.molt") version "1.4.0" apply false
+    id("io.github.amsonix.molt") version "1.5.0" apply false
 }
 ```
 
