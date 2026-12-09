@@ -1,0 +1,128 @@
+package io.github.amsonix.molt
+
+import io.github.amsonix.molt.internal.transform.StringEncryptionConfig
+import io.github.amsonix.molt.internal.transform.StringEncryptor
+import io.github.amsonix.molt.internal.transform.StringEncryptVisitor
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.Directory
+import org.gradle.api.file.RegularFile
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassWriter
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+
+/**
+ * 在 **class 文件阶段**（R8/D8 之前）对 classes 做字符串加密。
+ *
+ * 与旧的 post-R8 dex 加密相比，class 层的优势是 R8 会把新增的 Fog.d method reference
+ * 一起纳入 dex 拆分计算，从根本上避免 method_ids 65535 溢出（真实大工程踩过的坑）。
+ * 用 AGP ScopedArtifacts.Scope.ALL 可覆盖依赖库 class；是否加密仍由 projectPackagePrefixes
+ * 与 excludeClassPatterns 决定（依赖库默认不匹配工程包前缀，故不会误加密）。
+ *
+ * 配置来自 extension（不依赖 R8 mapping——class 未改名，直接按原始类名匹配）。
+ */
+abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
+
+    @get:Input
+    abstract val seed: Property<Int>
+
+    @get:Input
+    abstract val fogDescriptor: Property<String>
+
+    @get:Input
+    abstract val projectPackagePrefixes: ListProperty<String>
+
+    @get:Input
+    abstract val excludeClassPatterns: ListProperty<String>
+
+    @get:Input
+    abstract val keepStrings: ListProperty<String>
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val inputJars: ListProperty<RegularFile>
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val inputDirs: ListProperty<Directory>
+
+    @get:OutputFile
+    abstract val outputJar: RegularFileProperty
+
+    @TaskAction
+    fun run() {
+        val config = StringEncryptionConfig(
+            fogDescriptor = fogDescriptor.get(),
+            key = StringEncryptor.deriveKey(seed.get()),
+            encryptableR8Types = emptySet(), // class 层未改名，按原始包名匹配即可
+            projectPackagePrefixes = projectPackagePrefixes.getOrElse(emptyList()),
+            excludeClassPatterns = excludeClassPatterns.getOrElse(emptyList()),
+            keepStrings = keepStrings.getOrElse(emptyList()).map(::Regex),
+        )
+        val output = outputJar.get().asFile
+        output.parentFile.mkdirs()
+        var encrypted = 0
+        var visited = 0
+        val written = HashSet<String>()
+        ZipOutputStream(output.outputStream().buffered()).use { out ->
+            fun write(name: String, bytes: ByteArray) {
+                if (!written.add(name)) return
+                val e = ZipEntry(name).apply { time = 0L }
+                out.putNextEntry(e)
+                out.write(bytes)
+                out.closeEntry()
+            }
+            inputDirs.getOrElse(emptyList()).forEach { dir ->
+                dir.asFile.walkTopDown().filter { it.isFile && it.extension == "class" }.forEach { f ->
+                    val name = f.relativeTo(dir.asFile).path.replace(File.separatorChar, '/')
+                    visited++
+                    val bytes = f.readBytes()
+                    val transformed = transformClass(name, bytes, config)
+                    if (!transformed.contentEquals(bytes)) encrypted++
+                    write(name, transformed)
+                }
+            }
+            inputJars.getOrElse(emptyList()).forEach { jar ->
+                ZipFile(jar.asFile).use { zip ->
+                    val entries = zip.entries().toList()
+                    entries.forEach { entry ->
+                        if (entry.isDirectory) return@forEach
+                        val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                        if (!entry.name.endsWith(".class")) {
+                            write(entry.name, bytes)
+                            return@forEach
+                        }
+                        visited++
+                        val transformed = transformClass(entry.name, bytes, config)
+                        if (!transformed.contentEquals(bytes)) encrypted++
+                        write(entry.name, transformed)
+                    }
+                }
+            }
+        }
+        logger.lifecycle("molt: class 层字符串加密 visited=$visited encrypted=$encrypted")
+    }
+
+    private fun transformClass(name: String, bytes: ByteArray, config: StringEncryptionConfig): ByteArray {
+        val internalName = name.removeSuffix(".class")
+        val enabled = StringEncryptor.shouldEncryptClass("L$internalName;", config)
+        // Scope.ALL 会把所有依赖库 class 也传进来；不在工程包内的直接原样返回，
+        // 不做 ASM 重写（否则几百个依赖的 class 全部重写，构建开销剧增）。
+        if (!enabled) return bytes
+        val reader = ClassReader(bytes)
+        val writer = ClassWriter(ClassWriter.COMPUTE_MAXS)
+        reader.accept(StringEncryptVisitor(writer, config, config.fogDescriptor, enabled), 0)
+        return writer.toByteArray()
+    }
+}

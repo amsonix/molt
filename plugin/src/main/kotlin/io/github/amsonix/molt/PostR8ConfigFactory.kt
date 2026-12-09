@@ -72,7 +72,9 @@ internal object PostR8ConfigFactory {
             axmlStrictMode = inputs.axmlStrictMode.get(),
             projectPackagePrefixes = inputs.projectPackagePrefixes.get(),
             excludeResXmlEntryPatterns = inputs.excludeResXmlEntryPatterns.get(),
-            stringEncrypt = buildStringEncryptConfig(inputs, seed, taskName, onWarning),
+            // 字符串加密已迁移到 class 层（MoltObfuscateStringEncryptTask，R8 前），
+            // post-R8 阶段不再加密，避免双重加密 + 规避 dex method_ids 65535 溢出。
+            stringEncrypt = null,
             dexPerturb = buildDexPerturbConfig(inputs, seed),
             controlFlow = buildControlFlowConfig(inputs, seed),
             assetsEncrypt = assetsEncryptConfig(inputs, seed),
