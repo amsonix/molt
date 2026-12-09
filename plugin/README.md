@@ -29,7 +29,7 @@ FEATURE_PROBE_TIER=gate ./tools/feature-probe.sh
 
 ## 发布
 
-版本号：`gradle.properties` → `moltVersion`（当前 **1.4.0**）
+版本号：`gradle.properties` → `moltVersion`（当前 **1.5.0**）
 
 ### Gradle Plugin Portal
 
