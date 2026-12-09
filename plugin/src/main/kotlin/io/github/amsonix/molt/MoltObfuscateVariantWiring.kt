@@ -171,6 +171,35 @@ internal object MoltObfuscateVariantWiring {
             variant.proguardFiles.add(project.layout.file(project.provider { keepFile }))
         }
 
+        // 字符串加密迁移到 class 层（R8 前）：让 R8 把新增的 Fog.d method reference
+        // 一起纳入 dex 拆分，从根本上避免 post-R8 阶段的 method_ids 65535 溢出。
+        // Scope.ALL 覆盖依赖库 class；不在 projectPackagePrefixes 内的直接原样透传。
+        if (variant is ApplicationVariant && variantSettings.stringEncryptEnabled) {
+            val strEncTask = project.tasks.register<MoltObfuscateStringEncryptTask>(
+                "moltObfuscateStringEncrypt$capitalized",
+            ) {
+                this.seed.set(seed)
+                fogDescriptor.set(
+                    io.github.amsonix.molt.internal.transform.StringEncryptor
+                        .fogDescriptor(variantIdentity, seed),
+                )
+                projectPackagePrefixes.set(extension.projectPackagePrefixes)
+                excludeClassPatterns.set(extension.stringEncrypt.excludePatterns)
+                keepStrings.set(extension.stringEncrypt.keepStrings)
+                outputJar.set(
+                    project.layout.buildDirectory.file("intermediates/molt-strenc/$variantName/classes.jar"),
+                )
+            }
+            variant.artifacts.forScope(ScopedArtifacts.Scope.ALL)
+                .use(strEncTask)
+                .toTransform(
+                    ScopedArtifact.CLASSES,
+                    { task -> task.inputJars },
+                    { task -> task.inputDirs },
+                    { task -> task.outputJar },
+                )
+        }
+
         val junkTask = project.tasks.register<MoltObfuscateJunkCodeTask>("moltObfuscateJunkCode$capitalized") {
             enabled = junkConfig.enabled
             this.seed.set(seed)
