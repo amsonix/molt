@@ -4,7 +4,16 @@
 gradle.beforeProject { project ->
     if (project.path != ":plugin") return
     project.buildscript {
-        repositories { gradlePluginPortal() }
+        repositories {
+            // gradlePluginPortal() 会把 m2 请求转发到 repo.maven.apache.org，CI 上被限流时
+            // 返回 429 Too Many Requests，导致 plugin-publish-plugin 的传递依赖
+            // （如 org.apache.maven:maven-model）解析失败、插件直接"not found"。
+            // 前置一个 Maven Central 的 GCS 镜像（Google 官方、GitHub runner 直连快），
+            // 镜像命中就不会再打到限流的 repo.maven.apache.org。
+            maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
+            gradlePluginPortal()
+            mavenCentral()
+        }
         dependencies { classpath("com.gradle.publish:plugin-publish-plugin:1.3.1") }
     }
 }
