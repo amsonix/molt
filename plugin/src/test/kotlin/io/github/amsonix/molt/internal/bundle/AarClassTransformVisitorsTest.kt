@@ -307,22 +307,23 @@ class AarClassTransformVisitorsTest {
     private fun fogDecrypt(input: String): String {
         if (input.length < 4) return input
         val chars = input.toCharArray()
-        val k0 = chars[0].code and 0xFF
-        val k1 = chars[1].code and 0xFF
-        val k2 = chars[2].code and 0xFF
-        val k3 = chars[3].code and 0xFF
+        // 前 4 个 char 是 nonce；密钥取与加密相同的 key（deriveKey(7)）。
+        val key = StringEncryptor.deriveKey(7)
+        val n = intArrayOf(
+            chars[0].code and 0xFF,
+            chars[1].code and 0xFF,
+            chars[2].code and 0xFF,
+            chars[3].code and 0xFF,
+        )
         val salt = (chars.size - 4) and 0xFF
+        val out = CharArray(chars.size - 4)
         for (i in 4 until chars.size) {
             val plainIndex = i - 4
-            val key = when (plainIndex and 3) {
-                0 -> k0
-                1 -> k1
-                2 -> k2
-                else -> k3
-            }
-            chars[i] = (chars[i].code xor key xor salt xor (plainIndex and 0xFF)).toChar()
+            val kb = (key[plainIndex and 3] ushr (((plainIndex shr 2) and 3) shl 3)) and 0xFF
+            out[plainIndex] =
+                (chars[i].code xor kb xor n[plainIndex and 3] xor salt xor (plainIndex and 0xFF)).toChar()
         }
-        return String(chars, 4, chars.size - 4)
+        return String(out)
     }
 
     private companion object {

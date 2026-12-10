@@ -171,6 +171,10 @@ R8 完成后对 DEX 做控制流混淆（与 `dexPerturb` 的 nop 注入不同�
 
 class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 `LDC`(密文) + `INVOKESTATIC Fog.d`。默认仅加密**工程包**（`projectPackagePrefixes`）内的字符串；自动生成的 `{applicationId}.shell.fog.Fog` 解密类由生成的 ProGuard keep 规则保活。因为发生在 **R8 之前**，新增解密调用会参与 dex 拆分计算，不会触发 65535 method index 上限；使用 AGP `Scope.ALL` class artifact，依赖库 class 也可覆盖。
 
+**密文格式：`[4 char nonce][cipher]`。** 前 4 个 char 是 **nonce**（由 seed 密钥与明文 hash 派生），不是密钥——它的作用是让相同明文产出相同密文，从而保留 dex 字符串池去重。真正的密钥在 `Fog` 生成的 `K` int 数组里，因此**仅凭密文无法解密**。
+
+**能挡什么、挡不住什么。** 能挡住 `strings` / grep / 无密钥的批量离线解密。但它**不是密码学强度的加密**：攻击者只要拿到一对已知明密文，就能恢复该长度下的位置密钥流并解出同长度字符串；`K` 数组本身仍在 dex 里（dump 即可得）。应把它当作"防 grep"，而不是"抗有意分析"。更强方案（跨类隐藏密钥、ChaCha20 + 流式扩散）见 `PLAN-1.6` §6。
+
 **内置安全过滤：** 类全名、dex 描述符（`L...;`）、纯标识符、含 `/` 的字符串（路径/URL）一律不加密——反射、Intent 组件名等不受影响。真实工程请结合 `keepStrings` 迭代并做运行时验证。
 
 | 选项 | 类型 | 默认值 | 说明 | variant 可覆盖 |

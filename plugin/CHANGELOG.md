@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.6.0 (unreleased)
+
+### Security
+
+- **String-encryption key no longer ships inside the ciphertext.** The 4-char
+  prefix is now a nonce (dedup marker derived from the seed key + plaintext hash)
+  instead of the per-plaintext key itself. Previously `d()` read the key straight
+  out of the ciphertext, so any string could be decrypted offline with no other
+  input. The real key now lives only in the generated `K` int array.
+  Ciphertext alone is no longer self-decryptable; identical plaintexts still
+  produce identical ciphertext, so dex string-pool deduplication is preserved.
+  Applies to both the Android (`Fog`) and JAR (`StringFog`) channels.
+- Honest scope documented in `CONFIG`: this defeats `strings`/grep, not a
+  determined analyst (known-plaintext still recovers the position key stream).
+
 ## 1.5.0
 
 ### 新增

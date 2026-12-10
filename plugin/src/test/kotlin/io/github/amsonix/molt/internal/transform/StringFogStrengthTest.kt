@@ -1,0 +1,127 @@
+package io.github.amsonix.molt.internal.transform
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.net.URLClassLoader
+import javax.tools.ToolProvider
+import kotlin.io.path.createTempDirectory
+
+/**
+ * 字符串加密强度回归。
+ *
+ * 改造前：每明文 key 作为密文前 4 个 char 一起输出，`d()` 直接从密文取 key，
+ * 因此**任意密文无需任何额外信息即可自解**（离线脚本即可批量还原全部明文）。
+ *
+ * 改造后：前 4 个 char 降级为 nonce（去重标识），真正密钥只在生成的 K 数组里。
+ * 本测试的核心断言就是"只拿到密文，解不出来"。
+ */
+class StringFogStrengthTest {
+
+    private val key = StringEncryptor.deriveKey(7)
+
+    /** 编译 buildFogSource 生成的类，返回 d(String) 的调用入口。 */
+    private fun compileDecryptor(
+        applicationId: String = "com.example.app",
+        key: IntArray = this.key,
+        seed: Int = 7,
+    ): (String) -> String {
+        val compiler = ToolProvider.getSystemJavaCompiler()
+            ?: error("需要 JDK 编译器（测试必须在 JDK 而非 JRE 下运行）")
+        val source = StringEncryptor.buildFogSource(applicationId, key, seed)
+        val className = StringEncryptor.fogClassName(seed)
+        val packagePath = StringEncryptor.fogPackagePrefix(applicationId)
+        val dir = createTempDirectory("fog-strength").toFile()
+        try {
+            val pkgDir = File(dir, packagePath.replace('.', '/')).apply { mkdirs() }
+            val src = File(pkgDir, "$className.java").apply { writeText(source) }
+            val rc = compiler.run(null, null, null, "-d", dir.absolutePath, src.absolutePath)
+            check(rc == 0) { "Fog 源码编译失败: rc=$rc" }
+            // 必须用指向输出目录的 URLClassLoader——系统 ClassLoader 看不到临时目录里的 class。
+            // 不能 close()：返回的 lambda 之后还要 invoke，关闭会让类加载失效。
+            // 测试进程结束即释放，临时目录由外层 finally 删除。
+            val loader = URLClassLoader(arrayOf(dir.toURI().toURL()), javaClass.classLoader)
+            val clazz = Class.forName("$packagePath.$className", true, loader)
+            val method = clazz.getMethod("d", String::class.java)
+            return { cipher -> method.invoke(null, cipher) as String }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun encryptThenDecryptRestoresPlaintext() {
+        val d = compileDecryptor()
+        listOf(
+            "molt-acceptance",
+            "hello world",
+            "https://example.com/path?q=1",
+            "中文明文也要能还原",
+            "a".repeat(200),
+        ).forEach { plain ->
+            assertEquals("round-trip failed: $plain", plain, d(StringEncryptor.encrypt(plain, key)))
+        }
+    }
+
+    /**
+     * 核心断言：**密文本身不含密钥，因此无法自解**。
+     *
+     * 用错误密钥生成的 d() 去解同一份密文，结果必须与原明文不同。
+     * 改造前这里必然失败——key 就在密文前 4 个 char 里，换谁都解得出原文。
+     */
+    @Test
+    fun cipherIsNotSelfDecryptable() {
+        val plain = "molt-acceptance"
+        val cipher = StringEncryptor.encrypt(plain, key)
+
+        val wrongKey = StringEncryptor.deriveKey(999)
+        val dWrong = compileDecryptor(key = wrongKey)
+        assertFalse(
+            "错误密钥不应解得原文——说明密钥仍随密文一起输出",
+            plain == dWrong(cipher),
+        )
+
+        val correct = compileDecryptor()
+        assertEquals("正确密钥应能还原", plain, correct(cipher))
+    }
+
+    /** 去重保留：相同明文 → 相同密文（这是用确定性 nonce 而非随机 IV 的原因）。 */
+    @Test
+    fun samePlaintextYieldsIdenticalCiphertext() {
+        val plain = "dedup-me"
+        assertEquals(
+            "相同明文应产出相同密文以保留字符串池去重",
+            StringEncryptor.encrypt(plain, key),
+            StringEncryptor.encrypt(plain, key),
+        )
+    }
+
+    @Test
+    fun differentPlaintextYieldsDifferentCiphertext() {
+        assertFalse(
+            StringEncryptor.encrypt("alpha", key) == StringEncryptor.encrypt("bravo", key),
+        )
+    }
+
+    /** 生成的 Fog 类必须真的带上 K 数组，且解密体不再把密文前缀当密钥。 */
+    @Test
+    fun generatedFogClassCarriesTheKey() {
+        val source = StringEncryptor.buildFogSource("com.example.app", key, 7)
+        assertTrue("Fog 类必须声明 K 数组", source.contains("private static final int[] K ="))
+        assertTrue("K 数组内容应等于派生密钥", source.contains(key.joinToString()))
+        assertFalse(
+            "解密体不应再把密文前缀当密钥读取",
+            source.contains("int k0 = chars[0]"),
+        )
+    }
+
+    /** 短于 4 的密文原样返回（与 d() 的边界保护对齐）。 */
+    @Test
+    fun shortCiphertextIsReturnedAsIs() {
+        val d = compileDecryptor()
+        assertEquals("abc", d("abc"))
+        assertEquals("", d(""))
+    }
+}

@@ -61,16 +61,18 @@ internal object JarClassObfuscator {
             }
         }
 
+        // 加密与 helper 编译必须用同一份 key，否则运行时解密失配。
+        val fogKey = StringEncryptor.deriveKey(config.seed)
         val encryptConfig = if (config.stringEncryptEnabled) StringEncryptionConfig(
             fogDescriptor = JarStringFog.DESCRIPTOR,
-            key = StringEncryptor.deriveKey(config.seed),
+            key = fogKey,
             encryptableR8Types = emptySet(),
             projectPackagePrefixes = config.projectPackagePrefixes,
             excludeClassPatterns = emptyList(),
             keepStrings = emptyList(),
         ) else null
 
-        val helperBytes = if (config.stringEncryptEnabled) JarStringFog.compile() else null
+        val helperBytes = if (config.stringEncryptEnabled) JarStringFog.compile(fogKey) else null
 
         var classCount = 0
         var transformed = 0
