@@ -25,10 +25,11 @@ Discussed directions not yet scheduled, ordered by value.
 | **Runtime-lookup-safe resource obfuscation** (auto-keep resources whose names are resolved at runtime via `getIdentifier`) | Real-project compatibility | 2–3 days (auto) / 0.5 day (preset + warn) | **1.6.0 P0-1** — see PLAN-1.6 §3; prevents the `Resources$NotFoundException: String resource ID #0x0` class of failure |
 | **Publish-artifact sensitive-data gate** (scan `jar` / `sources.jar` before publishing) | Release safety | 0.5 day | **1.6.0 P0-2** — see PLAN-1.6 §4 |
 | **CFF coverage fixes** (`includeClasses` defaults to project packages; `maxInstructions` 120→1000; `maxBlocks` 12→100) | Control-flow coverage on real projects | 0.5–1 day | **1.6.0 P0-3** — see PLAN-1.6 §5.3 |
+| **String-encryption strength** (key currently ships inside the ciphertext, so any string self-decrypts; move key to dex side, then hide it across classes, optionally ChaCha20 with stream diffusion) | Security | 0.5 + 1–2 + 1–2 days | **1.6.0 P0-4** — see PLAN-1.6 §6 |
 | **Retire `dexPerturb`** (deprecate; no independent value once `dexControlFlow` exists) + wording fixes in README/CONFIG | Capability honesty | 1 hour | **1.6.0 P0-3** — see PLAN-1.6 §5.2A |
 | **`dexControlFlow` gains a `flatten` tier** (dex-stage CFG split + state dispatch, per-method fallback) — closes the gap vs the pre-R8 `cff`, rather than rebuilding a second perturber | Real decompilation cost at dex stage | 1–2 weeks | **1.6.0 P0-3** — see PLAN-1.6 §5.2B |
-| CI stability: `runtime-smoke` emulator + `agp-matrix` cold-cache time | CI reliability | 1–2 days | **1.6.0 P1-1** — see PLAN-1.6 §6 |
-| Third real project (Compose) | Coverage of untested shapes | ~1 week | **1.6.0 P1-2** — see PLAN-1.6 §7 |
+| CI stability: `runtime-smoke` emulator + `agp-matrix` cold-cache time | CI reliability | 1–2 days | **1.6.0 P1-1** — see PLAN-1.6 §7 |
+| Third real project (Compose) | Coverage of untested shapes | ~1 week | **1.6.0 P1-2** — see PLAN-1.6 §8 |
 | Full L2 substitution (split `2addr` arithmetic) | Control-flow coverage | 1 week | unscheduled: needs liveness analysis to find a scratch register; 1.4.0 only does register-free equivalent rewrites |
 
 
