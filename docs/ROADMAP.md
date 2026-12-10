@@ -2,6 +2,9 @@
 
 Discussed directions not yet scheduled, ordered by value.
 
+> Next version plan: **[PLAN-1.6](PLAN-1.6.md)** (Chinese) — real-project compatibility:
+> runtime-lookup-safe resource obfuscation + publish-artifact sensitive-data gate.
+
 ## Done (closed backlog items)
 
 | Direction | Delivery |
@@ -9,6 +12,7 @@ Discussed directions not yet scheduled, ordered by value.
 | Assets text encryption (declared manifest + FogAssets decode + ContentProvider init) | ✅ Shipped (4 commits): call-site rewrite (`open` / `open(String,int)`), openFd const-call auto-exclusion, AAPT no-compress media-extension intent-layer exclusion, encrypted entries forced DEFLATED (openFd always throws IOException — native method check), build warnings routed through the Gradle logger |
 | DEX control-flow perturbation (junk nop injection) | ✅ Shipped (`dexPerturb`, seed-derived deterministic, works standalone without stringEncrypt) |
 | Fog/FogAssets class-name randomization (auto-extraction target hardening) | ✅ Shipped (1.2.0): decrypt class names derived from seed (`fogClassName` / `fogAssetsClassName`), different per build; keep rules generated against the exact applicationId prefix |
+| Class-stage string encryption (post-R8 dex rewriting → pre-R8 ASM) | ✅ Shipped (1.5.0): `MoltObfuscateStringEncryptTask` on `Scope.ALL` class artifacts, so added decrypt calls take part in R8 dex splitting and the 65535 method-index ceiling cannot be hit; post-R8 string encryption disabled |
 
 ## Backlog (by value)
 
@@ -17,6 +21,10 @@ Discussed directions not yet scheduled, ordered by value.
 | ~~Config inlining~~ (rejected: no stronger protection — decrypt functions live in the same dex and are extractable; string constants are resident in memory (GC never frees) and bloat the dex. assets encryption decrypts on demand with bounded memory; stays the only scheme) | — | — | rejected |
 | Collect remaining java.util.logging sites (AssetsProtectionEngine etc., 8 files) into Gradle logger | Warning visibility | half day | unscheduled |
 | Promote cross-agp 9.3.0 probe rows to gate | Compatibility regression | 30 min | done in 1.4.0 (PR probes) |
+| **Runtime-lookup-safe resource obfuscation** (auto-keep resources whose names are resolved at runtime via `getIdentifier`) | Real-project compatibility | 2–3 days (auto) / 0.5 day (preset + warn) | **1.6.0 P0-1** — see PLAN-1.6 §3; prevents the `Resources$NotFoundException: String resource ID #0x0` class of failure |
+| **Publish-artifact sensitive-data gate** (scan `jar` / `sources.jar` before publishing) | Release safety | 0.5 day | **1.6.0 P0-2** — see PLAN-1.6 §4 |
+| CI stability: `runtime-smoke` emulator + `agp-matrix` cold-cache time | CI reliability | 1–2 days | **1.6.x** — see PLAN-1.6 §5 |
+| Third real project (Compose) | Coverage of untested shapes | ~1 week | **1.7.0** — see PLAN-1.6 §6 |
 | Full L2 substitution (split `2addr` arithmetic) | Control-flow coverage | 1 week | unscheduled: needs liveness analysis to find a scratch register; 1.4.0 only does register-free equivalent rewrites |
 
 
