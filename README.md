@@ -31,7 +31,7 @@ Use cases: raise the cost of reverse engineering / repackaging, protect resource
 | Resource table obfuscation | Rewrites `resources.arsc` and `res` paths inside APK/AAB after packaging |
 | Component rename | Maps four component types to random short FQCNs (e.g. `SplashActivity` → `e3.gj1`); patches DEX / Manifest |
 | View rename | Replaces custom View FQCNs in layouts |
-| String encryption | Post-R8 DEX `const-string` → `Fog.d(...)` decrypt calls (project packages, seed-derived key, per-plaintext keys) |
+| String encryption | Class-file stage (pre-R8) ASM: `LDC` string → ciphertext + `Fog.d(...)` decrypt call (project packages, seed-derived key, per-plaintext keys); R8 then handles dex splitting |
 | DEX control-flow perturbation | Deterministic nop injection (`dexPerturb`, light/medium/heavy); works standalone without string encryption |
 | Control-flow flattening | Class-file-stage (pre-R8) block state machine (`cff`, opt-in off by default; auto keep, loops skipped by default, candidate/skip reasons logged) |
 | Assets perturbation | Injects junk fields / comments / seed-derived junk files into `assets/` (APK + AAB) |

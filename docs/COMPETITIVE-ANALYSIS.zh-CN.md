@@ -113,8 +113,17 @@ molt 的价值主张是**免费、构建期、可验证、工程化友好**—�
 
 ### 后续动作
 
-- 短期：把 app 通道字符串加密从 post-R8 dex 迁到 class 层，复用现有 ASM `StringEncryptVisitor`，让 R8 接管 dex 拆分
+- 短期（已完成 2026-12-09，commit 360acac）：app 通道字符串加密已从 post-R8 dex 迁到 class 层
+  （`MoltObfuscateStringEncryptTask`，复用 ASM `StringEncryptVisitor`，AGP `Scope.ALL`），R8 接管 dex 拆分；
+  post-R8 的字符串加密已关闭。因此上文"唯独 molt 在 post-R8 dex"描述的是调研当时的状态，现已不成立。
 - 兜底（已实施 2026-12-09）：`DexBinaryPatchWriter` 读 dex header 的 method_ids_size，
   贴顶（≥65535）时跳过该 dex 的字符串加密并打 warning（"method_ids 已达上限，缩小 stringEncrypt 范围可避免"），
   保证超大工程不因全开加密而构建失败；其余 dex 与其余功能照常。代价是贴顶 dex 的字符串保留明文。
   代价是贴顶 dex 的字符串保留明文；根治仍是架构迁移到 class 层。
+
+### 补充发现（2026-12-10，真实工程 DoKit 实测）
+
+资源混淆（ResChiper 重写 `resources.arsc` 的资源名）与"运行时按名查找资源"的库天然冲突：
+DoKit 用 `getIdentifier(名字)` 找工具面板条目，资源名被改名后 `getString(0)` 抛
+`Resources$NotFoundException`，面板打不开。这不是 bug 而是混淆的固有代价，标准解法是 keep：
+把这类库的资源写进 `keep.xml`（molt 的 `keepXmlFiles`）。实测 keep 全量 `dk_*` 资源后面板恢复。

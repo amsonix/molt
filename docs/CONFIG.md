@@ -95,6 +95,12 @@ Compile-time resource overlay (image rewrite, XML injection, etc.).
 | `incrementalOverlay` | `Boolean` | `true` | Incremental skip by res directory fingerprint | ✓ |
 | `maxWebpExtendedSkipRatio` | `Double` | `0.05` | Extended WebP skip ratio threshold; `0` = disabled | — |
 
+> **Note (runtime name lookups):** resource-name obfuscation renames entries in the final `resources.arsc`.
+> Libraries that resolve resources **by name at runtime** (`Resources.getIdentifier("...")`, e.g. the DoKit tool panel)
+> break unless their resources are kept: list them in a `keep.xml` and pass it via `keepXmlFiles`.
+> Verified on a real project: DoKit kit strings were renamed and the panel crashed with
+> `Resources$NotFoundException: String resource ID #0x0`; keeping all `dk_*` resources fixed it.
+
 ## `bundleResourceObfuscate { }`
 
 Obfuscates `resources.arsc` and `res` paths inside APK/AAB.
@@ -183,7 +189,7 @@ Post-R8 control-flow obfuscation (unlike `dexPerturb`'s nop injection, this actu
 
 ## `stringEncrypt { }`
 
-Post-R8 DEX string encryption: `const-string` is replaced with a `Fog.d(...)` decrypt call (`const-string-jumbo` ciphertext + `invoke-static` + `move-result-object`, same register). Only strings in **project packages** (`projectPackagePrefixes`) are encrypted by default; the auto-generated `{applicationId}.shell.fog.Fog` decryption class is kept via generated ProGuard rules.
+Class-file-stage string encryption (pre-R8, ASM): an `LDC` string is replaced with `LDC`(ciphertext) + `INVOKESTATIC Fog.d`. Only strings in **project packages** (`projectPackagePrefixes`) are encrypted by default; the auto-generated `{applicationId}.shell.fog.Fog` decryption class is kept via generated ProGuard rules. Because this runs **before R8**, the added decrypt calls are included in dex-splitting, so the 65535 method-index limit cannot be hit; the AGP `Scope.ALL` class artifact is used, so dependency classes can be covered as well.
 
 **Safety filters (built-in):** class-name FQCNs, dex descriptors (`L...;`), identifiers, and strings containing `/` (paths / URLs) are never encrypted, so reflection / Intent component names keep working. Iterate with `keepStrings` on real apps and verify at runtime.
 
