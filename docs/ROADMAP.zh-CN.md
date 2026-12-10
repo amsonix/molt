@@ -9,7 +9,7 @@
 | 方向 | 落地 |
 |------|------|
 | assets 文本加密档（声明清单 + FogAssets 解密 + ContentProvider 初始化） | ✅ 已完成（4 个提交迭代）：调用点改写（`open`/`open(String,int)`）、openFd 常量调用自动排除、AAPT no-compress 媒体扩展名意图层排除、加密条目强制 DEFLATED（openFd 遇压缩必抛 IOException 免疫）、构建期告警经 Gradle logger 输出 |
-| DEX nop 扰动（junk nop 注入） | ⚠️ 已实现（`dexPerturb`，seed 派生确定性），但**不改变控制流**——`nop` 不进反编译器 IR，买到的是字节指纹与体积，不是反编译成本。1.6.0 先修正文档口径，1.7.0 重做为真正的 dex 层平坦化，见 PLAN-1.6 §5 |
+| DEX nop 扰动（junk nop 注入） | ⚠️ 已实现（`dexPerturb`，seed 派生确定性），但**不改变控制流**——`nop` 不进反编译器 IR，买到的是字节指纹与体积，不是反编译成本。1.6.0 先修正文档口径并下线该开关，真正的扰动由 `dexControlFlow` 承担，见 PLAN-1.6 §5.2A |
 | Fog/FogAssets 类名随机化（防自动化提取靶子） | ✅ 已完成（1.2.0）：解密类名由 seed 派生（`fogClassName` / `fogAssetsClassName`），每次构建不同；keep 规则按精确 applicationId 前缀生成 |
 | 字符串加密迁移到 class 层（post-R8 dex 改写 → R8 前 ASM） | ✅ 已完成（1.5.0）：`MoltObfuscateStringEncryptTask` 挂在 `Scope.ALL` class 产物上，新增解密调用参与 R8 的 dex 拆分计算，从架构上避开 65535 method index 上限；post-R8 字符串加密已关闭 |
 
@@ -24,9 +24,9 @@
 | **发布产物敏感信息门禁**（发布前扫 `jar` / `sources.jar`） | 发版安全 | 半天 | **1.6.0 P0-2**，见 PLAN-1.6 §4 |
 | **CFF 覆盖率修复**（`includeClasses` 缺省取工程包；`maxInstructions` 120→1000；`maxBlocks` 12→100） | 真实工程的控制流覆盖 | 0.5–1 天 | **1.6.0 P0-3**，见 PLAN-1.6 §5.3 |
 | **下线 `dexPerturb`**（标记废弃；有了 `dexControlFlow` 后它没有独立价值）+ 修正 README/CONFIG 措辞 | 能力描述诚实性 | 1 小时 | **1.6.0 P0-3**，见 PLAN-1.6 §5.2A |
-| **`dexControlFlow` 增加 `flatten` 档**（dex 层 CFG 切块 + 状态 dispatch，逐方法回退）——补上与 pre-R8 `cff` 的差距，而不是再造一个扰动器 | dex 层的真实反编译成本 | 1–2 周 | **1.7.0**，见 PLAN-1.6 §5.2B |
-| CI 稳定性：`runtime-smoke` 模拟器 + `agp-matrix` 冷缓存耗时 | CI 可靠性 | 1–2 天 | **1.6.x**，见 PLAN-1.6 §5 |
-| 第三个真实工程（Compose） | 补齐未验证形态 | 约 1 周 | **1.7.0**，见 PLAN-1.6 §6 |
+| **`dexControlFlow` 增加 `flatten` 档**（dex 层 CFG 切块 + 状态 dispatch，逐方法回退）——补上与 pre-R8 `cff` 的差距，而不是再造一个扰动器 | dex 层的真实反编译成本 | 1–2 周 | **1.6.0 P0-3**，见 PLAN-1.6 §5.2B |
+| CI 稳定性：`runtime-smoke` 模拟器 + `agp-matrix` 冷缓存耗时 | CI 可靠性 | 1–2 天 | **1.6.0 P1-1**，见 PLAN-1.6 §6 |
+| 第三个真实工程（Compose） | 补齐未验证形态 | 约 1 周 | **1.6.0 P1-2**，见 PLAN-1.6 §7 |
 | L2 控制流替换的完整形态（`2addr` 算术拆分） | 控制流混淆覆盖 | 1 周 | 未排期：需要活跃变量分析找临时寄存器；1.4.0 只做不需要额外寄存器的等价替换，避免寄存器分配风险 |
 
 
