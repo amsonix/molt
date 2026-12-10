@@ -1,8 +1,8 @@
 # molt 多维度竞品分析与能力层级定位
 
-> **数据来源声明**：本轮联网工具（web_search / web_fetch）端点失效、curl 外网不通，**无法更新竞品最新状态**。
+> **数据来源声明**：本轮联网检索不可用（检索端点失效、直连外网不通），**无法更新竞品最新状态**。
 > 本文竞品能力来自 ① `docs/ROADMAP.md` 的 competitive positioning（源自 PLAN-1.4 §1.2），
-> ② 上一次联网核实后沉淀的对比结论（记忆 `mem_1796322835406_3de3bb`），均为**此前快照**；
+> ② 上一次联网核实后沉淀的对比结论，均为**此前快照**；
 > molt 自身数据来自 `docs/CONFIG.md` / `docs/ACCEPTANCE.md` / `docs/PERFORMANCE.md` / `plugin/CHANGELOG.md`。
 > 因此本文回答"能力层级"是可靠的，竞品版本号/活跃度可能已过时，需联网恢复后复核。
 
