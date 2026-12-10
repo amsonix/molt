@@ -21,7 +21,7 @@ class RealDexRegressionTest {
         fogDescriptor = "Lcom/example/app/shell/fog/Fog;",
         key = intArrayOf(0x1234, 0x5678, 0x9abc, 0xdef0),
         encryptableR8Types = setOf("Lak/d;"),
-        projectPackagePrefixes = listOf("com.example.app.", "com.某真实工程."),
+        projectPackagePrefixes = listOf("com.example.app.", "com.example."),
         excludeClassPatterns = emptyList(),
         keepStrings = emptyList(),
     )

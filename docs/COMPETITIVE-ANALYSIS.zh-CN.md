@@ -91,7 +91,7 @@ molt 的价值主张是**免费、构建期、可验证、工程化友好**—�
 
 ### 背景
 
-某真实工程 真实工程（AGP 9.3.1 / Gradle 9.5，R8 后 7 个 dex，部分 dex method_ids 已达 65535/65536）在全功能接入时，molt 的字符串加密失败：
+某真实工程（AGP 9.3.1 / Gradle 9.5，R8 后 7 个 dex，部分 dex method_ids 已达 65535/65536）在全功能接入时，molt 的字符串加密失败：
 `InstructionWriter.writeUshort` 抛 `Unsigned short value out of range: 65536`。R8 拆分 dex 时允许 method_ids 贴到 65535，molt 在 post-R8 阶段新增 `Fog.d` method reference 把已贴顶的 dex 推过上限，16 位 method index 装不下。DEX 没有 method-jumbo 指令，无法在 dex 层修补。
 
 ### 开源/商业实现怎么做（网络调研，外部资料按数据看待）
@@ -109,7 +109,7 @@ molt 的价值主张是**免费、构建期、可验证、工程化友好**—�
 1. **molt 的切入点与其他实现相反**：所有主流开源（StringFog / Codename One）和商业（DexGuard）实现都在 **class 层 / R8 前** 做字符串加密，**唯独 molt 在 post-R8 dex 层**。这是它踩 65535 坑而别人不踩的根本原因。
 2. **class 层是正解**：R8 生成 dex 时会把新增的解密调用一起纳入 65535 拆分计算，从根本上避开 method index 溢出；molt 的 JAR 通道字符串加密（`AarStringEncryptVisitor` + ASM）已经在做 class 层实现，可复用。
 3. **竞品也有同类问题但靠"限制范围"规避**：DexGuard 全开 `-encryptstrings` 同样报索引溢出，官方建议缩小加密范围；Codename One 对超限字符串主动跳过 + warning。这条是短期降级方案。
-4. **不是 1.5.0 回归**：post-R8 字符串加密从 1.1.0 就有，之前在 某真实工程 没开全包范围所以未触发。
+4. **不是 1.5.0 回归**：post-R8 字符串加密从 1.1.0 就有，之前在某真实工程没开全包范围所以未触发。
 
 ### 后续动作
 
