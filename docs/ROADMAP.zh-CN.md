@@ -2,6 +2,8 @@
 
 记录已讨论但尚未排期的方向，按优先级排序。
 
+> 下一版规划：**[PLAN-1.6](PLAN-1.6.md)** —— 真实工程兼容性（资源名混淆的运行时查找安全 + 发布产物敏感信息门禁）。
+
 ## 已完成（历史 Backlog 闭环）
 
 | 方向 | 落地 |
@@ -9,6 +11,7 @@
 | assets 文本加密档（声明清单 + FogAssets 解密 + ContentProvider 初始化） | ✅ 已完成（4 个提交迭代）：调用点改写（`open`/`open(String,int)`）、openFd 常量调用自动排除、AAPT no-compress 媒体扩展名意图层排除、加密条目强制 DEFLATED（openFd 遇压缩必抛 IOException 免疫）、构建期告警经 Gradle logger 输出 |
 | DEX 控制流扰动（junk nop 注入） | ✅ 已完成（`dexPerturb`，seed 派生确定性，独立于 stringEncrypt 可单独启用） |
 | Fog/FogAssets 类名随机化（防自动化提取靶子） | ✅ 已完成（1.2.0）：解密类名由 seed 派生（`fogClassName` / `fogAssetsClassName`），每次构建不同；keep 规则按精确 applicationId 前缀生成 |
+| 字符串加密迁移到 class 层（post-R8 dex 改写 → R8 前 ASM） | ✅ 已完成（1.5.0）：`MoltObfuscateStringEncryptTask` 挂在 `Scope.ALL` class 产物上，新增解密调用参与 R8 的 dex 拆分计算，从架构上避开 65535 method index 上限；post-R8 字符串加密已关闭 |
 
 ## Backlog（按价值排序）
 
@@ -17,6 +20,10 @@
 | ~~配置内联化~~（已否决：保护强度不增——解密函数同在 dex 可提取；字符串常量常驻内存 GC 不回收、dex 膨胀。assets 加密按需解密内存可控，保留为唯一方案） | — | — | 已否决 |
 | ~~全插件 java.util.logging → Gradle logger 收编~~ | 告警可见性 | 半天 | ✅ 1.4.0 完成（`BuildLog` 显式注入，5 处 JUL 清零） |
 | ~~cross-agp 9.3.0 探针行升 gate~~ | 兼容性回归 | 半小时 | ✅ 1.4.0 完成（`feature-probe-cross-agp` 纳入 PR） |
+| **资源名混淆的运行时查找安全**（扫描 dex 里 `getIdentifier` 的常量，自动保留对应资源名） | 真实工程兼容性 | 2–3 天（自动推导）/ 半天（预设 + 告警） | **1.6.0 P0-1**，见 PLAN-1.6 §3；用于消除 `Resources$NotFoundException: String resource ID #0x0` 这类运行时崩溃 |
+| **发布产物敏感信息门禁**（发布前扫 `jar` / `sources.jar`） | 发版安全 | 半天 | **1.6.0 P0-2**，见 PLAN-1.6 §4 |
+| CI 稳定性：`runtime-smoke` 模拟器 + `agp-matrix` 冷缓存耗时 | CI 可靠性 | 1–2 天 | **1.6.x**，见 PLAN-1.6 §5 |
+| 第三个真实工程（Compose） | 补齐未验证形态 | 约 1 周 | **1.7.0**，见 PLAN-1.6 §6 |
 | L2 控制流替换的完整形态（`2addr` 算术拆分） | 控制流混淆覆盖 | 1 周 | 未排期：需要活跃变量分析找临时寄存器；1.4.0 只做不需要额外寄存器的等价替换，避免寄存器分配风险 |
 
 
