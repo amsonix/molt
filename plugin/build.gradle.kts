@@ -10,6 +10,7 @@ import groovy.util.NodeList
 import org.gradle.api.publish.maven.MavenPublication
 import org.gradle.api.publish.tasks.GenerateModuleMetadata
 import org.gradle.api.tasks.bundling.Jar
+import org.gradle.plugins.signing.Sign
 import org.gradle.plugins.signing.SigningExtension
 import org.gradle.api.tasks.testing.Test
 import org.gradle.plugin.devel.tasks.PluginUnderTestMetadata
@@ -313,6 +314,17 @@ if (!signingKey.isNullOrBlank() && !signingPassword.isNullOrBlank()) {
         useInMemoryPgpKeys(signingKey, signingPassword)
         sign(publishing.publications)
     }
+}
+
+// 无密钥时**跳过**签名任务，而不是让它带着 "no configured signatory" 崩掉。
+// 背景：`com.gradle.plugin-publish` 会为 marker publication 自动注册 sign 任务
+// （`signMoltAndroidPluginMarkerMavenPublication`），即使本工程从未调用 sign()。
+// 缺 SIGNING_KEY 时那类任务没有 signatory，会在 Gradle Plugin Portal 发布路径上
+// 以一句无关的签名错误终止，把"凭证没配"伪装成"发布逻辑有问题"。
+// 有密钥时行为不变（仍然签名）；没密钥时签名产物缺席，Portal 上传仍会明确失败。
+tasks.withType<Sign>().configureEach {
+    val hasSigningKey = !signingKey.isNullOrBlank() && !signingPassword.isNullOrBlank()
+    onlyIf("signing key present") { hasSigningKey }
 }
 
 tasks.withType<GenerateModuleMetadata>().configureEach {
