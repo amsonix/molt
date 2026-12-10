@@ -32,7 +32,7 @@ Use cases: raise the cost of reverse engineering / repackaging, protect resource
 | Component rename | Maps four component types to random short FQCNs (e.g. `SplashActivity` → `e3.gj1`); patches DEX / Manifest |
 | View rename | Replaces custom View FQCNs in layouts |
 | String encryption | Class-file stage (pre-R8) ASM: `LDC` string → ciphertext + `Fog.d(...)` decrypt call (project packages, seed-derived key, per-plaintext keys); R8 then handles dex splitting |
-| DEX control-flow perturbation | Deterministic nop injection (`dexPerturb`, light/medium/heavy); works standalone without string encryption |
+| DEX nop perturbation | Deterministic `nop` injection (`dexPerturb`, light/medium/heavy) that shifts byte-level fingerprint and dex size; it does **not** change control flow, so it adds no decompilation cost (real dex-stage flattening planned for 1.7.0) |
 | Control-flow flattening | Class-file-stage (pre-R8) block state machine (`cff`, opt-in off by default; auto keep, loops skipped by default, candidate/skip reasons logged) |
 | Assets perturbation | Injects junk fields / comments / seed-derived junk files into `assets/` (APK + AAB) |
 | Assets encryption | Manifest-matched assets encrypted + `AssetManager.open()` call sites rewritten to `FogAssets.open()` (ContentProvider auto-init); openFd const calls auto-excluded, AAPT no-compress media extensions (35: jpg/mp4/mp3/ttf...) excluded at intent layer, encrypted entries forced DEFLATED (openFd always throws — no ciphertext-fd state) |
