@@ -51,10 +51,10 @@ class StringEncryptorTest {
             StringEncryptor.encrypt(plain, config.key),
         )
 
-        // 每明文独立 key：不同明文 -> 密文前缀 key 不同。
+        // 每明文独立 nonce：不同明文 -> 密文前缀不同（避免 keystream 跨字符串复用）。
         val other = StringEncryptor.encrypt("another_message", config.key)
         assertTrue(
-            "different plaintexts must embed different keys",
+            "different plaintexts must embed different nonces",
             cipher.take(4) != other.take(4),
         )
     }
@@ -64,8 +64,8 @@ class StringEncryptorTest {
         val key = intArrayOf(0x1234, 0x5678, 0x9ABC, 0xDEF0)
         val source = StringEncryptor.buildFogSource("com.example.app", key, 42)
         assertTrue(
-            "解密循环位置项必须用明文索引 plainIndex（encrypt 按明文位置派生）",
-            source.contains("plainIndex & 0xFF"),
+            "解密循环必须从明文索引 p = i - 4 派生位置项",
+            source.contains("int p = i - 4") && source.contains("(p & 0xFF)"),
         )
         assertFalse(
             "不得直接使用密文索引 i 的位置项（i & 0xFF 会错位 4）",
@@ -73,16 +73,26 @@ class StringEncryptorTest {
         )
     }
 
-    /** 镜像 Fog.d：从密文前 4 个 char 取 key，对剩余部分 XOR 还原。 */
+    /** 镜像 Fog.d：前 4 个 char 是 nonce，密钥取 config.key（与 encrypt 对称）。 */
+    private val KEY = config.key
+
     private fun fogDecrypt(cipher: String): String {
+        if (cipher.length < 4) return cipher
         val chars = cipher.toCharArray()
-        if (chars.size < 4) return cipher
-        val k = intArrayOf(chars[0].code and 0xFF, chars[1].code and 0xFF, chars[2].code and 0xFF, chars[3].code and 0xFF)
+        // 前 4 个 char 是 nonce（去重标识），密钥来自 K 数组＝config.key。
+        val n = intArrayOf(
+            chars[0].code and 0xFF,
+            chars[1].code and 0xFF,
+            chars[2].code and 0xFF,
+            chars[3].code and 0xFF,
+        )
         val salt = (chars.size - 4) and 0xFF
         val out = CharArray(chars.size - 4)
         for (i in 4 until chars.size) {
-            val keyByte = k[(i - 4) and 3]
-            out[i - 4] = (chars[i].code xor keyByte xor salt xor ((i - 4) and 0xFF)).toChar()
+            val plainIndex = i - 4
+            val kb = (KEY[plainIndex and 3] ushr (((plainIndex shr 2) and 3) shl 3)) and 0xFF
+            out[plainIndex] =
+                (chars[i].code xor kb xor n[plainIndex and 3] xor salt xor (plainIndex and 0xFF)).toChar()
         }
         return String(out)
     }

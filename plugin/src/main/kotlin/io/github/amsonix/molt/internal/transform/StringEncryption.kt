@@ -79,7 +79,17 @@ internal object StringEncryptor {
      * JarStringFog 都复用它，避免两处 d() 逻辑漂移导致解密失配。
      * 与 [encrypt] 的密文格式严格对应：4-char 前缀 key + salt + 位置 XOR。
      */
-    fun fogDecryptMethodSource(): String = """
+    /**
+     * 解密方法体（唯一真相源）——Android 的 [buildFogSource] 与 JAR 通道的
+     * JarStringFog 都复用它，避免两处 d() 逻辑漂移导致解密失配。
+     *
+     * 密文格式 `[4-char nonce][cipher]`：**nonce 不是密钥**，只是每明文的去重标识；
+     * 真正的密钥在 [key] 参数生成的 `K` 数组里（落在宿主 dex/jar 的常量池）。
+     * 使相同明文产出相同密文（保留字符串池去重）的同时，让"只拿到密文"无法解密。
+     */
+    fun fogDecryptMethodSource(key: IntArray): String = """
+            private static final int[] K = {${key.joinToString()}};
+
             public static String d(String s) {
                 if (s == null) {
                     return null;
@@ -88,18 +98,18 @@ internal object StringEncryptor {
                 if (chars.length < 4) {
                     return s;
                 }
-                // 每明文独立 key：密文前 4 个 char 为 key（随密文嵌入），其余为 XOR 密文。
-                int k0 = chars[0] & 0xFF;
-                int k1 = chars[1] & 0xFF;
-                int k2 = chars[2] & 0xFF;
-                int k3 = chars[3] & 0xFF;
+                // 前 4 个 char 是 nonce（公开参数），不是密钥。
+                int n0 = chars[0] & 0xFF;
+                int n1 = chars[1] & 0xFF;
+                int n2 = chars[2] & 0xFF;
+                int n3 = chars[3] & 0xFF;
                 int salt = (chars.length - 4) & 0xFF;
-                // 位置项必须用明文索引 (i - 4)：encrypt 按明文位置派生，
-                // 直接用密文索引 i 会整体错位 4，解密出乱码（真实工程实机崩溃复现）。
+                // 位置项必须用明文索引 (i - 4)：encrypt 按明文位置派生。
                 for (int i = 4; i < chars.length; i++) {
-                    int plainIndex = i - 4;
-                    int key = plainIndex % 4 == 0 ? k0 : plainIndex % 4 == 1 ? k1 : plainIndex % 4 == 2 ? k2 : k3;
-                    chars[i] ^= (char) (key ^ salt ^ (plainIndex & 0xFF));
+                    int p = i - 4;
+                    int kb = (K[p & 3] >>> (((p >> 2) & 3) << 3)) & 0xFF;
+                    int n = p % 4 == 0 ? n0 : p % 4 == 1 ? n1 : p % 4 == 2 ? n2 : n3;
+                    chars[i] ^= (char) (kb ^ n ^ salt ^ (p & 0xFF));
                 }
                 return new String(chars, 4, chars.length - 4);
             }
@@ -109,38 +119,38 @@ internal object StringEncryptor {
         package ${fogPackagePrefix(applicationId)};
 
         public final class ${fogClassName(seed)} {
-            private static final int[] KEY = {${key.joinToString()}};
-
-${fogDecryptMethodSource()}
+${fogDecryptMethodSource(key)}
         }
     """.trimIndent()
 
     /**
-     * 每明文独立 key：key 由 (seed, 明文 hash) 派生并作为 4-char 前缀嵌入密文——
-     * 相同明文 -> 相同 key -> 相同密文（保留 dex 字符串池去重）；
-     * 不同明文 -> 不同 key（一个字符串被破不影响其余）。
-     * 解密 = 从密文取 key 后对剩余部分再应用同变换（XOR 自逆）。
+     * 密文格式 `[4-char nonce][cipher]`，与 [fogDecryptMethodSource] 严格互逆。
+     *
+     * nonce 由 (seed 派生密钥, 明文 hash) 派生：相同明文 → 相同 nonce → 相同密文，
+     * 因此保留 dex 字符串池去重。密钥本身**不出现在密文里**，只存在于生成的
+     * `K` 数组，所以仅凭密文无法解密（改造前每明文 key 就是密文前 4 个 char）。
      */
     fun encrypt(plain: String, key: IntArray): String {
         val perStringRandom = SeedRandom.create(
             key[0] xor key[1] xor key[2] xor key[3],
-            "fog-key-${plain.hashCode()}",
+            "fog-nonce-${plain.hashCode()}",
         )
-        val k0 = perStringRandom.nextInt() and 0xFF
-        val k1 = perStringRandom.nextInt() and 0xFF
-        val k2 = perStringRandom.nextInt() and 0xFF
-        val k3 = perStringRandom.nextInt() and 0xFF
+        val n0 = perStringRandom.nextInt() and 0xFF
+        val n1 = perStringRandom.nextInt() and 0xFF
+        val n2 = perStringRandom.nextInt() and 0xFF
+        val n3 = perStringRandom.nextInt() and 0xFF
         val salt = plain.length and 0xFF
-        val prefix = charArrayOf(k0.toChar(), k1.toChar(), k2.toChar(), k3.toChar())
+        val prefix = charArrayOf(n0.toChar(), n1.toChar(), n2.toChar(), n3.toChar())
         val chars = plain.toCharArray()
         for (i in chars.indices) {
-            val keyByte = when (i and 3) {
-                0 -> k0
-                1 -> k1
-                2 -> k2
-                else -> k3
+            val kb = (key[i and 3] ushr (((i shr 2) and 3) shl 3)) and 0xFF
+            val n = when (i and 3) {
+                0 -> n0
+                1 -> n1
+                2 -> n2
+                else -> n3
             }
-            chars[i] = (chars[i].code xor keyByte xor salt xor (i and 0xFF)).toChar()
+            chars[i] = (chars[i].code xor kb xor n xor salt xor (i and 0xFF)).toChar()
         }
         return String(prefix) + String(chars)
     }
