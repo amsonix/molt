@@ -209,8 +209,8 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 R8 完成后，将 Manifest / layout / navigation 等引用的组件完整类名（FQCN）映射为随机短名，并 patch DEX。
 
 ```
-com.example.app.SplashActivity  →  e3.gj1
-com.example.app.MainService     →  z0.re4.hu6
+com.example.app.SplashActivity       →  e3.gj1
+com.example.app.MainService          →  z0.re4.hu6
 ```
 
 类名 simple name **也会变**，不是「只换包名」。

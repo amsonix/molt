@@ -255,7 +255,7 @@ molt {
 R8 完成后改类名（见 [术语说明](#术语说明)）。组件表示例：
 
 ```
-com.example.app.SplashActivity  →  e3.gj1
+com.example.app.SplashActivity       →  e3.gj1
 ```
 
 类名 simple name **也会变**，不是「只换包名」。两子块默认均为 `enabled = true`，可按 variant 关闭。
