@@ -3,6 +3,16 @@
 ## 1.6.0 (unreleased)
 
 ### Security
+### Build
+
+- **Release gate for sensitive identifiers.** `publish` now depends on
+  `verifyPublishArtifacts`, which scans the publishable jars (and optionally git
+  commit messages) before anything reaches a registry. Maven Central releases are
+  permanent, so a real project id in a source comment ships inside `*-sources.jar`
+  forever. Built-in rules cover leak shapes only; real identifiers are injected
+  via `-PmoltSensitivePatterns` / `MOLT_SENSITIVE_PATTERNS` and never stored in
+  the repository. `publishToMavenLocal` is unaffected.
+
 
 - **String-encryption key no longer ships inside the ciphertext.** The 4-char
   prefix is now a nonce (dedup marker derived from the seed key + plaintext hash)
