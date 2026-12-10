@@ -150,7 +150,7 @@ A：2–3 天；B：0.5 天。
 **A. `dexPerturb` 下线（1.6.0）**
 它没有独立价值：`nop` 既不改变控制流也不进 IR。选项：删除，或标记 `@Deprecated` 保留一个版本（推荐后者，给用户迁移时间），README/CONFIG/CHANNEL-MATRIX 同步降级为"legacy，等价于字节指纹扰动"。
 
-**B. `dexControlFlow` 增加 `flatten` 档（1.7.0）**
+**B. `dexControlFlow` 增加 `flatten` 档（1.6.0）**
 当前 `dexControlFlow` 只有 L1/L2 两类**局部**变换，不改变整体 CFG 结构。dex 层缺少的是与 CFF 等价的**全局平坦化**：CFG 切块 → 状态变量 → `packed-switch`/`sparse-switch` dispatch。
 
 技术要点与风险：
@@ -173,12 +173,12 @@ A：2–3 天；B：0.5 天。
 | 项 | 度量 |
 |---|---|
 | CFF 改进 | 同一工程 `skippedTooLarge` 计数下降；basic blocks 增幅高于现状 +108.5% |
-| `dexControlFlow` flatten 档（1.7.0） | 关闭 → jadx 输出回到基线；开启 → jadx 行数/`if` 数显著上升（**不是**仅 dex 体积上升） |
+| `dexControlFlow` flatten 档 | 关闭 → jadx 输出回到基线；开启 → jadx 行数/`if` 数显著上升（**不是**仅 dex 体积上升） |
 | `dexPerturb` 下线 | 移除后基线不变（因为它本就不改变语义），确认无功能回退 |
 
 ### 5.4 成本
 
-`dexPerturb` 下线 + 文档校正：1 小时；CFF 两项改进：0.5–1 天；`dexControlFlow` flatten 档：1–2 周（1.7.0）。
+`dexPerturb` 下线 + 文档校正：1 小时；CFF 两项改进：0.5–1 天；`dexControlFlow` flatten 档：1–2 周。
 
 ## 6. P1-1：CI 稳定性
 
@@ -208,13 +208,21 @@ ROADMAP §8 明确列的缺口：JNI-heavy / Compose / 动态特性 / KMP。
 - `java.util.logging` 8 处收敛到 Gradle logger（半天）
 - PNG lossless 压缩（纯体积优化，低价值）
 
-## 9. 版本切分
+## 9. 实施顺序（全部属 1.6.0）
 
-| 版本 | 内容 | 预计 |
-|---|---|---|
-| **1.6.0** | P0-1（B 先行，A 跟进）+ P0-2 + P0-3（CFF 两项改进、`dexPerturb` 下线、文档校正） | 4–5 天 |
-| 1.6.x | CI 稳定性（runtime-smoke / agp-matrix） | 1–2 天 |
-| **1.7.0** | `dexControlFlow` 的 `flatten` 档（dex 层平坦化）+ 第三个真实工程（Compose） | 2–3 周 |
+**全部工作同属 1.6.0**，不拆版本。体量较大（约 4–5 周），因此按"可独立交付"的顺序分 7 批推进，每批都能单独合并、单独验证：
+
+| 批次 | 内容 | 预计 | 可独立交付的理由 |
+|---|---|---|---|
+| **第 1 批** | `dexPerturb` 下线 + 文档校正（P0-3A/5.4） | 1 小时 | 纯文档与 `@Deprecated`，无行为变化 |
+| **第 2 批** | CFF 两项改进（P0-3C） | 0.5–1 天 | 只调默认值 + 候选类选择，跑 G29 即可验证 |
+| **第 3 批** | P0-2 发布产物敏感信息门禁 | 0.5–1 天 | 独立 CI 步骤，注入测试即可验 |
+| **第 4 批** | P0-1 资源名混淆兼容（B 先行、A 跟进） | 0.5–3 天 | DoKit 面板即可作为回归用例 |
+| **第 5 批** | `dexControlFlow` 的 `flatten` 档（P0-3B） | 1–2 周 | 独立模块，自带基准与逐方法回退 |
+| **第 6 批** | CI 稳定性（runtime-smoke / agp-matrix） | 1–2 天 | 只动 workflow |
+| **第 7 批** | 第三个真实工程（Compose） | 约 1 周 | 验收性质，最后做 |
+
+合计约 4–5 周。**每批都必须过 §10 的五条门槛**，不允许"先合再补验收"。
 
 ## 10. 准入门槛
 
