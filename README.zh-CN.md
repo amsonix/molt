@@ -31,7 +31,7 @@
 | 资源表混淆 | 产物打包后改写 APK/AAB 内 `resources.arsc` 与 res 路径；`style`/`styleable` 改名，`attr` 名默认保留（`obfuscateAttrNames=false`，可显式打开） |
 | Component 改类名 | 将四大组件完整类名映射为随机短名（如 `SplashActivity` → `e3.gj1`），改写 DEX / Manifest |
 | View 改类名 | 替换 layout 中自定义 View 的完整类名 |
-| 字符串加密 | R8 完成后 DEX 内 `const-string` → `Fog.d(...)` 解密调用（工程包内，密钥由 seed 派生，每明文独立 key） |
+| 字符串加密 | class 文件阶段（R8 之前）ASM 改写：`LDC` 字符串 → 密文 + `Fog.d(...)` 解密调用（工程包内，密钥由 seed 派生，每明文独立 key）；dex 拆分交给 R8 |
 | DEX 控制流扰动 | 向方法体注入确定性 nop（`dexPerturb`，light/medium/heavy），可与字符串加密独立启用 |
 | 控制流混淆 | R8 后真正的指令序列改写：`add/sub-int` 等价三元组、`2addr` → 23x、常量前恒真谓词 + 死块（`dexControlFlow`，light/full，默认关，可按方法正则排除） |
 | 控制流平坦化 | class 文件阶段（R8 前）块级状态机（`cff`，opt-in 默认关；自动 keep、循环默认跳过、构建期输出候选/跳过原因） |

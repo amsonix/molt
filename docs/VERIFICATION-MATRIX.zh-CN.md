@@ -11,7 +11,7 @@
 | 资源表/资源名混淆 | `ApkResourceTableRewriterTest`、`ResourcesObfuscatorLifecycleTest`；F05–F08 | `AarResourceRenamerTest` + `smoke_libraryAarResourceNameObfuscation`（含 keep 资源保留、mapping 发布） | 无 |
 | Component 改类名 | `ComponentScannerTest`、`RenameMappingTest`、`DexBinaryPatchWriterTest`；F09 | `AarClassRenamerTest` + `smoke_libraryAarTransformAgainstConfiguredAgp`（Manifest + classes.jar + mapping） | 无 |
 | View 改类名 | `ViewClassScannerTest`、`TextXmlViewClassReplacerTest`；F09 | **新增** smoke 断言：自定义 View 的 layout XML 引用与 classes.jar 条目均改名、view-mapping 生成 | 无 |
-| 字符串加密 | `DexStringEncryptorTest`；F16 / F17 | `AarClassTransformVisitorsTest`（密文可还原）+ `smoke_libraryAarStringEncryptionAndPerturb` | 无 |
+| 字符串加密 | `StringEncryptorTest`；F16 / F17 | `AarClassTransformVisitorsTest`（密文可还原）+ `smoke_libraryAarStringEncryptionAndPerturb` | 无 |
 | 控制流扰动 | `DexPerturberTest`；F21 | 单测 + **新增** smoke 断言 AAR class 中注入 nop | 无 |
 | assets 扰动 | `AssetsProtectionEngineTest` | **新增** `smoke_libraryAarAssetsEncryptCallSiteRewrite` 断言注入假 txt 条目 | 无 |
 | assets 加密 | `AssetsEncryptTest`；F20 | `AarAssetsCallSiteVisitor` 单测 + smoke（明文消失、调用点变 FogAssets.open） | 无 |

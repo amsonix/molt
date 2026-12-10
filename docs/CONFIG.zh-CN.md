@@ -97,6 +97,12 @@
 | `incrementalOverlay` | `Boolean` | `true` | 按 res 目录 fingerprint 增量 skip | ✓ |
 | `maxWebpExtendedSkipRatio` | `Double` | `0.05` | WebP 扩展格式 skip 占比阈值；`0` = 不校验 | — |
 
+> **注意（运行时按名查找）：** 资源名混淆会重写最终 `resources.arsc` 里的条目名。
+> 在运行时**按名字**查找资源的库（`Resources.getIdentifier("...")`，如 DoKit 工具面板）会因此失效，
+> 除非把它们的资源加入 keep：写进 `keep.xml` 并通过 `keepXmlFiles` 传入。
+> 已在真实工程验证：DoKit 的 kit 字符串被改名后面板崩溃（`Resources$NotFoundException: String resource ID #0x0`），
+> 全量 keep `dk_*` 资源后恢复。
+
 ## `bundleResourceObfuscate { }`
 
 APK / AAB 内 `resources.arsc` 与 res 路径混淆。
@@ -163,7 +169,7 @@ R8 完成后对 DEX 做控制流混淆（与 `dexPerturb` 的 nop 注入不同�
 
 ## `stringEncrypt { }`
 
-R8 完成后对 DEX 做字符串加密：`const-string` 替换为 `Fog.d(...)` 解密调用（`const-string-jumbo` 密文 + `invoke-static` + `move-result-object`，复用同一寄存器）。默认仅加密**工程包**（`projectPackagePrefixes`）内的字符串；自动生成的 `{applicationId}.shell.fog.Fog` 解密类由生成的 ProGuard keep 规则保活。
+class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 `LDC`(密文) + `INVOKESTATIC Fog.d`。默认仅加密**工程包**（`projectPackagePrefixes`）内的字符串；自动生成的 `{applicationId}.shell.fog.Fog` 解密类由生成的 ProGuard keep 规则保活。因为发生在 **R8 之前**，新增解密调用会参与 dex 拆分计算，不会触发 65535 method index 上限；使用 AGP `Scope.ALL` class artifact，依赖库 class 也可覆盖。
 
 **内置安全过滤：** 类全名、dex 描述符（`L...;`）、纯标识符、含 `/` 的字符串（路径/URL）一律不加密——反射、Intent 组件名等不受影响。真实工程请结合 `keepStrings` 迭代并做运行时验证。
 
