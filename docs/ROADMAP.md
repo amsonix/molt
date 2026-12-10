@@ -2,15 +2,16 @@
 
 Discussed directions not yet scheduled, ordered by value.
 
-> Next version plan: **[PLAN-1.6](PLAN-1.6.md)** (Chinese) — real-project compatibility:
-> runtime-lookup-safe resource obfuscation + publish-artifact sensitive-data gate.
+> Next version plan: **[PLAN-1.6](PLAN-1.6.md)** (Chinese) — real-project compatibility +
+> control-flow capability fixes: runtime-lookup-safe resource obfuscation, publish-artifact
+> sensitive-data gate, CFF coverage, and a truthful re-scope of `dexPerturb`.
 
 ## Done (closed backlog items)
 
 | Direction | Delivery |
 |-----------|----------|
 | Assets text encryption (declared manifest + FogAssets decode + ContentProvider init) | ✅ Shipped (4 commits): call-site rewrite (`open` / `open(String,int)`), openFd const-call auto-exclusion, AAPT no-compress media-extension intent-layer exclusion, encrypted entries forced DEFLATED (openFd always throws IOException — native method check), build warnings routed through the Gradle logger |
-| DEX control-flow perturbation (junk nop injection) | ✅ Shipped (`dexPerturb`, seed-derived deterministic, works standalone without stringEncrypt) |
+| DEX nop perturbation (junk nop injection) | ⚠️ Shipped (`dexPerturb`, seed-derived deterministic) but **does not change control flow** — `nop` never reaches a decompiler's IR, so it buys byte-level fingerprinting and size, not decompilation cost. Re-scope in 1.6.0 (docs), re-implement as real dex-stage flattening in 1.7.0 — see PLAN-1.6 §5 |
 | Fog/FogAssets class-name randomization (auto-extraction target hardening) | ✅ Shipped (1.2.0): decrypt class names derived from seed (`fogClassName` / `fogAssetsClassName`), different per build; keep rules generated against the exact applicationId prefix |
 | Class-stage string encryption (post-R8 dex rewriting → pre-R8 ASM) | ✅ Shipped (1.5.0): `MoltObfuscateStringEncryptTask` on `Scope.ALL` class artifacts, so added decrypt calls take part in R8 dex splitting and the 65535 method-index ceiling cannot be hit; post-R8 string encryption disabled |
 
@@ -23,6 +24,9 @@ Discussed directions not yet scheduled, ordered by value.
 | Promote cross-agp 9.3.0 probe rows to gate | Compatibility regression | 30 min | done in 1.4.0 (PR probes) |
 | **Runtime-lookup-safe resource obfuscation** (auto-keep resources whose names are resolved at runtime via `getIdentifier`) | Real-project compatibility | 2–3 days (auto) / 0.5 day (preset + warn) | **1.6.0 P0-1** — see PLAN-1.6 §3; prevents the `Resources$NotFoundException: String resource ID #0x0` class of failure |
 | **Publish-artifact sensitive-data gate** (scan `jar` / `sources.jar` before publishing) | Release safety | 0.5 day | **1.6.0 P0-2** — see PLAN-1.6 §4 |
+| **CFF coverage fixes** (`includeClasses` defaults to project packages; `maxInstructions` 120→1000; `maxBlocks` 12→100) | Control-flow coverage on real projects | 0.5–1 day | **1.6.0 P0-3** — see PLAN-1.6 §5.3 |
+| **Retire `dexPerturb`** (deprecate; no independent value once `dexControlFlow` exists) + wording fixes in README/CONFIG | Capability honesty | 1 hour | **1.6.0 P0-3** — see PLAN-1.6 §5.2A |
+| **`dexControlFlow` gains a `flatten` tier** (dex-stage CFG split + state dispatch, per-method fallback) — closes the gap vs the pre-R8 `cff`, rather than rebuilding a second perturber | Real decompilation cost at dex stage | 1–2 weeks | **1.7.0** — see PLAN-1.6 §5.2B |
 | CI stability: `runtime-smoke` emulator + `agp-matrix` cold-cache time | CI reliability | 1–2 days | **1.6.x** — see PLAN-1.6 §5 |
 | Third real project (Compose) | Coverage of untested shapes | ~1 week | **1.7.0** — see PLAN-1.6 §6 |
 | Full L2 substitution (split `2addr` arithmetic) | Control-flow coverage | 1 week | unscheduled: needs liveness analysis to find a scratch register; 1.4.0 only does register-free equivalent rewrites |
