@@ -213,6 +213,48 @@ val javadocJar by tasks.registering(Jar::class) {
     archiveClassifier.set("javadoc")
 }
 
+// 发布产物敏感信息门禁（1.6.0 P0-2）。
+//
+// 为什么必须挡在 publish 之前：Maven Central 的 release 不可撤回，一行含真实
+// 标识的源码注释会永久留在 *-sources.jar 里（1.4.0 已发生）。
+//
+// 规则不写在本仓库：内置的只有结构性规则（绝对路径 / 私网地址 / 令牌形态），
+// 真实标识必须经 MOLT_SENSITIVE_PATTERNS 或 --patterns 注入，避免门禁自身成为泄露源。
+val scanPublishArtifactsScript = rootProject.file("scripts/scan_publish_artifacts.py")
+
+tasks.register<Exec>("verifyPublishArtifacts") {
+    description = "Scan publishable jars for sensitive identifiers before they are published"
+    group = "verification"
+    dependsOn(sourcesJar, javadocJar, tasks.named("jar"))
+    val libsDir = layout.buildDirectory.dir("libs")
+    inputs.files(sourcesJar, javadocJar, tasks.named("jar"))
+    doFirst {
+        if (!scanPublishArtifactsScript.isFile) {
+            throw GradleException("缺少门禁脚本: ${scanPublishArtifactsScript.absolutePath}")
+        }
+        // 优先 Gradle 属性（`-PmoltSensitivePatterns=...`）：环境变量在 Gradle daemon
+        // 下会被复用配置期的快照，CI 注入的规则会被静默忽略，门禁形同虚设。
+        // 环境变量仅作回退（`--no-daemon` 或直接调脚本时有效）。
+        val patterns = providers.gradleProperty("moltSensitivePatterns").orNull
+            ?: providers.environmentVariable("MOLT_SENSITIVE_PATTERNS").orNull
+        patterns?.takeIf { it.isNotBlank() }
+            ?.let { environment("MOLT_SENSITIVE_PATTERNS", it) }
+    }
+    commandLine(
+        "python3",
+        scanPublishArtifactsScript.absolutePath,
+        libsDir.get().asFile.absolutePath,
+    )
+}
+
+// 所有 Maven 发布路径都必须先过门禁。
+// 用 matching 而非 named：publishPlugins 只在 Portal init script 应用 plugin-publish 后才存在，
+// named 会在普通构建里提前实例化并报错。
+tasks.matching { it.name == "publishPlugins" || it.name == "publishMoltToGradlePortal" }
+    .configureEach { dependsOn("verifyPublishArtifacts") }
+tasks.withType<org.gradle.api.publish.maven.tasks.PublishToMavenRepository>()
+    .configureEach { dependsOn("verifyPublishArtifacts") }
+
 publishing {
     repositories {
         // Maven Central（Sonatype Central Portal 的兼容 staging 端点）。

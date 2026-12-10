@@ -126,6 +126,24 @@ A：2–3 天；B：0.5 天。
 
 0.5–1 天（扫描器 + 一处 CI 挂载）。
 
+### 4.6 实施记录（✅ 已完成）
+
+- 扫描器：`scripts/scan_publish_artifacts.py` — 逐 entry 读 jar（也支持 aar/apk/aab/zip/class/目录），
+  先按文本匹配、失败再按原始字节匹配（覆盖 UTF-16 等编码）；`--scan-messages` 顺带扫 `git log`。
+- Gradle 门禁：`verifyPublishArtifacts`，扫描 `build/libs`。
+  - 挂在 `PublishToMavenRepository`（Central）与 `publishPlugins` / `publishMoltToGradlePortal`（Portal）上；
+  - **不挂** `publishToMavenLocal`（本地发布无外泄风险）。
+- 规则来源：内置结构性规则（绝对 home 路径、RFC1918 私网、AWS/GitHub/Slack 令牌形态）+
+  `-PmoltSensitivePatterns`（优先）/ `MOLT_SENSITIVE_PATTERNS`（回退）/ `--patterns FILE`。
+  真实标识不进仓库，仓库只存 `.molt-sensitive-patterns.example`（`gitignore` 掉本地文件）。
+- 未配置注入规则时打印 `no injected patterns configured` 告警；`--require-patterns` 时直接失败。
+- 反向断言（实测）：
+  - 注入 `StringEncryptor`（jar 内真实存在的词）→ **38 findings，Task FAILED**；
+  - 注入不存在的词 → clean；
+  - 内置规则在真实历史上曾误报 `/home/runner/`（GitHub Actions 公开路径），已用负向前瞻排除——
+    误报会让门禁被人关掉，这是必须处理的一类"缺陷"。
+- `--require-patterns` 的退出码语义：0 干净 / 1 有发现 / 2 配置错误。
+
 ### 4.5 边界
 
 这条只防**未来版本**。1.4.0 已在 Central 永久存在，只能走 Sonatype 删除申请（另行处理，不属于本版本范围）。
@@ -292,7 +310,7 @@ ROADMAP §8 明确列的缺口：JNI-heavy / Compose / 动态特性 / KMP。
 | **第 1 批** | `dexPerturb` 下线 + 文档校正（P0-3A/5.4） | 1 小时 | 纯文档与 `@Deprecated`，无行为变化 |
 | **第 2 批** | CFF 两项改进（P0-3C） | 0.5–1 天 | 只调默认值 + 候选类选择，跑 G29 即可验证 |
 | **第 3 批** | ✅ P0-4 字符串加密第一步：key 不嵌密文 | 0.5 天 | 已完成（374 单测 + 回归 58/0；真机待设备上线补验） |
-| **第 4 批** | P0-2 发布产物敏感信息门禁 | 0.5–1 天 | 独立 CI 步骤，注入测试即可验 |
+| **第 4 批** | ✅ P0-2 发布产物敏感信息门禁 | 0.5–1 天 | 已完成（注入词实测 FAILED / 不存在词 clean / 本地发布不受影响） |
 | **第 5 批** | P0-1 资源名混淆兼容（B 先行、A 跟进） | 0.5–3 天 | DoKit 面板即可作为回归用例 |
 | **第 6 批** | P0-4 字符串加密第二/三步：密钥隐藏 + 可选 ChaCha20 | 1–4 天 | 可独立验证（密文自解必须失败） |
 | **第 7 批** | `dexControlFlow` 的 `flatten` 档（P0-3B） | 1–2 周 | 独立模块，自带基准与逐方法回退 |

@@ -93,6 +93,15 @@ plugins {
 > the plugin is also on **Maven Central** (`repo1.maven.org`), so `mavenCentral()`-only builds
 > can resolve `id("io.github.amsonix.molt")`.
 
+> **Release gate**: publish tasks run `verifyPublishArtifacts` first, which scans the
+> publishable jars for sensitive identifiers. Maven Central releases are permanent, so a real
+> project id in a source comment would ship inside `*-sources.jar` forever.
+> Built-in rules cover leak *shapes* (absolute home paths, private IPs, token formats); real
+> identifiers must be injected via the `MOLT_SENSITIVE_PATTERNS` secret or a local
+> `.molt-sensitive-patterns` file (see `.molt-sensitive-patterns.example`). Without injection
+> the task prints a warning — a real project id would not be caught.
+
+
 **2. Apply to the app module**
 
 `app/build.gradle.kts`:

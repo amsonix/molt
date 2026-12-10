@@ -13,3 +13,6 @@ sample/gradle.properties.local
 # Python bytecode
 __pycache__/
 *.pyc
+
+# 发布门禁的本地规则文件（含真实标识，禁止提交）
+.molt-sensitive-patterns
