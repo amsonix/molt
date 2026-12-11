@@ -344,7 +344,34 @@ extra-checks, agp-matrix]`——六个 job 全绿才算发版通过。1.5.0 发�
 - **不加重试**：同上，重试对偶发问题有效，对真实回归只是掩盖。
 - `agp-matrix` 的缓存预热同理，等有日志后再决定。
 
-下一步需要：一次 F06 失败 run 的 job 日志（改完之后会直接出现在 job 输出里）。
+### 5.4 关键发现：`continue-on-error` 掩盖了真实失败
+
+盯 `06bb099` 这轮时发现一处**诊断陷阱**：
+
+- `AGP Compatibility Probe` 的 `agp-probe (8.13.2, 8.13, required=1)` 被判失败；
+- GitHub UI 与 REST API 都把 `Smoke` 步骤显示为 **success**；
+- 但四个 E2E 步骤全部 **skipped**，`Fail if required row incomplete` 随后失败。
+
+原因是步骤上加了 `continue-on-error: true`：**`conclusion` 会被改写成 success，只有 `outcome`
+保留真实失败**。而 E2E 的 `if` 条件读的是 `steps.smoke.outcome`，所以骗不过它们——门禁的
+判断是对的，是 `Smoke` 真的失败了，只是**从外面看不出来**。
+
+已在 `Fail if required row incomplete` 里先把五个步骤的 `outcome` 打出来，避免下次再绕一圈。
+
+### 5.5 结论：偶发，不是回归
+
+同一份代码、**同一个 AGP 8.13.2 + Gradle 8.13 组合**：
+
+| Workflow | 结果 |
+|---|---|
+| Feature Probe `F06-arsc-aab` | **success** |
+| AGP Compatibility `agp-probe (8.13.2, 8.13)` | **failure** |
+
+同组合一绿一红，且失败点每次不同（上一轮是 F06，这一轮是 AGP 的 Smoke），本地又都复现不了
+——指向共享基础设施的偶发（依赖下载、runner 资源）。**不是代码回归。**
+
+下一步需要：一次带上面新增 `outcome` 输出的失败 run 日志，才能确定是下载限流还是别的原因。
+在那之前不动门禁、不加重试。
 
 ## 8. P1-2：第三个真实工程
 
