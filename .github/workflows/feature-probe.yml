@@ -86,10 +86,18 @@ jobs:
         id: probe
         continue-on-error: true
         shell: bash
+        env:
+          FEATURE: ${{ matrix.feature }}
         run: |
           set -o pipefail
-          log="$(mktemp)"
+          # 固定路径而非 mktemp：失败后这个文件要能被后续步骤读到。
+          # 原先写到临时文件，步骤一结束输出就丢了，只剩 XML 里的一句断言，
+          # 看不出嵌套构建到底哪一步挂的（F06 排查时踩到）。
+          log="plugin/build/probe-${FEATURE}.log"
+          mkdir -p plugin/build
+          : > "${log}"
           for attempt in 1 2 3; do
+            echo "=== attempt ${attempt} ===" >> "${log}"
             echo "::group::attempt ${attempt}"
             if ./gradlew :plugin:moltObfuscateFeatureProbeTest \
                 -PmoltFeature=${{ matrix.feature }} \
@@ -112,10 +120,15 @@ jobs:
 
       - name: Fail if required row failed
         if: matrix.required == '1' && steps.probe.outcome != 'success'
+        env:
+          FEATURE: ${{ matrix.feature }}
         run: |
           test "${{ steps.probe.outcome }}" = "success" || true
-          echo "::group::Probe test results XML (nested build output)"
-          cat plugin/build/test-results/moltObfuscateFeatureProbeTest/TEST-*.xml || true
+          echo "::group::Probe build log (tail 300)"
+          tail -300 "plugin/build/probe-${FEATURE}.log" 2>/dev/null || echo "(no log captured)"
+          echo "::endgroup::"
+          echo "::group::Probe test results XML"
+          cat plugin/build/test-results/moltObfuscateFeatureProbeTest/TEST-*.xml 2>/dev/null || true
           echo "::endgroup::"
           exit 1
 
@@ -127,6 +140,7 @@ jobs:
           path: |
             plugin/build/test-results/moltObfuscateFeatureProbeTest/
             plugin/build/reports/tests/moltObfuscateFeatureProbeTest/
+            plugin/build/probe-*.log
           if-no-files-found: ignore
 
   feature-probe-gate-agp802:
@@ -266,6 +280,7 @@ jobs:
           path: |
             plugin/build/test-results/moltObfuscateFeatureProbeTest/
             plugin/build/reports/tests/moltObfuscateFeatureProbeTest/
+            plugin/build/probe-*.log
           if-no-files-found: ignore
 
   # 构建期补充检查（需要 Android SDK，不需要设备）：
