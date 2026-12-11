@@ -160,7 +160,7 @@ R8 may inline part of the state machine (known limitation; see PLAN-1.6 §5.3).
 | `excludeMethods` | `List<String>` | empty | Regexes matched against `com/example/Foo#method`; use for hot or verification methods |
 | `maxInstructions` | `Int` | `1000` | Skip methods above this instruction count (was 120 before 1.6.0 — that skipped nearly every real business method) |
 | `maxBlocks` | `Int` | `100` | Skip methods above this basic-block count (was 12 before 1.6.0) |
-| `skipLoops` | `Boolean` | `true` | When true, skip methods with loops instead of only warning |
+| `skipLoops` | `Boolean` | `false` | **1.6.0: default changed from `true` to `false`.** Business methods almost always contain loops; skipping them made CFF nearly a no-op on real projects. Costs: loop bodies cross the dispatcher every iteration. Set back to `true` (or use `excludeMethods`) if that overhead is unacceptable |
 | `maxFlattenedMethods` | `Int` | `500` | Maximum flattened methods per build; further methods are skipped with a warning |
 
 > Requires AGP 8.0+ `ScopedArtifacts`/`CLASSES`; CFF smoke passes on the matrix

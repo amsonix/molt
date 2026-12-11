@@ -196,8 +196,12 @@ abstract class MoltObfuscateCffTask : DefaultTask() {
             logger.warn("molt: CFF 达到 maxFlattenedMethods=${maxFlattenedMethods.get()} 上限，其余方法未平坦化")
         }
         if (loopMethods.isNotEmpty()) {
+            // 1.6.0 起循环方法默认也平坦化（旧默认跳过它们，导致真实工程覆盖率接近 0）。
+            // 代价是每轮循环都要穿过 dispatcher，开销明显；把清单打出来供按需排除。
             logger.warn(
-                "molt: CFF 方法含循环，运行时开销更高，建议 excludeMethods：" +
+                "molt: CFF 已平坦化 ${loopMethods.size} 个含循环的方法——它们运行时开销更高" +
+                    "（每轮循环穿一次 dispatcher）。如需排除，用 excludeMethods 指定，" +
+                    "或设 cff.skipLoops=true 回到旧行为。方法清单：" +
                     loopMethods.joinToString(", "),
             )
         }

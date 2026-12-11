@@ -143,7 +143,7 @@ monitor、JSR/RET 与超限方法。局部变量在入口按 ASM Analyzer 推断
 | `excludeMethods` | `List<String>` | 空 | 匹配 `com/example/Foo#method` 的正则；用于热点或校验方法 |
 | `maxInstructions` | `Int` | `1000` | 超过该指令数则跳过（1.6.0 前为 120，几乎跳过全部真实业务方法） |
 | `maxBlocks` | `Int` | `100` | 超过该基本块数则跳过（1.6.0 前为 12） |
-| `skipLoops` | `Boolean` | `true` | 为 true 时跳过含循环的方法（否则只告警） |
+| `skipLoops` | `Boolean` | `false` | **1.6.0 起默认值由 `true` 改为 `false`。** 业务方法几乎都有循环，跳过它们等于让 CFF 在真实工程上趋近于没开。代价：循环体每轮都要穿过 dispatcher。若无法接受该开销，设回 `true` 或用 `excludeMethods` |
 | `maxFlattenedMethods` | `Int` | `500` | 每次构建最多平坦化的方法数；超出部分跳过并告警 |
 
 ## 构建期扫描（无开关）

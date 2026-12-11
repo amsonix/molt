@@ -18,6 +18,12 @@
   (a known plaintext still recovers the position key stream).
 
 ### Changed
+- **CFF now flattens loop-bearing methods by default** (`skipLoops` was `true`, now `false`).
+  Business methods almost always contain loops, so the old default made the feature close to a
+  no-op on real projects. The build lists the affected methods and warns that each loop iteration
+  now crosses the dispatcher. Set `skipLoops = true` or use `excludeMethods` to opt out.
+  Measured on the sample: skipped-loop candidates 3 → 0, flattened methods 5 → 6.
+
 ### Fixed
 
 - **Resources looked up by name at runtime are no longer renamed.** Resource-name obfuscation
