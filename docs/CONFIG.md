@@ -210,6 +210,10 @@ Class-file-stage string encryption (pre-R8, ASM): an `LDC` string is replaced wi
 
 **Ciphertext format: `[4-char nonce][cipher]`.** The 4-char prefix is a **nonce** (derived from the seed key and the plaintext hash), not a key — it exists so identical plaintexts produce identical ciphertext and the dex string pool still deduplicates. The real key lives in the generated `K` int array inside `Fog`, so **ciphertext alone cannot be decrypted**.
 
+**Key storage.** The decryption key is not stored as one array. It is split into three arrays
+(`A` / `B` / `C`) and recombined at call time via `Integer.rotateLeft(A[i] ^ B[i], C[i] & 31)`,
+so a static dump yields three unrelated arrays that still have to be understood and recombined.
+
 **What this buys and what it does not.** It defeats `strings` / grep / bulk offline decryption without the key. It is **not** cryptography-grade: an attacker who observes one known plaintext/ciphertext pair can recover the position-key stream and decrypt other strings of the same length, and the `K` array is still in the dex (retrievable by dumping it). Treat it as anti-grep, not as encryption against a determined analyst. Stronger options (key hiding across classes, ChaCha20 with stream diffusion) are tracked in `PLAN-1.6` §6.
 
 **Safety filters (built-in):** class-name FQCNs, dex descriptors (`L...;`), identifiers, and strings containing `/` (paths / URLs) are never encrypted, so reflection / Intent component names keep working. Iterate with `keepStrings` on real apps and verify at runtime.

@@ -11,6 +11,9 @@
   array. Ciphertext alone is no longer self-decryptable; identical plaintexts still produce
   identical ciphertext, so dex string-pool deduplication is preserved. Applies to both the
   Android (`Fog`) and JAR (`StringFog`) channels.
+- **The key is no longer stored as one array.** It is split into `A` / `B` / `C` and recombined at
+  call time via `Integer.rotateLeft(A[i] ^ B[i], C[i] & 31)`. A static dump now yields three
+  unrelated arrays that still need the recombination logic; ciphertexts are unchanged.
 - Honest scope documented in `CONFIG`: this defeats `strings`/grep, not a determined analyst
   (a known plaintext still recovers the position key stream).
 
