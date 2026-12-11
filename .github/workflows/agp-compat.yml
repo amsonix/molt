@@ -147,11 +147,17 @@ jobs:
       - name: Fail if required row incomplete
         if: matrix.required == '1'
         run: |
-          test "${{ steps.smoke.outcome }}" = "success" || true
-          test "${{ steps.apk.outcome }}" = "success" || true
-          test "${{ steps.aab.outcome }}" = "success" || true
-          test "${{ steps.apk_rename.outcome }}" = "success" || true
-          test "${{ steps.aab_rename.outcome }}" = "success" || true
+          # 先把各步 outcome 打出来。`continue-on-error: true` 会把失败步骤的
+          # conclusion 显示成 success（GitHub UI 与 API 都是），只有 outcome 才是真相；
+          # 排查 8.13.2 那次时就因为看不出"Smoke 实际 failure、E2E 因此全 skipped"
+          # 而多绕了一圈。
+          echo "::group::Step outcomes (outcome, not conclusion)"
+          echo "smoke      = ${{ steps.smoke.outcome }}"
+          echo "apk        = ${{ steps.apk.outcome }}"
+          echo "aab        = ${{ steps.aab.outcome }}"
+          echo "apk_rename = ${{ steps.apk_rename.outcome }}"
+          echo "aab_rename = ${{ steps.aab_rename.outcome }}"
+          echo "::endgroup::"
           echo "::group::Nested probe test results XML (full failure message)"
           cat plugin/build/test-results/*/TEST-*.xml 2>/dev/null || true
           echo "::endgroup::"
