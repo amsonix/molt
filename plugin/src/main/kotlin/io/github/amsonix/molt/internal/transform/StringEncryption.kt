@@ -87,8 +87,36 @@ internal object StringEncryptor {
      * 真正的密钥在 [key] 参数生成的 `K` 数组里（落在宿主 dex/jar 的常量池）。
      * 使相同明文产出相同密文（保留字符串池去重）的同时，让"只拿到密文"无法解密。
      */
-    fun fogDecryptMethodSource(key: IntArray): String = """
-            private static final int[] K = {${key.joinToString()}};
+    /**
+     * 把真实密钥拆成三段，使 dex 常量池里**没有**直接可用的 key。
+     *
+     * 还原式：`k[i] = Integer.rotateLeft(A[i] ^ B[i], C[i] & 31)`
+     * 因此生成时先取 `rotateRight(k[i], r)` 作为 `A[i] ^ B[i]` 的目标值，再用随机掩码 `B[i]` 拆开。
+     * 静态 dump 得到三条互不相关的数组，必须理解组合逻辑才能还原——抬高的是"机械复制"的门槛，
+     * 不是密码学强度（PLAN-1.6 §6 已诚实标注）。
+     */
+    private fun splitKey(key: IntArray, seed: Int): Triple<IntArray, IntArray, ByteArray> {
+        val random = SeedRandom.create(seed, "fog-mask")
+        val a = IntArray(key.size)
+        val b = IntArray(key.size)
+        val c = ByteArray(key.size)
+        for (i in key.indices) {
+            val rotate = random.nextInt() and 31
+            val mask = random.nextInt()
+            val combined = Integer.rotateRight(key[i], rotate)
+            a[i] = combined xor mask
+            b[i] = mask
+            c[i] = rotate.toByte()
+        }
+        return Triple(a, b, c)
+    }
+
+    fun fogDecryptMethodSource(key: IntArray, seed: Int): String {
+        val (a, b, c) = splitKey(key, seed)
+        return """
+            private static final int[] A = {${a.joinToString()}};
+            private static final int[] B = {${b.joinToString()}};
+            private static final byte[] C = {${c.joinToString()}};
 
             public static String d(String s) {
                 if (s == null) {
@@ -98,6 +126,13 @@ internal object StringEncryptor {
                 if (chars.length < 4) {
                     return s;
                 }
+                // 密钥在调用时才组合出来，常量池里没有直接可用的 key。
+                int[] K = {
+                    Integer.rotateLeft(A[0] ^ B[0], C[0] & 31),
+                    Integer.rotateLeft(A[1] ^ B[1], C[1] & 31),
+                    Integer.rotateLeft(A[2] ^ B[2], C[2] & 31),
+                    Integer.rotateLeft(A[3] ^ B[3], C[3] & 31),
+                };
                 // 前 4 个 char 是 nonce（公开参数），不是密钥。
                 int n0 = chars[0] & 0xFF;
                 int n1 = chars[1] & 0xFF;
@@ -113,13 +148,14 @@ internal object StringEncryptor {
                 }
                 return new String(chars, 4, chars.length - 4);
             }
-    """.trimIndent()
+        """.trimIndent()
+    }
 
     fun buildFogSource(applicationId: String, key: IntArray, seed: Int): String = """
         package ${fogPackagePrefix(applicationId)};
 
         public final class ${fogClassName(seed)} {
-${fogDecryptMethodSource(key)}
+${fogDecryptMethodSource(key, seed)}
         }
     """.trimIndent()
 

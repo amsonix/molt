@@ -105,16 +105,44 @@ class StringFogStrengthTest {
         )
     }
 
-    /** 生成的 Fog 类必须真的带上 K 数组，且解密体不再把密文前缀当密钥。 */
+    /**
+     * 密钥必须**不**以可直接使用的形式出现在生成的源码里。
+     *
+     * 这是第二步（密钥隐藏）的核心断言：拆成 A/B/C 三段后，任何一段单独拿出来都不是
+     * 真实 key，还原需要理解 `rotateLeft(A ^ B, C)` 的组合逻辑。
+     */
     @Test
-    fun generatedFogClassCarriesTheKey() {
+    fun generatedSourceDoesNotContainRawKey() {
         val source = StringEncryptor.buildFogSource("com.example.app", key, 7)
-        assertTrue("Fog 类必须声明 K 数组", source.contains("private static final int[] K ="))
-        assertTrue("K 数组内容应等于派生密钥", source.contains(key.joinToString()))
+
+        assertTrue("应声明 A 段", source.contains("private static final int[] A ="))
+        assertTrue("应声明 B 段", source.contains("private static final int[] B ="))
+        assertTrue("应声明 C 段", source.contains("private static final byte[] C ="))
+        assertTrue("应在调用时组合", source.contains("Integer.rotateLeft(A[0] ^ B[0], C[0] & 31)"))
+
+        // 关键：源码里不该出现完整 key。用 16 进制形态的词元逐个核对。
+        val rawKeyTokens = key.map { it.toString() }
+        assertFalse(
+            "生成的源码不应包含完整 key 数组：${rawKeyTokens.joinToString()}",
+            source.contains(rawKeyTokens.joinToString(", ")),
+        )
         assertFalse(
             "解密体不应再把密文前缀当密钥读取",
             source.contains("int k0 = chars[0]"),
         )
+    }
+
+    /** 不同 seed 产出不同的 A/B/C，但组合出来的 key 必须一致（否则解密失配）。 */
+    @Test
+    fun keySplitIsSeedDependentButRecombinesToSameKey() {
+        val sourceA = StringEncryptor.buildFogSource("com.example.app", key, 7)
+        val sourceB = StringEncryptor.buildFogSource("com.example.app", key, 8)
+        assertFalse("不同 seed 应产出不同的拆分常量", sourceA == sourceB)
+
+        // 两个 seed 各自编译后都必须能解同一份密文。
+        val cipher = StringEncryptor.encrypt("molt-acceptance", key)
+        assertEquals("molt-acceptance", compileDecryptor(seed = 7)(cipher))
+        assertEquals("molt-acceptance", compileDecryptor(seed = 8)(cipher))
     }
 
     /** 短于 4 的密文原样返回（与 d() 的边界保护对齐）。 */
