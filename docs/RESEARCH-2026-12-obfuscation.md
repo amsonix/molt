@@ -89,6 +89,52 @@ steganography 藏代码、动态 DEX 加载等。
 前两项是**工程缺口**，不改混淆强度也能立刻提升可用性与可信度；3、4 才是真正提高对抗
 符号执行/数据流分析的强度。
 
+## 4.1 第二轮调研补充（2026-12-11 晚）
+
+### 4.1.1 常量隐藏：比"XOR 拆分"强一个维度
+
+[cryptolux 论文](https://www.cryptolux.org/images/9/94/Alexandrina-thesis.pdf)描述的 opaque constant 手法：
+
+- 去掉重复数值 → 随机打乱 → 变换隐藏真实值（XOR 一次、XOR 两次、线性映射）
+- **同一个应用里生成 3–10 个副本**，每个副本重新选择打乱方式与变换组合
+
+对照 molt：`A/B/C` 三段拆分是**单一份**，所有调用点共用。DexCfgObfuscator 的 per-site key
+和这份材料指向同一件事——**按调用点/按类分化**才是关键，只换方法名不够。
+
+更高一档是 [Moser 2007 的 3SAT 不透明常量](https://www.aspire-fp7.eu/sites/default/files/D2.08-ASPIRE-Offline-Code-Protection-Report.pdf)：
+把常量变成"求解需要解 3SAT（NP-完全）"的形式。代价是运行时计算和体积，对 DEX 场景未必划算，
+属于"知道有这条路，但大概率不选"。
+
+### 4.1.2 R8 自身：我们可能没吃透基线
+
+[R8 官方优化文档](https://developer.android.com/topic/performance/app-optimization/enable-app-optimization)与
+[keep 规则指导](https://android-developers.googleblog.com/2025/11/configure-and-troubleshoot-r8-keep-rules.html)的关键事实：
+
+| 事实 | 对 molt 的含义 |
+|---|---|
+| AGP **9.1** 起默认 `repackageclasses`（类移到顶层未命名包） | 与 molt 的类名混淆叠加，需要验证不冲突 |
+| AGP **9.0** 起默认 optimized resource shrinking | 资源被纳入代码引用图，与资源名混淆有交互 |
+| 库**不得**提供宽泛或整包 keep 规则，否则阻碍所有使用方优化 | molt 的 AAR 通道要自查 |
+| 官方提供 **R8 配置分析器**统计过宽 keep 规则 | 我们没有接这个反馈回路 |
+| full mode 要求移除 `android.enableR8.fullMode=false` | 需确认文档里没让用户保留该开关 |
+
+### 4.1.3 自我纠正：两处我一度以为是问题，核实后不是
+
+- **Kotlin `@Metadata` 泄露类名**：确实有这种攻击面（[火山引擎文章](https://www.volcengine.com/article/3398424)），
+  但 molt 有 `KotlinMetadataRewriter`，是**重写**不是保留，类名会被替换。
+- **AAR 的 `-keep class ...shell.fog.** { *; }` 是否过宽**：CLI 侧用的是
+  `-keep,allowobfuscation`（正确）。fog 类需要保留结构以防 R8 内联掉解密逻辑，
+  这条 wide keep 有其必要性，不属于违规。**我不该在没读实现前就断言"违规"。**
+
+### 4.1.4 攻击者的检测手法可以直接变成我们的门禁
+
+[apk-obfuscation-triage.sh](https://github.com/harshdhamaniya/android-security-handbook/blob/main/40-Obfuscation/scripts/apk-obfuscation-triage.sh)
+的做法：对每个 dex 提取长度 ≥5 的可打印 ASCII，按类别统计（URL、路径、单词、base64 样、hex 样）。
+若"完全提取不到可打印串"则判定已加密。
+
+**这正好是明文泄露门禁应有的维度**：不只看"某个明文还在不在"，还要看
+**残留的字符统计特征**是否仍能在不解密的情况下刻画应用行为（URL/路径/单词比例）。
+
 ## 5. 不建议跟进的（与既有定位一致）
 
 - VMP / code virtualization：人年级投入，商业护城河
