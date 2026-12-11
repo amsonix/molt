@@ -185,7 +185,20 @@ A：2–3 天；B：0.5 天。
 **A. `dexPerturb` 下线（1.6.0）**
 它没有独立价值：`nop` 既不改变控制流也不进 IR。选项：删除，或标记 `@Deprecated` 保留一个版本（推荐后者，给用户迁移时间），README/CONFIG/CHANNEL-MATRIX 同步降级为"legacy，等价于字节指纹扰动"。
 
-**B. `dexControlFlow` 增加 `flatten` 档（1.6.0）**
+**B. `dexControlFlow` 增加 `flatten` 档（1.6.0，进行中）**
+
+> **状态：骨架与安全网已就绪，核心变换未实现、尚未接入构建流程。**
+>
+> 已完成（`DexControlFlowFlattener`）：跳过判定（构造器 / try-catch / monitor / switch /
+> throw / 不支持的跳转形态 / 超限）、块边界推导、**空闲寄存器选择**（只认"从未被任何指令
+> 引用"的寄存器——`getRegisterCount()` 只读、无法扩栈，因此不能靠活跃性分析挪活值，保守
+> 但严格安全），以及 `Ok(blocks=0)` / `Failed(reason)` 的语义分离。
+>
+> 未完成：块重建、state 赋值插入、dispatch 表生成。难点在于 dexlib2 插入指令后 label 的
+> 位置引用需要精确维护，否则 ART 校验期直接 `VerifyError`。
+>
+> 6 例单测锁定的是"不该动的方法一个都不动"——包括一条 `doesNotEmitPartialTransformWhileUnimplemented`，
+> 确保未完成状态下绝不会把半成品交给 R8/ART。
 当前 `dexControlFlow` 只有 L1/L2 两类**局部**变换，不改变整体 CFG 结构。dex 层缺少的是与 CFF 等价的**全局平坦化**：CFG 切块 → 状态变量 → `packed-switch`/`sparse-switch` dispatch。
 
 技术要点与风险：
@@ -397,7 +410,7 @@ ROADMAP §8 明确列的缺口：JNI-heavy / Compose / 动态特性 / KMP。
 | **第 4 批** | ✅ P0-2 发布产物敏感信息门禁 | 0.5–1 天 | 已完成（注入词实测 FAILED / 不存在词 clean / 本地发布不受影响） |
 | **第 5 批** | P0-1 资源名混淆兼容（APK 通道已接，AAB 待接） | 0.5–3 天 | 扫描器 + 5 例单测完成；端到端待真实工程 |
 | **第 6 批** | ✅ P0-4 第二步：密钥三段拆分（第三步 ChaCha20 未做） | 1–2 天 | 已完成（单测 385/0，密文不变） |
-| **第 7 批** | `dexControlFlow` 的 `flatten` 档（P0-3B） | 1–2 周 | 独立模块，自带基准与逐方法回退 |
+| **第 7 批** | ⏳ `dexControlFlow` 的 `flatten` 档（P0-3B） | 1–2 周 | 骨架+安全网完成（6 例单测），核心变换未实现、未接入 |
 | **第 8 批** | CI 稳定性：仅完成"失败可诊断"，根因待日志 | 1–2 天 | 现况：429 已修，F06 本地不复现 |
 | **第 9 批** | 第三个真实工程（Compose） | 约 1 周 | 验收性质，最后做 |
 
