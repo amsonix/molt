@@ -1,0 +1,32 @@
+---
+id: D4
+title: static final String 的加密策略
+type: grilling
+status: open
+blocked_by: []
+blocks: [D3]
+---
+
+## Question
+
+`static final String` 的 ConstantValue 目前**完全没被加密**（`ClassTransformVisitors` 没有
+`visitField`），明文留在 `static_values`。要怎么处理？
+
+难点：javac 与 R8 都会把 `static final String` **内联到使用处**。
+如果只把 ConstantValue 换成密文、在 `<clinit>` 里解密赋值，使用处拿到的仍是常量折叠后的
+密文而**没有解密**，行为直接错。所以这不是"补个 visitField"那么简单。
+
+候选：
+- **A**：改 ConstantValue 为密文 + `<clinit>` 解密，同时**去掉 `final`**（或加 `-keepclassmembers`
+  阻止常量折叠），让使用处改为读字段。代价：破坏内联优化，字段读本身也成了线索。
+- **B**：不动 class 层，改在 **R8 之后**的 dex 层处理 `static_values`：把值替换为密文，
+  并把所有读该字段的指令改为"读字段 + 解密调用"。代价：dex 层改动面大。
+- **C**：明确不加密，门禁把它标为"已知未覆盖"，报告里写清 claim 的 scope。
+- **D**：A 与 B 的组合（class 层阻折叠、dex 层补漏）。
+
+约束：
+- 必须给出"关闭后回到基线"的反向断言
+- 不能让门禁因为这个已知缺口而永久红（否则门禁会被关掉）
+- 需要评估：真实工程里 `static final String` 承载敏感值的比例有多高
+
+**产出要求**：选定路线 + 与保密声明（claim scope）的对应关系 + 验收标准。
