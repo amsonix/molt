@@ -187,18 +187,24 @@ A：2–3 天；B：0.5 天。
 
 **B. `dexControlFlow` 增加 `flatten` 档（1.6.0，进行中）**
 
-> **状态：骨架与安全网已就绪，核心变换未实现、尚未接入构建流程。**
+> **状态：无条件 `goto` 的变换已实现并通过结构验证；条件跳转未覆盖，尚未接入构建流程。**
 >
 > 已完成（`DexControlFlowFlattener`）：跳过判定（构造器 / try-catch / monitor / switch /
 > throw / 不支持的跳转形态 / 超限）、块边界推导、**空闲寄存器选择**（只认"从未被任何指令
 > 引用"的寄存器——`getRegisterCount()` 只读、无法扩栈，因此不能靠活跃性分析挪活值，保守
 > 但严格安全），以及 `Ok(blocks=0)` / `Failed(reason)` 的语义分离。
 >
-> 未完成：块重建、state 赋值插入、dispatch 表生成。难点在于 dexlib2 插入指令后 label 的
-> 位置引用需要精确维护，否则 ART 校验期直接 `VerifyError`。
+> 已实现（仅 `goto`）：把 `goto T` 改写成 `const/16 state, T的块号` + `goto dispatch`，
+> 方法尾部追加 if 链分派表。两个关键 API 事实（都经过实验验证）：
+> - `MutableMethodImplementation.newLabelForIndex(i)` 绑定的 label 在**插入指令后仍跟随
+>   原指令**（index 0 → 1），这是整条实现路径成立的前提；
+> - `OffsetInstruction.codeOffset` 是**代码单元**偏移、不是指令条数偏移，必须建
+>   地址↔索引映射，否则块切分整体错位（写第一版时踩到并修正）。
 >
-> 6 例单测锁定的是"不该动的方法一个都不动"——包括一条 `doesNotEmitPartialTransformWhileUnimplemented`，
-> 确保未完成状态下绝不会把半成品交给 R8/ART。
+> 未完成：条件跳转展开（要在 if 之后插 3 条指令并纠正 label）、语义等价性验证
+> （dex 不能在本机 JVM 执行，必须走真机/ART）。
+>
+> 7 例单测：6 例锁定"不该动的方法一个都不动"，1 例验证 `goto` 改写后指令结构合法且能序列化成 dex。
 当前 `dexControlFlow` 只有 L1/L2 两类**局部**变换，不改变整体 CFG 结构。dex 层缺少的是与 CFF 等价的**全局平坦化**：CFG 切块 → 状态变量 → `packed-switch`/`sparse-switch` dispatch。
 
 技术要点与风险：

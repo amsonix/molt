@@ -124,9 +124,48 @@ class DexControlFlowFlattenerTest {
         assertEquals("no-free-register", (result as DexControlFlowFlattener.SafeFlattenResult.Failed).reason)
     }
 
-    /** 未实现阶段：有分支且有空闲寄存器时，也必须原样返回而不是产出半成品。 */
+    /**
+     * 无条件 `goto` 会被改写成 `const state + goto dispatch`，并在方法尾部追加分派表。
+     *
+     * 这里做的是**结构验证**：dex 不能在 JVM 上直接执行，语义等价性必须靠真机/D8 验证，
+     * 已在 PLAN 里标为待办。结构验证能排除"指令序列非法"这类会让 ART 直接拒绝的错误。
+     */
     @Test
-    fun doesNotEmitPartialTransformWhileUnimplemented() {
+    fun gotoIsRewrittenToStateDispatch() {
+        val m = method(
+            registerCount = 4,
+            instructions = listOf(
+                ImmutableInstruction10t(Opcode.GOTO, 2),   // 跳到 index 2
+                ImmutableInstruction11x(Opcode.RETURN_OBJECT, 1),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+        )
+
+        val result = flatten(m)
+        assertTrue("应被平坦化：$result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue("块数应大于 0", ok.blocks > 0)
+
+        val rewritten = ok.implementation.instructions.toList()
+        assertTrue(
+            "必须出现 const/16 形式的 state 赋值",
+            rewritten.any { it.opcode == Opcode.CONST_16 },
+        )
+        assertTrue(
+            "必须出现分派用的 goto",
+            rewritten.any { it.opcode == Opcode.GOTO },
+        )
+        assertTrue(
+            "分派链必须包含 IF_NE 比较",
+            rewritten.any { it.opcode == Opcode.IF_NE },
+        )
+        // 序列化必须成功——结构非法会在这里直接抛。
+        assertTrue(serialize(m, ok.implementation) > 0)
+    }
+
+    /** 没有 goto 的方法不该被动——改写量不足以摊薄风险时保持原样。 */
+    @Test
+    fun methodsWithoutGotoAreLeftAlone() {
         val m = method(
             registerCount = 4,
             instructions = listOf(
@@ -139,9 +178,34 @@ class DexControlFlowFlattenerTest {
         val result = flatten(m)
         assertTrue(result is DexControlFlowFlattener.SafeFlattenResult.Ok)
         assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
-        assertTrue(
-            "任何情况下都不能把未完成变换交给下游",
-            DexControlFlowFlattener.skipReasons.containsKey("not-implemented"),
+    }
+
+    /** 把方法写回一个最小 dex，返回字节数；结构非法会抛异常。 */
+    private fun serialize(method: Method, implementation: org.jf.dexlib2.iface.MethodImplementation): Int {
+        val rebuilt = ImmutableMethod(
+            method.definingClass,
+            method.name,
+            method.parameters,
+            method.returnType,
+            method.accessFlags,
+            null,
+            null,
+            implementation,
         )
+        val classDef = org.jf.dexlib2.immutable.ImmutableClassDef(
+            method.definingClass,
+            AccessFlags.PUBLIC.value,
+            "Ljava/lang/Object;",
+            emptyList(),
+            null,
+            emptySet(),
+            emptyList(),
+            listOf(rebuilt),
+        )
+        val pool = org.jf.dexlib2.writer.pool.DexPool(org.jf.dexlib2.Opcodes.getDefault())
+        pool.internClass(classDef)
+        val store = org.jf.dexlib2.writer.io.MemoryDataStore()
+        pool.writeTo(store)
+        return store.data.size
     }
 }

@@ -21,6 +21,8 @@ import org.jf.dexlib2.iface.instruction.SwitchPayload
 import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction
 import org.jf.dexlib2.iface.instruction.WideLiteralInstruction
 import org.jf.dexlib2.iface.instruction.formats.*
+import org.jf.dexlib2.builder.instruction.BuilderInstruction21s
+import org.jf.dexlib2.builder.instruction.BuilderInstruction22t
 
 /**
  * dex 层的控制流平坦化（`dexControlFlow.flatten`）。
@@ -128,13 +130,25 @@ internal object DexControlFlowFlattener {
         val stateRegister = findFreeRegister(impl, instructions)
             ?: return SafeFlattenResult.Failed("no-free-register")
 
+        // 指令索引 ↔ 代码地址的双向映射。
+        // OffsetInstruction.codeOffset 是**代码单元**偏移，不是指令条数偏移——
+        // 直接当索引用会把跳转目标算错（这里踩过一次）。
+        val indexToAddress = IntArray(instructions.size)
+        val addressToIndex = HashMap<Int, Int>(instructions.size * 2)
+        var address = 0
+        instructions.forEachIndexed { index, instruction ->
+            indexToAddress[index] = address
+            addressToIndex[address] = index
+            address += instruction.codeUnits
+        }
+
         // 1) 切块：以"被跳转引用的地址"和"跳转指令之后"为边界。
         val leaders = linkedSetOf<Int>()
         leaders += 0
         instructions.forEachIndexed { index, instruction ->
             if (instruction is OffsetInstruction) {
-                leaders += index + instruction.codeOffset
-                leaders += index + 1
+                addressToIndex[indexToAddress[index] + instruction.codeOffset]?.let { leaders += it }
+                if (index + 1 < instructions.size) leaders += index + 1
             }
         }
         val starts = leaders.filter { it in 0 until instructions.size }.sorted()
@@ -146,10 +160,72 @@ internal object DexControlFlowFlattener {
         if (blocks.size > config.maxBlocks) return SafeFlattenResult.Failed("too-many-blocks")
         if (blocks.size < 2) return SafeFlattenResult.Failed("single-block")
 
-        // 核心变换（块重建 + state 赋值 + dispatch 表）尚未实现。
-        // 这里显式返回"未改动"而不是抛异常：功能未接入构建流程，
-        // 放进来只是为了把跳过判定与寄存器选择固定下来，避免后续实现时走样。
-        return safeNoOp(impl, "not-implemented")
+        // 最小可用版本：只改写**无条件 goto**。
+        //
+        // 条件跳转暂不展开——展开要在 if 之后插入 3 条指令并纠正 label 引用，
+        // 出错就是 VerifyError；而 goto 的改写是纯替换，风险可控、可验证。
+        // 这样虽然只覆盖了一部分控制流，但每一条都经过测试，不产出半成品。
+        val secondRegister = findFreeRegisterExcept(impl, instructions, stateRegister)
+            ?: return safeNoOp(impl, "no-second-free-register")
+
+        val dispatchStart = impl.instructions.count()
+        val mmi = MutableMethodImplementation(impl)
+
+        // 1) 为每个块的**原首条指令**创建 label（插入后它仍指向同一指令，已验证）。
+        val blockLabels = blocks.map { (start, _) -> mmi.newLabelForIndex(start) }
+
+        // 2) 追加 dispatch：if 链把 state 分派到块 label。
+        //    先把指令加进去，再回头把 if 的跳转目标修正为"下一个检查"。
+        val checkIndices = mutableListOf<Int>()
+        blocks.forEachIndexed { id, _ ->
+            checkIndices += mmi.instructions.size
+            mmi.addInstruction(BuilderInstruction21s(Opcode.CONST_16, secondRegister, id))
+            // 占位目标：稍后替换成真正的下一个检查 label。
+            mmi.addInstruction(BuilderInstruction22t(Opcode.IF_NE, stateRegister, secondRegister, blockLabels[0]))
+            mmi.addInstruction(BuilderInstruction10t(Opcode.GOTO, blockLabels[id]))
+        }
+        val dispatchLabel = mmi.newLabelForIndex(dispatchStart)
+        checkIndices.forEachIndexed { i, checkIndex ->
+            val next = if (i + 1 < checkIndices.size) checkIndices[i + 1] else checkIndices[i]
+            mmi.replaceInstruction(
+                checkIndex + 1,
+                BuilderInstruction22t(Opcode.IF_NE, stateRegister, secondRegister, mmi.newLabelForIndex(next)),
+            )
+        }
+
+        // 3) 从后往前改写 goto：目标换成 dispatch，前面补一条 state 赋值。
+        //    倒序是为了让"插入"不影响尚未处理的更早索引。
+        val blockIdOfAddress = blocks.withIndex().associate { (id, range) -> range.first to id }
+        var rewritten = 0
+        for (index in instructions.indices.reversed()) {
+            val instruction = instructions[index]
+            if (instruction.opcode != Opcode.GOTO) continue
+            val targetAddress = indexToAddress[index] + (instruction as OffsetInstruction).codeOffset
+            val targetIndex = addressToIndex[targetAddress]
+                ?: return safeNoOp(impl, "goto-to-non-block")
+            val targetBlock = blockIdOfAddress[targetIndex]
+                ?: return safeNoOp(impl, "goto-to-non-block")
+            // 先插 state 赋值，再改 goto 目标（插入会让 goto 后移一位）。
+            mmi.addInstruction(index, BuilderInstruction21s(Opcode.CONST_16, stateRegister, targetBlock))
+            mmi.replaceInstruction(index + 1, BuilderInstruction10t(Opcode.GOTO, dispatchLabel))
+            rewritten++
+        }
+        if (rewritten == 0) return safeNoOp(impl, "no-goto")
+
+        return SafeFlattenResult.Ok(mmi, blocks.size)
+    }
+
+    /** 找第二个空闲寄存器（dispatch 的临时比较用），排除已占用的 [taken]。 */
+    private fun findFreeRegisterExcept(
+        impl: org.jf.dexlib2.iface.MethodImplementation,
+        instructions: List<Instruction>,
+        taken: Int,
+    ): Int? {
+        val used = usedRegisters(impl, instructions)
+        for (r in impl.registerCount - 1 downTo 0) {
+            if (r != taken && (r >= used.size || !used[r])) return r
+        }
+        return null
     }
 
     /**
@@ -162,6 +238,17 @@ internal object DexControlFlowFlattener {
         impl: org.jf.dexlib2.iface.MethodImplementation,
         instructions: List<Instruction>,
     ): Int? {
+        val used = usedRegisters(impl, instructions)
+        for (r in impl.registerCount - 1 downTo 0) {
+            if (!used[r]) return r
+        }
+        return null
+    }
+
+    private fun usedRegisters(
+        impl: org.jf.dexlib2.iface.MethodImplementation,
+        instructions: List<Instruction>,
+    ): BooleanArray {
         val used = BooleanArray(impl.registerCount)
         instructions.forEach { instruction ->
             when (instruction) {
@@ -190,10 +277,6 @@ internal object DexControlFlowFlattener {
                 else -> Unit
             }
         }
-        // 从高到低找，避开参数寄存器（低地址）带来的意外交互。
-        for (r in impl.registerCount - 1 downTo 0) {
-            if (!used[r]) return r
-        }
-        return null
+        return used
     }
 }
