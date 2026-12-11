@@ -1,0 +1,343 @@
+# molt 混淆能力调研汇总（2026-12）
+
+> 这是**结论汇总**，不是过程记录。过程记录见 `RESEARCH-2026-12-obfuscation.md`，
+> 决策票见 `wayfinder/`。
+>
+> 每条结论都标了**使用状态**（采纳 / 否决 / 待定）与**证据等级**：
+> 【实测】本机或本仓库跑出来的、【文档】官方文档/源码明确写的、【论文】一手论文、
+> 【二手】转述或厂商口径、【推断】我的分析未验证、【待核】来源未逐字核对。
+
+## 0. 状态总表
+
+| # | 结论 | 状态 | 等级 |
+|---|---|---|---|
+| 1 | AGP 默认 `proguard-android-optimize.txt` **不保留 `SourceFile`/`LineNumberTable`** | **采纳** | 【实测】 |
+| 2 | 因此 `mapping.txt` 里绝大多数行号区间是 `0:0`（本仓库 686/699） | **采纳** | 【实测】 |
+| 3 | CFF 在 class 阶段删 `LineNumberNode`，是行号丢失的第二层原因 | **采纳** | 【实测】 |
+| 4 | DEX 阶段只能复用 R8 已写入的压缩行号，不能重编号、不能造 0 | **采纳** | 【文档】 |
+| 5 | 门禁唯一可 fail 的判定 = 选择集内**整值精确匹配**，阈值 0 | **采纳** | 【文档】+【推断】 |
+| 6 | 全池匹配只能做诊断，做 fail 必误报 | **采纳** | 【文档】 |
+| 7 | **字符统计不能做门禁**（对 molt 恒判"未加密"） | **否决** | 【实测】+【推断】 |
+| 8 | 日志计数不是证据（UP-TO-DATE 时不打印） | **采纳** | 【文档】 |
+| 9 | `static final String` 完全没被加密（无 `visitField`） | **采纳** | 【实测】 |
+| 10 | 加密粒度：per-class 独立随机 key 优于现状 per-app | **采纳** | 【实测】 |
+| 11 | `d0..dN` 同体轮换没有实质收益 | **否决** | 【推断】 |
+| 12 | 全量 per-site（+328 B/串）不划算 | **否决** | 【实测】 |
+| 13 | 白盒 T-box 在字符串场景性价比差（752 KB 表 + code lifting） | **否决** | 【论文】+【二手】 |
+| 14 | per-replica（3–10 副本）的 ROC | **待定** | 【待核】 |
+| 15 | R8 会把可折叠的字符串连根拔掉（只剩 816 B） | **采纳** | 【实测】 |
+| 16 | `-keep,includecode` 被 R8 9.2.4 忽略 | **采纳** | 【实测】 |
+| 17 | L1 不透明谓词是"常量条件"，DSE 0.112 s 秒解 | **采纳** | 【实测】 |
+| 18 | post-R8 注入的谓词**不会**被 R8 删除 | **采纳** | 【文档】+【推断】 |
+| 19 | FLT（`p=8191`, 64 位）让求解器 >120 s 超时 | **待定** | 【实测】 |
+| 20 | hash/单向函数型谓词是**漏报**而非超时，不构成硬度 | **否决** | 【论文】+【实测】 |
+| 21 | CaDeCFF 用数据流分析锁定 state 变量 | **采纳** | 【论文】 |
+| 22 | 双 XOR share / 多 region dispatcher | **待定** | 【二手】 |
+| 23 | VMP / native / RASP / 反调试 / 动态加载 | **否决** | 【文档】 |
+| 24 | LLM 驱动 CFF 去混淆正在出现 | **采纳** | 【论文】 |
+| 25 | 最终产物应重解析校验（寄存器/分支/payload/handler/try range） | **采纳** | 【文档】 |
+| 26 | AGP 9.0 `optimized resource shrinking` / 9.1 `repackageclasses` 与 molt 的交互 | **待定** | 【文档】+【推断】 |
+
+---
+
+## 1. 行号与 retrace（R1）
+
+### 1.1 【采纳】AGP 默认就不保留行号
+
+从 R8 输出的**实际生效配置** `configuration.txt` 可见，AGP 8.0.2 的
+`proguard-android-optimize.txt` 里 `-keepattributes` 只有：
+
+```
+AnnotationDefault, EnclosingMethod, InnerClasses,
+RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations,
+RuntimeVisibleTypeAnnotations, Signature
+```
+
+**没有 `SourceFile`，没有 `LineNumberTable`。**
+
+实测本仓库 release 的 `mapping.txt`：699 条行号区间里 **686 条原始行号是 `0:0`**。
+
+→ **即使不开 CFF，release 堆栈也没有行号可还原。** 这与"CFF 删了行号"是两个独立问题。
+
+**落地**：给用户生成/建议 `-keepattributes SourceFile,LineNumberTable`，并在文档里说明理由。
+这是本次调研里**唯一"用户现在就在承受、修复成本极低、且不需要真机验证"**的缺陷。
+
+### 1.2 【采纳】CFF 删除行号是第二层原因
+
+`CffClassTransformer.kt:175` 无条件 `iterator.remove()` 掉 `LineNumberNode`。
+manifest 验证：pre-R8 jar 里被平坦化的方法已无 `LineNumberTable`，同类未平坦化的仍有。
+
+**落地**：修 CFF 时保留语义边界上的行号；插入的 dispatcher/state 指令复用目标块行号。
+
+### 1.3 【采纳】DEX 阶段的铁律
+
+- 只能保留/复用 R8 已写入 DEX 的**压缩行号**，不能重编号、不能改回源码行号（R8 mapping
+  左边就是这套值）。
+- 插入的指令要么复用目标块行号，要么**不写**（ART 沿用上一个 position）。
+  **绝不能造新行号或写 0**——否则 retrace 静默输出错误行号，比没有行号更坏。
+- dexlib2 `DebugWriter` 要求地址非降序，插入后必须重算并按序写。
+
+**直接影响**：`DexControlFlowFlattener` 目前**完全没有处理行号**，它插入大量指令会让行号
+全部"挤"在原位置。这是 flatten 接线前必须补的一项。
+
+### 1.4 【采纳】工业界参照
+
+DexCfgObfuscator 走 **post-R8** 路线：保留输入 DEX 已有的最小 `LineNumber`，注册 retrace 任务
+**复用原 R8 mapping**，不生成第二份 mapping；README 明确"不能凭空造缺失的源码位置"。
+
+---
+
+## 2. 明文泄露门禁（R2）
+
+### 2.1 【采纳】唯一可 fail 的判定
+
+以**变换自己的选择集**为基准，在最终 APK/AAB 的所有 `classes*.dex` 上做整值精确匹配，
+命中数阈值 = **0**。按使用点定位（`const-string` 操作数 / `static_values` / 注解 / call-site）。
+
+### 2.2 【采纳】全池匹配只做诊断
+
+DEX 字符串池同时装类型描述符、成员名、`source_file`、debug 参数名、注解名与值、static 初值、
+call-site 名——按"池里是否有这个值"判定**必然误报**。DexCfgObfuscator 也是这么分的。
+
+### 2.3 【否决】字符统计不能做门禁
+
+上一轮调研曾建议用"URL / 路径 / 单词 / base64 比例"做门禁维度。**这条被推翻**：
+
+- molt 的 `shouldEncrypt` 明确跳过含 `/` 的字符串（`StringEncryption.kt:237`），URL 与路径
+  本来就**故意不加密**，所以 triage 的"URL = 0"天然不成立；
+- molt 密文是**非可打印 UTF-16**，triage 的 `[\x20-\x7e]{5,}` 窗口**采不到密文**，
+  只会采到故意留下的明文，于是结论恒为"未加密"。
+
+→ 字符统计只能做取证分诊，**不能当门禁指标**。
+
+### 2.4 【采纳】日志计数不是证据
+
+`encrypted=N` 只说明改动条数；而且该 task 有 `@OutputFile`，**UP-TO-DATE 时日志根本不打印**。
+
+### 2.5 【采纳】失败语义要分层
+
+| 语义 | 适用 |
+|---|---|
+| fail | site-scoped 精确命中、覆盖不全、证据缺失/解析失败（fail closed） |
+| warn/report | 全池匹配、`resources.arsc` 与未命中清单的 assets、统计指标 |
+
+逃生阀 `gate=fail\|warn\|off` 必须**显式**；warn 时报告写 `PASS_WITH_WARNINGS`，发布脚本检查该字段。
+
+### 2.6 【采纳】增量按内容哈希，不靠 Gradle UP-TO-DATE
+
+gate task 每次跑，key = `SHA256(排序后的各 dex 哈希 + 配置摘要 + 工具/gate 版本)`，
+命中则复用报告并打印 `reused`；证据缺失/损坏/不匹配一律 fail closed。
+**不要用整包 APK 字节做 key**（签名与对齐会变）。
+
+### 2.7 【采纳】两个前置缺口（已本地核实）
+
+| 缺口 | 事实 | 后果 |
+|---|---|---|
+| `static final String` 未加密 | `ClassTransformVisitors` 只有 `visitMethod`/`visitCode`/`visitLdcInsn`，**没有 `visitField`** | 明文留在 `static_values`，门禁一扫就红 |
+| URL/路径按策略不加密 | `StringEncryption.kt:237` | 报告**不得**声称"端点不可读" |
+
+第一个不能靠"补个 `visitField`"解决（见 §3.4）。
+
+---
+
+## 3. 字符串加密的粒度与强度（R3）
+
+### 3.1 【采纳】加密粒度：per-class 独立随机 key
+
+实测（合成 app，600 条 / 平均 28.4 字符，R8 9.2.4）：
+
+| 变体 | DEX 字节 | 每串增量 |
+|---|---:|---:|
+| per-app 单 key（**molt 现状**） | 50,468 | **+29.4 B** |
+| per-class 20 类各一套 key | 69,620 | **+61.3 B**（按实际串长裁剪约 +40 B） |
+| per-site 每串一个方法 | 229,752 | **+328.2 B** |
+
+**关键区分：秘密数量 vs 表示数量。**
+per-class 若从同一个 seed 派生，秘密仍是 **1**（拿到 seed 全解）；只有"每类独立随机 key"
+才真正把秘密拆成 C 份。molt 现在正是 `deriveKey(seed)` 派生单一 key。
+
+→ **默认 per-class 独立随机 key；≤5% 高价值字符串（token、密钥、协议字段）走 per-site。**
+
+### 3.2 【否决】全量 per-site
+
++328 B/串，5,000 条约 +1.3–1.6 MB，且每串一个方法会推高 `method_ids`（上限 65,536）。
+只适合字符串总量 <1,000 的加固 SDK。
+
+### 3.3 【否决】`d0..dN` 同体轮换
+
+上一轮已实现 `decryptVariants`（提交 `4e2c9b8`），并声称"hook 一个只拿到 1/N"。
+**这个说法在方法体相同时不成立**：攻击者取任意入口即可；反而增加方法数与维护面。
+
+→ 要么删除，要么改造成 per-class 独立 key 的载体（每类一个入口、各自密钥）。
+
+### 3.4 【待定】`static final String` 的加密策略（D4）
+
+不能简单补 `visitField`：javac 与 R8 都会把 `static final String` **内联到使用处**。
+只把 `ConstantValue` 换成密文、在 `<clinit>` 里解密赋值，使用处拿到的仍是常量折叠后的
+**密文但没有解密**，行为直接错。候选路线见 `wayfinder/tickets/D4`。
+
+### 3.5 【否决】白盒 T-box
+
+Chow 白盒 AES-128 表约 **752 KB**、每轮约 205 次查表、约 **10×** 慢（二手数据）；
+而且存在 **code lifting**——解密器本身可被整体搬走，攻击者不需要 key。只适合少量高价值密钥。
+
+### 3.6 【待定】per-replica（3–10 副本）
+
+cryptolux 的 Alexandrina 论文描述的 opaque data structure 是针对 **4/16-bit 数值常量**：
+去重、打乱、XOR 一次/两次/线性映射，多个 packer 副本各自重选变换。
+"3–10 个副本"这一数字来自转述，**未能逐字核对原文**（PDF 直连超时）。
+
+把该手法用于字符串 key 属于**外推**；收益主要是抗常量搜索与模式匹配，不是抗解密。
+
+### 3.7 【采纳】R8 的结构性风险（实测）
+
+- R8 **不会**"破解"加密（不理解循环语义），但会：删掉反射可达的入口、内联 helper、
+  把 key 引用复制到调用点、shrink 掉未使用的副本。
+- 实测：把用途改成 `"str".hashCode()` 后，R8 把整个字符串池折掉，DEX 只剩 **816 B**。
+  → 只要结果可折叠，加密会被连根拔掉。
+- 实测：R8 9.2.4 **没有**内联 600 次调用的 helper，也**没有**内联 600 个只调用一次的方法
+  （方法体含数组初始化/循环）。**但不能依赖这个结果**，内联是启发式的。
+- 实测：`-keep,includecode` **被 R8 9.2.4 忽略**（输出 `Ignoring modifier: includecode`）。
+
+→ 防线只能靠**产物验证**：构建后检查 helper 是否还在、调用点是否仍是 `invoke-static`、
+字符串池是否还有明文。
+
+---
+
+## 4. 控制流加固（R5）
+
+### 4.1 【采纳】L1 不是"弱谓词"，是常量条件
+
+`const/16 v,0` + `if-eqz v,:live` + 死分支——常量传播/DCE 直接删，**不需要 SMT**。
+实测 Z3 5.5.0 证明教科书数值恒真 `x(x+1)%2 != 0`（32-bit）只要 **0.112 s**。
+
+### 4.2 【采纳·纠正】post-R8 注入不会被编译器删
+
+molt 在 **R8 之后**改 DEX，R8 根本看不见插入的指令。所以 L1 的问题不是"被编译器删"，
+而是"被符号执行看穿"。（此前调研报告里写"会被 R8 优化掉"是错的。）
+
+### 4.3 【待定】FLT 费马小定理谓词
+
+| 参数 | 求解耗时 |
+|---|---|
+| `p=3 / 7 / 31`（32-bit） | 0.01 / 0.03 / 0.21 s（太弱） |
+| `p=8191`（32-bit, urem） | 40.4 s |
+| `p=8191`（64-bit） | **> 120 s 超时** |
+| `p=8191`（64-bit）但 **base 取常量** | **0.0003 s**（秒解） |
+
+**代价**：约 110–130 条指令、450–500 B/站点，**需要 4–6 个空闲寄存器**。
+
+**待定的原因**：molt 的 `DexControlFlowFlattener` 目前要求"只认从未被任何指令引用过的寄存器"，
+连 2 个都很勉强；FLT 要 4–6 个，正面冲突。要么引入活跃性分析，要么退到更省寄存器的构造。
+
+**Caveat**：FLT 是**已知定理**，有人写一条 `a^p mod p → a` 的重写规则就能绕过 solver；
+它抗自动化 DSE，不抗有领域知识的分析者。Z3 数据是本机单查询，未在真实 DEX DSE 工具上复测。
+
+### 4.4 【否决】hash / 单向函数型谓词
+
+论文里 hash 在 Angr 上是 48/48 **漏报**（不是超时），而 Fermat 才是 48/48 timeout。
+说明起作用的是"**不可建模的调用**"，不是单向性——换个建模就失效。
+
+### 4.5 【待定】双 XOR share / 多 region dispatcher
+
+来自 DexCfgObfuscator 的工程实践（state 存两个 XOR share、2–4 个独立 sparse-switch region）。
+**没有独立验证**其收益，标为待定。
+
+### 4.6 【采纳】CaDeCFF 的威胁模型
+
+论文做法：**用数据流分析定位 state 变量** → 选择性符号执行恢复有用块 CFG → 二叉树代码生成回填。
+含义：只要 state 是一个"被反复赋值、且值决定跳转"的单变量，就会被数据流分析锁定。
+这是"state 用双 share"的动机来源。
+
+### 4.7 【采纳】LLM 去混淆是新增威胁
+
+已有工作用大模型识别 dispatcher 构造、抽取 state 变量、识别谓词模式。
+**单一 dispatcher + 固定谓词形状**正在变成模式识别的免费午餐。
+
+---
+
+## 5. 定位与边界（Quarkslab 综述）
+
+### 5.1 【否决】VMP / native / RASP / 反调试 / 动态加载
+
+Quarkslab《Practical Android Software Protection in the Wild》（2025，约 **250 万** app 实测）
+归纳的技术几乎全部落在这几类：packer、反调试、反 VM、CAPTCHA、hash 完整性校验、签名校验、
+安装来源校验、steganography 藏代码、动态 DEX 加载。
+
+**这些与 molt"构建期、可验证、无运行时依赖"的定位冲突，明确不做。**
+调研结论**支持**既有定位，不需要调整。
+
+---
+
+## 6. 被推翻的旧结论（自我纠正记录）
+
+| 旧说法 | 实际 | 出处 |
+|---|---|---|
+| "CFF 删行号是根因" | 更基础的是 AGP 默认不保留行号，CFF 只是第二层 | §1.1 |
+| "字符统计可做门禁维度" | 对 molt 恒判"未加密"，不可用 | §2.3 |
+| "`d0..dN` 轮换让 hook 只拿到 1/N" | 方法体相同时不成立 | §3.3 |
+| "L1 谓词会被 R8 优化掉" | post-R8 注入，R8 看不见 | §4.2 |
+| "Kotlin `@Metadata` 会泄露类名" | 有 `KotlinMetadataRewriter`，是重写 | 已核实 |
+| "AAR 的 fog 类 wide keep 违规" | 必要，防 R8 内联掉解密 | 已核实 |
+| "`-repackageclasses` 违规" | 用在库构建规则，非 consumer rules | 已核实 |
+
+---
+
+### 6.1 【采纳】产物结构验证
+
+DexCfgObfuscator 在改写后**重新解析最终 DEX**，校验寄存器、分支、payload、handler、try range。
+molt 目前只验证"能序列化成 dex"，粒度偏粗。dex 层改写（尤其 flatten）必须补这一层，
+否则错误只会在 ART 校验期暴露。
+
+---
+
+## 7. 待定项与解阻条件
+
+| 待定项 | 解阻条件 |
+|---|---|
+| D1 字符串加密分化方案 | 需要 R4：放弃字符串池去重的**真实工程实测** |
+| D2 CFF 加固档位 | R5 已解阻；需先解决寄存器配额问题（§4.3） |
+| D3 工程化三项顺序 | 需要 R6：`-applymapping` × AGP 9.1 默认重打包、资源名改写 × optimized resource shrinking |
+| D4 `static final String` 策略 | 需要先确认"能否在不破坏常量内联的前提下加密" |
+| AGP 9.x 交互（#26） | 需要实测两个组合：`-applymapping` × 默认 `repackageclasses`、资源名改写 × `optimized resource shrinking` |
+
+---
+
+## 8. 引用
+
+**官方文档**
+- DEX 格式 — https://source.android.google.cn/docs/core/runtime/dex-format
+- Dalvik 字节码 — https://source.android.google.cn/docs/core/runtime/dalvik-bytecode
+- AAB 格式 — https://developer.android.google.cn/guide/app-bundle/app-bundle-format
+- R8 keep rules — https://developer.android.com/topic/performance/app-optimization/keep-rules-overview
+- R8 full mode — https://developer.android.com/topic/performance/app-optimization/full-mode
+- R8 优化（含 64K）— https://developer.android.com/build/multidex
+- keepattributes 全局选项 — https://developer.android.com/topic/performance/app-optimization/global-options
+- 库作者优化要求 — https://developer.android.com/topic/performance/app-optimization/library-optimization
+- retrace — https://developer.android.com/topic/performance/app-optimization/troubleshoot-the-optimization
+- Gradle 增量构建 — https://docs.gradle.org/current/userguide/incremental_build.html
+
+**工具与实现**
+- DexCfgObfuscator — https://github.com/w296488320/DexCfgObfuscator
+- DexCfgObfuscator 中文文档 — https://github.com/w296488320/DexCfgObfuscator/blob/main/doc/README_CN.md
+- StringFog — https://github.com/MegatronKing/StringFog
+- android-security-handbook（含 triage 脚本）— https://github.com/harshdhamaniya/android-security-handbook
+- smali / dexlib2 — https://github.com/google/smali
+- ProGuard 配置与优化 — https://www.guardsquare.com/manual/configuration/usage
+
+**论文**
+- Quarkslab, *Practical Android Software Protection in the Wild* — https://blog.quarkslab.com/practical-android-software-protection-in-the-wild-an-appetizer.html
+- CaDeCFF — https://dl.acm.org/doi/pdf/10.1145/3545258.3545269
+- Anti-DSE opaque predicates (2025) — https://www.sciencedirect.com/org/science/article/pii/S1546221825005065
+- Bi-opaque predicates (IEEE 2018) — https://ieeexplore.ieee.org/abstract/document/8416525
+- Collberg et al. 1998 — https://dl.acm.org/doi/10.1145/268946.268962
+- Kovacheva, *Efficient Code Obfuscation for Android* — https://www.cryptolux.org/images/9/94/Alexandrina-thesis.pdf
+- IAIT 2013 会议版 — https://link.springer.com/chapter/10.1007/978-3-319-03783-7_10
+- CoT-based deobfuscation — https://arxiv.org/html/2604.15390
+- Android 软件保护分类学 — https://dl.acm.org/doi/pdf/10.1145/3757735
+- Hybrid Code Lifting on Space-Hard Block Ciphers — https://tches.iacr.org/index.php/ToSC/en/article/view/9861
+
+**其他**
+- R8 retrace 文档 — https://r8.googlesource.com/r8/+/refs/heads/main/doc/retrace.md
+- 阿里云 RUM 符号表说明 — https://www.alibabacloud.com/help/en/cms/cloudmonitor-2-0/symbole-table-file-overview
+- 白盒 code lifting 专利 — https://patents.google.com/patent/US20150312042A1/en
