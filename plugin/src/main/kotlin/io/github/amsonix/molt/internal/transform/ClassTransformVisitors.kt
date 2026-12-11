@@ -27,6 +27,7 @@ internal class StringEncryptVisitor(
 ) : ClassVisitor(ASM9, delegate) {
 
     private val key = config.key
+    private val decryptVariants = config.decryptVariants
     private val keepStrings = config.keepStrings
     private val fogOwner = fogDescriptor.removePrefix("L").removeSuffix(";")
     private val enabled = enabledForClass
@@ -37,6 +38,7 @@ internal class StringEncryptVisitor(
         projectPackagePrefixes = config.projectPackagePrefixes,
         excludeClassPatterns = config.excludeClassPatterns,
         keepStrings = config.keepStrings,
+        decryptVariants = config.decryptVariants,
     )
 
     override fun visitMethod(
@@ -51,11 +53,13 @@ internal class StringEncryptVisitor(
         return object : MethodVisitor(ASM9, mv) {
             override fun visitLdcInsn(value: Any?) {
                 if (value is String && StringEncryptor.shouldEncrypt(value, filterConfig)) {
-                    super.visitLdcInsn(StringEncryptor.encrypt(value, key))
+                    val cipher = StringEncryptor.encrypt(value, key)
+                    super.visitLdcInsn(cipher)
+                    // 入口名必须与生成端用同一函数算，否则运行时 NoSuchMethodError。
                     super.visitMethodInsn(
                         INVOKESTATIC,
                         fogOwner,
-                        "d",
+                        StringEncryptor.decryptMethodName(cipher, decryptVariants),
                         "(Ljava/lang/String;)Ljava/lang/String;",
                         false,
                     )

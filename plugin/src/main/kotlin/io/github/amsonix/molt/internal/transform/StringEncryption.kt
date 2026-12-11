@@ -34,6 +34,16 @@ internal data class StringEncryptionConfig(
     val excludeClassPatterns: List<String>,
     val keepStrings: List<Regex>,
     val minLength: Int = 3,
+    /**
+     * 解密入口数量。
+     *
+     * `1`（默认）= 单一 `d()`，与 1.5.0 行为一致。大于 1 时生成 `d0..dN-1`，调用点按密文
+     * 分配——动态 hook 一个方法只能拿到 1/N 的明文。
+     *
+     * **默认保持 1**：这会改变**每一个**解密调用点，名称算错就是全应用 NoSuchMethodError，
+     * 必须真机验证后才能默认开启。
+     */
+    val decryptVariants: Int = 1,
 )
 
 /**
@@ -111,14 +121,26 @@ internal object StringEncryptor {
         return Triple(a, b, c)
     }
 
-    fun fogDecryptMethodSource(key: IntArray, seed: Int): String {
+    /**
+     * 解密入口名。**生成端与调用端必须用同一个函数**，否则会 NoSuchMethodError。
+     *
+     * 按密文的 hash 分配：相同明文→相同密文→相同入口，行为确定、可复现。
+     */
+    fun decryptMethodName(cipher: String, variants: Int): String =
+        if (variants <= 1) "d" else "d" + ((cipher.hashCode() and 0x7fffffff) % variants)
+
+    /** 密钥数组声明（所有解密入口共用一份）。 */
+    private fun fogKeyArraysSource(key: IntArray, seed: Int): String {
         val (a, b, c) = splitKey(key, seed)
         return """
             private static final int[] A = {${a.joinToString()}};
             private static final int[] B = {${b.joinToString()}};
             private static final byte[] C = {${c.joinToString()}};
+        """.trimIndent()
+    }
 
-            public static String d(String s) {
+    private fun fogDecryptMethodSource(methodName: String): String = """
+            public static String $methodName(String s) {
                 if (s == null) {
                     return null;
                 }
@@ -148,14 +170,31 @@ internal object StringEncryptor {
                 }
                 return new String(chars, 4, chars.length - 4);
             }
-        """.trimIndent()
+    """.trimIndent()
+
+    /**
+     * 生成解密类源码片段：数组声明 + N 个解密入口。
+     *
+     * N=1 时只生成 `d`（与旧行为一致）；N>1 时生成 `d0..dN-1`，方法体相同、名字不同——
+     * 这挡住的是"hook 一个方法 dump 全部明文"，不是静态分析。
+     */
+    fun fogDecryptMethodSource(key: IntArray, seed: Int, variants: Int = 1): String {
+        val names = if (variants <= 1) listOf("d") else (0 until variants).map { "d$it" }
+        return buildString {
+            appendLine(fogKeyArraysSource(key, seed))
+            appendLine()
+            names.forEach { name ->
+                appendLine(fogDecryptMethodSource(name))
+                appendLine()
+            }
+        }.trimEnd()
     }
 
-    fun buildFogSource(applicationId: String, key: IntArray, seed: Int): String = """
+    fun buildFogSource(applicationId: String, key: IntArray, seed: Int, variants: Int = 1): String = """
         package ${fogPackagePrefix(applicationId)};
 
         public final class ${fogClassName(seed)} {
-${fogDecryptMethodSource(key, seed)}
+${fogDecryptMethodSource(key, seed, variants)}
         }
     """.trimIndent()
 

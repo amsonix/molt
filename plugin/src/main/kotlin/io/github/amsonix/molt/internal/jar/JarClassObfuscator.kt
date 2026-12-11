@@ -72,7 +72,7 @@ internal object JarClassObfuscator {
             keepStrings = emptyList(),
         ) else null
 
-        val helperBytes = if (config.stringEncryptEnabled) JarStringFog.compile(fogKey, config.seed) else null
+        val helperBytes = if (config.stringEncryptEnabled) JarStringFog.compile(fogKey, config.seed, 1) else null
 
         var classCount = 0
         var transformed = 0
