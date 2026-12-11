@@ -27,10 +27,11 @@ class StringFogStrengthTest {
         applicationId: String = "com.example.app",
         key: IntArray = this.key,
         seed: Int = 7,
+        variants: Int = 1,
     ): (String) -> String {
         val compiler = ToolProvider.getSystemJavaCompiler()
             ?: error("需要 JDK 编译器（测试必须在 JDK 而非 JRE 下运行）")
-        val source = StringEncryptor.buildFogSource(applicationId, key, seed)
+        val source = StringEncryptor.buildFogSource(applicationId, key, seed, variants)
         val className = StringEncryptor.fogClassName(seed)
         val packagePath = StringEncryptor.fogPackagePrefix(applicationId)
         val dir = createTempDirectory("fog-strength").toFile()
@@ -44,8 +45,11 @@ class StringFogStrengthTest {
             // 测试进程结束即释放，临时目录由外层 finally 删除。
             val loader = URLClassLoader(arrayOf(dir.toURI().toURL()), javaClass.classLoader)
             val clazz = Class.forName("$packagePath.$className", true, loader)
-            val method = clazz.getMethod("d", String::class.java)
-            return { cipher -> method.invoke(null, cipher) as String }
+            // 入口名按密文算，与生成端同一个函数——变体模式下不能写死 "d"。
+            return { cipher ->
+                val name = StringEncryptor.decryptMethodName(cipher, variants)
+                clazz.getMethod(name, String::class.java).invoke(null, cipher) as String
+            }
         } finally {
             dir.deleteRecursively()
         }
@@ -143,6 +147,47 @@ class StringFogStrengthTest {
         val cipher = StringEncryptor.encrypt("molt-acceptance", key)
         assertEquals("molt-acceptance", compileDecryptor(seed = 7)(cipher))
         assertEquals("molt-acceptance", compileDecryptor(seed = 8)(cipher))
+    }
+
+    /**
+     * 轮换入口：生成端与调用端必须用同一个函数算方法名。
+     *
+     * 这是 variants>1 的唯一风险点——名字算错就是运行时 NoSuchMethodError，
+     * 而且只会在跑起来之后才暴露。
+     */
+    @Test
+    fun decryptVariantsShareTheSameNamingFunction() {
+        val variants = 4
+        val source = StringEncryptor.buildFogSource("com.example.app", key, 7, variants)
+        // 四个入口都要被生成出来。
+        (0 until variants).forEach { i ->
+            assertTrue("应生成 d$i", source.contains("public static String d$i(String s)"))
+        }
+
+        // 每个密文算出的入口名，都必须真的存在于生成源码里。
+        listOf("alpha", "molt-acceptance", "中文明文", "another_message").forEach { plain ->
+            val cipher = StringEncryptor.encrypt(plain, key)
+            val name = StringEncryptor.decryptMethodName(cipher, variants)
+            assertTrue(
+                "入口名 $name 必须存在于生成源码（密文=$plain）",
+                source.contains("public static String $name(String s)"),
+            )
+        }
+
+        // 编译后逐个入口验证解密正确——覆盖"名字对但方法体不认这个密文"的情况。
+        val d = compileDecryptor(variants = variants)
+        listOf("alpha", "molt-acceptance", "中文明文", "another_message").forEach { plain ->
+            val cipher = StringEncryptor.encrypt(plain, key)
+            assertEquals("入口轮换后仍应正确解密", plain, d(cipher))
+        }
+    }
+
+    /** 默认 variants=1 仍生成单一 `d`，不改动旧行为。 */
+    @Test
+    fun defaultVariantCountKeepsSingleEntryPoint() {
+        val source = StringEncryptor.buildFogSource("com.example.app", key, 7)
+        assertTrue(source.contains("public static String d(String s)"))
+        assertFalse("默认不应生成 d0", source.contains("public static String d0(String s)"))
     }
 
     /** 短于 4 的密文原样返回（与 d() 的边界保护对齐）。 */
