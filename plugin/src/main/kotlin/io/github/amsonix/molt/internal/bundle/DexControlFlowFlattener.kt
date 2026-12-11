@@ -91,10 +91,7 @@ internal object DexControlFlowFlattener {
             ) {
                 return safeNoOp(impl, "unsupported-jump:${instruction.opcode}")
             }
-            if (instruction.opcode == Opcode.IF_EQ || instruction.opcode == Opcode.IF_NE) {
-                // 二寄存器比较也需要两个多余寄存器，先不支持，避免半成品。
-                return safeNoOp(impl, "two-register-branch")
-            }
+
         }
 
         return try {
@@ -193,26 +190,64 @@ internal object DexControlFlowFlattener {
             )
         }
 
-        // 3) 从后往前改写 goto：目标换成 dispatch，前面补一条 state 赋值。
-        //    倒序是为了让"插入"不影响尚未处理的更早索引。
-        val blockIdOfAddress = blocks.withIndex().associate { (id, range) -> range.first to id }
+        // 3) 从后往前改写跳转。倒序是为了让"插入"不影响尚未处理的更早索引。
+        val blockIdOfIndex = blocks.withIndex().associate { (id, range) -> range.first to id }
+        fun blockOf(address: Int): Int? =
+            addressToIndex[address]?.let { blockIdOfIndex[it] }
+
         var rewritten = 0
         for (index in instructions.indices.reversed()) {
             val instruction = instructions[index]
-            if (instruction.opcode != Opcode.GOTO) continue
-            val targetAddress = indexToAddress[index] + (instruction as OffsetInstruction).codeOffset
-            val targetIndex = addressToIndex[targetAddress]
-                ?: return safeNoOp(impl, "goto-to-non-block")
-            val targetBlock = blockIdOfAddress[targetIndex]
-                ?: return safeNoOp(impl, "goto-to-non-block")
-            // 先插 state 赋值，再改 goto 目标（插入会让 goto 后移一位）。
-            mmi.addInstruction(index, BuilderInstruction21s(Opcode.CONST_16, stateRegister, targetBlock))
-            mmi.replaceInstruction(index + 1, BuilderInstruction10t(Opcode.GOTO, dispatchLabel))
-            rewritten++
+            if (instruction !is OffsetInstruction) continue
+            val targetAddress = indexToAddress[index] + instruction.codeOffset
+            when {
+                instruction.opcode == Opcode.GOTO -> {
+                    val target = blockOf(targetAddress) ?: return safeNoOp(impl, "goto-to-non-block")
+                    // 先插 state 赋值，再改 goto 目标（插入会让 goto 后移一位）。
+                    mmi.addInstruction(index, BuilderInstruction21s(Opcode.CONST_16, stateRegister, target))
+                    mmi.replaceInstruction(index + 1, BuilderInstruction10t(Opcode.GOTO, dispatchLabel))
+                    rewritten++
+                }
+                instruction.isConditionalBranch() -> {
+                    val taken = blockOf(targetAddress) ?: return safeNoOp(impl, "if-taken-to-non-block")
+                    val fallAddress = if (index + 1 < instructions.size) indexToAddress[index + 1] else null
+                    val fall = fallAddress?.let(::blockOf)
+                        ?: return safeNoOp(impl, "if-fall-to-non-block")
+                    // 展开：if 的 taken 分支改成"先设 state 再进 dispatch"，
+                    // 顺序按 fall 在前、taken 在后（fall 是条件不成立时的路径）。
+                    val insertAt = index + 1
+                    // fall 路径：设 state 后进 dispatch。
+                    mmi.addInstruction(insertAt, BuilderInstruction21s(Opcode.CONST_16, stateRegister, fall))
+                    mmi.addInstruction(insertAt + 1, BuilderInstruction10t(Opcode.GOTO, dispatchLabel))
+                    // taken 路径：同样必须先进 dispatch，否则会顺着往下执行 fall 的代码。
+                    mmi.addInstruction(insertAt + 2, BuilderInstruction21s(Opcode.CONST_16, stateRegister, taken))
+                    mmi.addInstruction(insertAt + 3, BuilderInstruction10t(Opcode.GOTO, dispatchLabel))
+                    val takenLabel = mmi.newLabelForIndex(insertAt + 2)
+                    mmi.replaceInstruction(index, retarget(instruction, takenLabel))
+                    rewritten++
+                }
+            }
         }
-        if (rewritten == 0) return safeNoOp(impl, "no-goto")
+        if (rewritten == 0) return safeNoOp(impl, "no-branch")
 
         return SafeFlattenResult.Ok(mmi, blocks.size)
+    }
+
+
+    private fun OffsetInstruction.isConditionalBranch(): Boolean = when (opcode) {
+        Opcode.IF_EQZ, Opcode.IF_NEZ, Opcode.IF_LTZ, Opcode.IF_GEZ, Opcode.IF_GTZ, Opcode.IF_LEZ,
+        Opcode.IF_EQ, Opcode.IF_NE, Opcode.IF_LT, Opcode.IF_GE, Opcode.IF_GT, Opcode.IF_LE,
+        -> true
+        else -> false
+    }
+
+    /** 重建一条条件跳转，只把目标换成新 label。 */
+    private fun retarget(instruction: OffsetInstruction, label: Label): BuilderInstruction = when (instruction) {
+        is org.jf.dexlib2.iface.instruction.formats.Instruction21t ->
+            BuilderInstruction21t(instruction.opcode, instruction.registerA, label)
+        is org.jf.dexlib2.iface.instruction.formats.Instruction22t ->
+            BuilderInstruction22t(instruction.opcode, instruction.registerA, instruction.registerB, label)
+        else -> error("unexpected branch format: ${instruction.opcode}")
     }
 
     /** 找第二个空闲寄存器（dispatch 的临时比较用），排除已占用的 [taken]。 */
