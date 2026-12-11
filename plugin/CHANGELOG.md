@@ -15,6 +15,16 @@
   (a known plaintext still recovers the position key stream).
 
 ### Changed
+### Fixed
+
+- **Resources looked up by name at runtime are no longer renamed.** Resource-name obfuscation
+  rewrites `resources.arsc`, so `Resources.getIdentifier("x", ...)` starts returning 0 and the
+  caller dies with `Resources$NotFoundException` (a real project's debug panel did exactly that
+  in 1.5.0). Before renaming, molt now scans the APK's dex for `getIdentifier` call sites,
+  resolves the constant names against `resources.arsc`, and keeps them.
+  Scope: compile-time constants only, APK channel only, and a scan failure logs a warning instead
+  of failing the build.
+
 
 - **CFF actually covers real projects now.** Two defaults were silently disabling the feature:
   - `maxInstructions` **120 → 1000**, `maxBlocks` **12 → 100**. The old limits skipped nearly

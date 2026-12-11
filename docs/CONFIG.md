@@ -95,6 +95,13 @@ Compile-time resource overlay (image rewrite, XML injection, etc.).
 | `incrementalOverlay` | `Boolean` | `true` | Incremental skip by res directory fingerprint | ✓ |
 | `maxWebpExtendedSkipRatio` | `Double` | `0.05` | Extended WebP skip ratio threshold; `0` = disabled | — |
 
+> **Automatic keep for runtime lookups (APK channel).** Before renaming, molt scans the APK's
+> dex for `Resources.getIdentifier("...")` call sites and keeps the matching resource names
+> (resolved against `resources.arsc` so the type is known). Without this, such lookups return 0
+> after renaming and the caller crashes with `Resources$NotFoundException` (see PLAN-1.6 §3).
+> Scope: only **compile-time constant** arguments are detectable, only the APK channel is wired,
+> and a scan failure degrades to a warning rather than failing the build.
+>
 > **Note (runtime name lookups):** resource-name obfuscation renames entries in the final `resources.arsc`.
 > Libraries that resolve resources **by name at runtime** (`Resources.getIdentifier("...")`, e.g. the DoKit tool panel)
 > break unless their resources are kept: list them in a `keep.xml` and pass it via `keepXmlFiles`.

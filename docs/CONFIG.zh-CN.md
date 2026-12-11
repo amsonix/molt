@@ -97,6 +97,12 @@
 | `incrementalOverlay` | `Boolean` | `true` | 按 res 目录 fingerprint 增量 skip | ✓ |
 | `maxWebpExtendedSkipRatio` | `Double` | `0.05` | WebP 扩展格式 skip 占比阈值；`0` = 不校验 | — |
 
+> **运行时查找的资源自动保留（APK 通道）。** 改名之前，molt 会扫描 APK 的 dex 中
+> `Resources.getIdentifier("...")` 的调用点，并把对应的资源名加入保留列表（用 `resources.arsc`
+> 反查类型）。没有这一步，这些查找在改名后返回 0，调用方抛 `Resources$NotFoundException`
+> （见 PLAN-1.6 §3）。范围：只认得出**编译期常量**参数，目前只接了 APK 通道；扫描失败降级为
+> 告警而不阻塞构建。
+>
 > **注意（运行时按名查找）：** 资源名混淆会重写最终 `resources.arsc` 里的条目名。
 > 在运行时**按名字**查找资源的库（`Resources.getIdentifier("...")`，如 DoKit 工具面板）会因此失效，
 > 除非把它们的资源加入 keep：写进 `keep.xml` 并通过 `keepXmlFiles` 传入。
