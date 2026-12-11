@@ -187,7 +187,7 @@ A：2–3 天；B：0.5 天。
 
 **B. `dexControlFlow` 增加 `flatten` 档（1.6.0，进行中）**
 
-> **状态：`goto` 与条件跳转的变换均已实现并通过结构验证；尚未接入构建流程（语义未在真机验证）。**
+> **状态：`goto` 与条件跳转均已实现、接入 `dexControlFlow` 但**默认关闭**且未暴露 DSL——语义未在真机验证前不给用户打开。**
 >
 > 已完成（`DexControlFlowFlattener`）：跳过判定（构造器 / try-catch / monitor / switch /
 > throw / 不支持的跳转形态 / 超限）、块边界推导、**空闲寄存器选择**（只认"从未被任何指令
@@ -206,7 +206,11 @@ A：2–3 天；B：0.5 天。
 > 两条分支**都必须**显式 goto dispatch——taken 那条漏掉就会顺着执行 fall 的代码（第一版踩到，
 > 已由测试断言锁住）。
 >
-> 未完成：语义等价性验证（dex 不能在本机 JVM 执行，必须走真机/ART）。
+> 已接入（默认关闭）：`DexControlFlowConfig.flattenEnabled`，与 L1/L2 **互斥执行**
+> （平坦化已重写整个控制流，再插谓词只会互相破坏）；`Outcome` 增加 `flattenedMethods` 计数。
+> DSL **暂不暴露**——未验证的功能不该给用户打开。
+>
+> 未完成：语义等价性验证（dex 不能在本机 JVM 执行，必须走真机/ART）。验证通过后才暴露 DSL。
 >
 > 7 例单测：6 例锁定"不该动的方法一个都不动"，1 例验证 `goto` 改写后指令结构合法且能序列化成 dex。
 当前 `dexControlFlow` 只有 L1/L2 两类**局部**变换，不改变整体 CFG 结构。dex 层缺少的是与 CFF 等价的**全局平坦化**：CFG 切块 → 状态变量 → `packed-switch`/`sparse-switch` dispatch。

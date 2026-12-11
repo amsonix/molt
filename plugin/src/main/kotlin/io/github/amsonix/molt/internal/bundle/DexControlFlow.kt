@@ -58,6 +58,15 @@ internal data class DexControlFlowConfig(
     val seed: Int,
     val intensity: String = "light",
     val excludeMethods: List<Regex> = emptyList(),
+    /**
+     * dex 层基本块平坦化开关。
+     *
+     * **默认关闭**：变换已实现并通过结构验证，但语义等价性只能在真机/ART 上确认，
+     * 在验证完成前不改变任何人的构建产物。打开它属于实验性使用。
+     */
+    val flattenEnabled: Boolean = false,
+    val flattenMaxBlocks: Int = 24,
+    val flattenMaxInstructions: Int = 400,
 ) {
     val maxSitesPerMethod: Int = if (intensity == "full") 3 else 1
     private val l2Percent: Int = if (intensity == "full") 100 else 50
@@ -89,26 +98,31 @@ internal object DexControlFlow {
         val classDef: ClassDef,
         val l1Sites: Int,
         val l2Sites: Int,
+        /** 被平坦化的方法数（与 L1/L2 互斥执行，见 [rewriteMethod]）。 */
+        val flattenedMethods: Int = 0,
     ) {
-        val changed: Boolean get() = l1Sites > 0 || l2Sites > 0
+        val changed: Boolean get() = l1Sites > 0 || l2Sites > 0 || flattenedMethods > 0
     }
 
     fun rewriteClass(classDef: ClassDef, config: DexControlFlowConfig): Outcome {
         var l1 = 0
         var l2 = 0
+        var flattened = 0
         val direct = classDef.directMethods.map { method ->
             val outcome = rewriteMethod(method, config)
             l1 += outcome.l1Sites
             l2 += outcome.l2Sites
+            if (outcome.flattened) flattened++
             outcome.method
         }
         val virtual = classDef.virtualMethods.map { method ->
             val outcome = rewriteMethod(method, config)
             l1 += outcome.l1Sites
             l2 += outcome.l2Sites
+            if (outcome.flattened) flattened++
             outcome.method
         }
-        if (l1 == 0 && l2 == 0) return Outcome(classDef, 0, 0)
+        if (l1 == 0 && l2 == 0 && flattened == 0) return Outcome(classDef, 0, 0, 0)
         return Outcome(ImmutableClassDef(
             classDef.type,
             classDef.accessFlags,
@@ -120,10 +134,15 @@ internal object DexControlFlow {
             classDef.instanceFields,
             direct,
             virtual,
-        ), l1, l2)
+        ), l1, l2, flattened)
     }
 
-    private data class MethodOutcome(val method: Method, val l1Sites: Int, val l2Sites: Int)
+    private data class MethodOutcome(
+        val method: Method,
+        val l1Sites: Int,
+        val l2Sites: Int,
+        val flattened: Boolean = false,
+    )
 
     private fun rewriteMethod(method: Method, config: DexControlFlowConfig): MethodOutcome {
         val implementation = method.implementation ?: return MethodOutcome(method, 0, 0)
@@ -131,6 +150,32 @@ internal object DexControlFlow {
         if (config.excludeMethods.any { it.containsMatchIn(signatureOf(method)) }) {
             return MethodOutcome(method, 0, 0)
         }
+        // 平坦化与 L1/L2 互斥：平坦化已经重写了整个控制流，再插谓词只会互相破坏。
+        if (config.flattenEnabled) {
+            val flattenerConfig = DexControlFlowFlattener.Config(
+                maxBlocks = config.flattenMaxBlocks,
+                maxInstructions = config.flattenMaxInstructions,
+            )
+            val result = DexControlFlowFlattener.flatten(method, flattenerConfig)
+            if (result is DexControlFlowFlattener.SafeFlattenResult.Ok && result.blocks > 0) {
+                return MethodOutcome(
+                    ImmutableMethod(
+                        method.definingClass,
+                        method.name,
+                        method.parameters,
+                        method.returnType,
+                        method.accessFlags,
+                        method.annotations,
+                        method.hiddenApiRestrictions,
+                        result.implementation,
+                    ),
+                    0,
+                    0,
+                    flattened = true,
+                )
+            }
+        }
+
         val mmi = MutableMethodImplementation(implementation)
         if (mmi.instructions.isEmpty()) return MethodOutcome(method, 0, 0)
         val random = SeedRandom.create(
