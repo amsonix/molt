@@ -3,27 +3,39 @@
 ## 1.6.0 (unreleased)
 
 ### Security
+
+- **String-encryption key no longer ships inside the ciphertext.** The 4-char prefix is now a
+  nonce (dedup marker derived from the seed key + plaintext hash) instead of the per-plaintext
+  key itself. Previously `d()` read the key straight out of the ciphertext, so any string could
+  be decrypted offline with no other input. The real key now lives only in the generated `K` int
+  array. Ciphertext alone is no longer self-decryptable; identical plaintexts still produce
+  identical ciphertext, so dex string-pool deduplication is preserved. Applies to both the
+  Android (`Fog`) and JAR (`StringFog`) channels.
+- Honest scope documented in `CONFIG`: this defeats `strings`/grep, not a determined analyst
+  (a known plaintext still recovers the position key stream).
+
+### Changed
+
+- **CFF actually covers real projects now.** Two defaults were silently disabling the feature:
+  - `maxInstructions` **120 → 1000**, `maxBlocks` **12 → 100**. The old limits skipped nearly
+    every real business method (`skippedTooLarge` consumed the candidates), so a configured CFF
+    did almost nothing.
+  - `includeClasses` may be left **empty**: the plugin falls back to `projectPackagePrefixes` as
+    package prefixes, so you no longer enumerate every business class. Matching respects `/`
+    boundaries and excludes the plugin's own junk package (`{applicationId}.shell.junk/`).
+  - Sample measurement: explicit list = 5 methods / 6 candidates; auto mode = 77 methods / 270
+    candidates; after junk exclusion = 5 methods / 30 candidates (all real business classes).
+  - Known limitation: auto mode emits no precise `-keep` (the class set is only known at execution
+    time), so R8 may inline part of the state machine.
+
 ### Build
 
-- **Release gate for sensitive identifiers.** `publish` now depends on
-  `verifyPublishArtifacts`, which scans the publishable jars (and optionally git
-  commit messages) before anything reaches a registry. Maven Central releases are
-  permanent, so a real project id in a source comment ships inside `*-sources.jar`
-  forever. Built-in rules cover leak shapes only; real identifiers are injected
-  via `-PmoltSensitivePatterns` / `MOLT_SENSITIVE_PATTERNS` and never stored in
-  the repository. `publishToMavenLocal` is unaffected.
-
-
-- **String-encryption key no longer ships inside the ciphertext.** The 4-char
-  prefix is now a nonce (dedup marker derived from the seed key + plaintext hash)
-  instead of the per-plaintext key itself. Previously `d()` read the key straight
-  out of the ciphertext, so any string could be decrypted offline with no other
-  input. The real key now lives only in the generated `K` int array.
-  Ciphertext alone is no longer self-decryptable; identical plaintexts still
-  produce identical ciphertext, so dex string-pool deduplication is preserved.
-  Applies to both the Android (`Fog`) and JAR (`StringFog`) channels.
-- Honest scope documented in `CONFIG`: this defeats `strings`/grep, not a
-  determined analyst (known-plaintext still recovers the position key stream).
+- **Release gate for sensitive identifiers.** `publish` now depends on `verifyPublishArtifacts`,
+  which scans the publishable jars (and optionally git commit messages) before anything reaches a
+  registry. Maven Central releases are permanent, so a real project id in a source comment ships
+  inside `*-sources.jar` forever. Built-in rules cover leak shapes only; real identifiers are
+  injected via `-PmoltSensitivePatterns` / `MOLT_SENSITIVE_PATTERNS` and never stored in the
+  repository. `publishToMavenLocal` is unaffected.
 
 ## 1.5.0
 

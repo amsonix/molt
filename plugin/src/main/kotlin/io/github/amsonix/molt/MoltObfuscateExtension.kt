@@ -460,7 +460,12 @@ abstract class CffExtension @Inject constructor(
 ) {
     val enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
 
-    /** 内部名，如 `com/example/shell/sample/MainActivity`。 */
+    /**
+     * 内部名，如 `com/example/shell/sample/MainActivity`。
+     *
+     * **留空时**自动取 `projectPackagePrefixes` 转成包前缀（`com/example/app/`）做覆盖，
+     * 不需要逐个列举业务类；显式列表始终叠加在包前缀之上。
+     */
     val includeClasses: ListProperty<String> =
         project.objects.listProperty(String::class.java).convention(emptyList())
 
@@ -468,11 +473,19 @@ abstract class CffExtension @Inject constructor(
     val excludeMethods: ListProperty<String> =
         project.objects.listProperty(String::class.java).convention(emptyList())
 
+    /**
+     * 单个方法的上限。120 条指令在真实业务方法上几乎必然超限，`skippedTooLarge`
+     * 会吃掉绝大多数候选——功能默认等于不生效。1000 让中等方法也能被平坦化。
+     */
     val maxInstructions: Property<Int> =
-        project.objects.property(Int::class.java).convention(120)
+        project.objects.property(Int::class.java).convention(
+            io.github.amsonix.molt.internal.cff.CffClassTransformer.DEFAULT_MAX_INSTRUCTIONS,
+        )
 
     val maxBlocks: Property<Int> =
-        project.objects.property(Int::class.java).convention(12)
+        project.objects.property(Int::class.java).convention(
+            io.github.amsonix.molt.internal.cff.CffClassTransformer.DEFAULT_MAX_BLOCKS,
+        )
 
     /** 含循环的方法跳过（循环每轮过一次 dispatcher，实测约 4.7×）。 */
     val skipLoops: Property<Boolean> =

@@ -117,23 +117,28 @@ APK / AAB 内 `resources.arsc` 与 res 路径混淆。
 
 ## `cff { }`（opt-in，默认关闭）
 
-class 文件阶段（R8/D8 之前）的块级控制流平坦化。只处理 `includeClasses` 里的 **project classes**；
-跳过构造器、try/catch、switch、monitor、JSR/RET，以及超过 12 个基本块的方法。局部变量会在入口按 ASM Analyzer 推得的类型初始化（int/float/long/double/null），保证 dispatcher 目标块的栈图合法。默认关闭。
+class 文件阶段（R8/D8 之前）的基本块控制流平坦化。跳过构造器、try/catch、switch、
+monitor、JSR/RET 与超限方法。局部变量在入口按 ASM Analyzer 推断的类型
+（int/float/long/double/null）初始化，保证 dispatcher 目标块的栈图合法。默认关闭。
 
-| 选项 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
+**覆盖哪些类**：`includeClasses` 非空时只处理这些内部名（精确匹配）。**留空时**回退到
+`projectPackagePrefixes` 作为包前缀（`com/example/app/`），真实工程因此不必逐个列举业务类。
+前缀匹配遵守 `/` 边界，且会排除插件自己生成的 junk 包（`{applicationId}.shell.junk/`）——
+平坦化垃圾代码零收益，只白耗构建时间。
+
+**关于 keep 规则**：显式模式下插件为每个列出的类生成 `-keep,allowobfuscation`。自动模式下
+具体类集合只有任务执行期才知道，因此不生成精确 keep，R8 可能内联掉部分状态机
+（已知限制，见 PLAN-1.6 §5.3）。
+
+| 选项 | 类型 | 默认 | 说明 |
+|------|------|------|------|
 | `enabled` | `Boolean` | `false` | 开关 |
-| `includeClasses` | `List<String>` | 空 | 内部名（`com/example/Foo`）；先小范围试点 |
-| `excludeMethods` | `List<String>` | 空 | 正则，匹配 `com/example/Foo#method`，用于排除热点/校验方法 |
-| `maxInstructions` | `Int` | `120` | 超过该指令数的方法跳过 |
-| `maxBlocks` | `Int` | `12` | 超过该基本块数的方法跳过 |
-| `skipLoops` | `Boolean` | `true` | 为 `true` 时直接跳过含循环的方法，免手写 `excludeMethods` |
-| `maxFlattenedMethods` | `Int` | `500` | 全工程最多平坦化方法数；达到上限后其余方法跳过并 warn |
-
-> 依赖 AGP 8.0+ 的 `ScopedArtifacts`/`CLASSES`；CFF smoke 已在矩阵 **AGP 8.0.2 / 8.5.1 / 8.13.2 / 9.3.1** 上全部通过，sample 的 G32 构建跑在 8.0.2 / Gradle 8.0。
-> 插件会为 `includeClasses` 自动生成 `-keep,allowobfuscation` 规则（类可改名，成员不被内联/删除）；调用点仍不要传常量。
-> 含循环的 CFF 方法会 warn 并列出 `owner#method`，建议用 `excludeMethods` 排除（循环每轮都要过一次 dispatcher，实测约 4.7×）。
-> 局部变量只做“类型初始化”，不重置运行中的值；Analyzer 推不出类型的方法会被跳过。
+| `includeClasses` | `List<String>` | 空 | 内部名（`com/example/Foo`）。**留空 = 用 `projectPackagePrefixes` 做包前缀覆盖** |
+| `excludeMethods` | `List<String>` | 空 | 匹配 `com/example/Foo#method` 的正则；用于热点或校验方法 |
+| `maxInstructions` | `Int` | `1000` | 超过该指令数则跳过（1.6.0 前为 120，几乎跳过全部真实业务方法） |
+| `maxBlocks` | `Int` | `100` | 超过该基本块数则跳过（1.6.0 前为 12） |
+| `skipLoops` | `Boolean` | `true` | 为 true 时跳过含循环的方法（否则只告警） |
+| `maxFlattenedMethods` | `Int` | `500` | 每次构建最多平坦化的方法数；超出部分跳过并告警 |
 
 ## 构建期扫描（无开关）
 
