@@ -163,9 +163,29 @@ class DexControlFlowFlattenerTest {
         assertTrue(serialize(m, ok.implementation) > 0)
     }
 
-    /** 没有 goto 的方法不该被动——改写量不足以摊薄风险时保持原样。 */
+    /** 纯线性方法（无任何跳转）没有可平坦化的控制流。 */
     @Test
-    fun methodsWithoutGotoAreLeftAlone() {
+    fun linearMethodWithoutBranchesIsLeftAlone() {
+        val m = method(
+            registerCount = 4,
+            instructions = listOf(
+                ImmutableInstruction11x(Opcode.RETURN_OBJECT, 1),
+            ),
+        )
+
+        val result = flatten(m)
+        assertTrue(result is DexControlFlowFlattener.SafeFlattenResult.Failed)
+        assertEquals("single-block", (result as DexControlFlowFlattener.SafeFlattenResult.Failed).reason)
+    }
+
+    /**
+     * 条件跳转会被展开成 taken / fall 两条 state 赋值。
+     *
+     * 展开后原 `if` 的目标必须指向"taken 分支的 state 赋值"，否则 ART 会在
+     * 运行时走到错误的块——结构验证在这里能挡住明显的错接。
+     */
+    @Test
+    fun conditionalBranchIsExpanded() {
         val m = method(
             registerCount = 4,
             instructions = listOf(
@@ -176,8 +196,24 @@ class DexControlFlowFlattenerTest {
         )
 
         val result = flatten(m)
-        assertTrue(result is DexControlFlowFlattener.SafeFlattenResult.Ok)
-        assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
+        assertTrue("应被平坦化：$result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue(ok.blocks > 0)
+
+        val rewritten = ok.implementation.instructions.toList()
+        // 原 if 仍在（作为分支入口），后面紧跟 fall 的 state 赋值与 dispatch 跳转。
+        val ifIndex = rewritten.indexOfFirst { it.opcode == Opcode.IF_EQZ }
+        assertTrue("if 必须保留", ifIndex >= 0)
+        assertEquals("if 后应是 fall 的 const/16", Opcode.CONST_16, rewritten[ifIndex + 1].opcode)
+        assertEquals("再跟一条 goto dispatch", Opcode.GOTO, rewritten[ifIndex + 2].opcode)
+        assertEquals("然后是 taken 的 const/16", Opcode.CONST_16, rewritten[ifIndex + 3].opcode)
+        assertEquals(
+            "taken 路径也必须 goto dispatch，否则会顺着执行 fall 的代码",
+            Opcode.GOTO,
+            rewritten[ifIndex + 4].opcode,
+        )
+
+        assertTrue(serialize(m, ok.implementation) > 0)
     }
 
     /** 把方法写回一个最小 dex，返回字节数；结构非法会抛异常。 */
