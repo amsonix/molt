@@ -309,10 +309,42 @@ return String(prefix) + String(chars)
 | `agp-matrix` | 冷缓存下 4 个 AGP + 3 个 Gradle | 待验证 |
 | `runtime-smoke`（API 30/36） | 模拟器环境（本地真机 4 行脚本全过） | **待查** |
 
-本版本内要做的：
+### 5.1 现状核查（2026-12-11）
 
-- `runtime-smoke`：定位模拟器失败原因（KVM／超时／镜像），修不好就降级为 nightly，不要挂在发版闸门上反复红；
-- `agp-matrix`：预热依赖缓存，缩短冷缓存时间。
+429 修复（GCS 镜像 + 瞬态重试）之后，CI 已基本转绿：
+
+| Run | 结果 |
+|---|---|
+| 2026-12-11 04:08 / 04:30 | Feature Probe **success**；AGP Compatibility **success** |
+| 2026-12-11 05:13 | Feature Probe **failure** —— 只有 `F06-arsc-aab` 一行红 |
+
+**F06 的失败本地无法复现**：用同一个 `-PtestAgp=8.13.2 -PtestGradle=8.13`（也是探针默认值）
+强制重跑通过。没有 CI 日志访问权（私有仓库要求 admin），无法进一步定位。
+
+`release-gate` 的 `needs` 是 `[unit, feature-probe-gate, runtime-smoke, mutation-check,
+extra-checks, agp-matrix]`——六个 job 全绿才算发版通过。1.5.0 发版被卡就是这条链上
+多个偶发失败叠加的结果。
+
+### 5.2 本版已做：让失败可诊断
+
+排查 F06 时发现一个具体缺陷：探针的完整输出写在 `mktemp` 临时文件里，**步骤一结束就丢了**，
+失败时只剩 XML 里的一句断言。已改为：
+
+- 日志落到固定路径 `plugin/build/probe-<feature>.log`；
+- 失败步骤 `tail -300` 打到 job 输出（不必下载 artifact 就能看）；
+- artifact 上传也带上 `probe-*.log`。
+
+这是"下次失败能定位"的前提。**没有它，任何关于降级/重试的判断都是猜的。**
+
+### 5.3 未做（缺证据，不硬改）
+
+- **不把 `runtime-smoke` / `agp-matrix` 移出 `release-gate`**：PLAN 早先写过"修不好就降级为
+  nightly"，但现在没有失败日志，无法判断是模拟器环境问题还是真实回归。把门禁降级来换绿色，
+  等于用"看起来通过"替代"确实通过"——这正是 ROADMAP §6 第 1 条反对的做法。
+- **不加重试**：同上，重试对偶发问题有效，对真实回归只是掩盖。
+- `agp-matrix` 的缓存预热同理，等有日志后再决定。
+
+下一步需要：一次 F06 失败 run 的 job 日志（改完之后会直接出现在 job 输出里）。
 
 ## 8. P1-2：第三个真实工程
 
@@ -339,7 +371,7 @@ ROADMAP §8 明确列的缺口：JNI-heavy / Compose / 动态特性 / KMP。
 | **第 5 批** | P0-1 资源名混淆兼容（APK 通道已接，AAB 待接） | 0.5–3 天 | 扫描器 + 5 例单测完成；端到端待真实工程 |
 | **第 6 批** | ✅ P0-4 第二步：密钥三段拆分（第三步 ChaCha20 未做） | 1–2 天 | 已完成（单测 385/0，密文不变） |
 | **第 7 批** | `dexControlFlow` 的 `flatten` 档（P0-3B） | 1–2 周 | 独立模块，自带基准与逐方法回退 |
-| **第 8 批** | CI 稳定性（runtime-smoke / agp-matrix） | 1–2 天 | 只动 workflow |
+| **第 8 批** | CI 稳定性：仅完成"失败可诊断"，根因待日志 | 1–2 天 | 现况：429 已修，F06 本地不复现 |
 | **第 9 批** | 第三个真实工程（Compose） | 约 1 周 | 验收性质，最后做 |
 
 合计约 5–6 周。**每批都必须过 §11 的五条门槛**，不允许"先合再补验收"。
