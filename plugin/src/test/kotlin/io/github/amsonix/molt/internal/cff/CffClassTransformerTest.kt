@@ -104,6 +104,65 @@ class CffClassTransformerTest {
         return method.invoke(null, arg) as Int
     }
 
+    // ---- 1.6.0 P0-3：包前缀覆盖 + 放宽默认上限 ----
+
+    @Test
+    fun includePackagesCoversClassesWithoutExplicitList() {
+        // 显式列表为空时，包前缀应当覆盖到包内所有类——这是真实工程不必逐个
+        // 列举业务类的前提。
+        val result = CffClassTransformer.transform(
+            fixture(),
+            includeClasses = emptySet(),
+            includePackages = setOf("fixture/"),
+        )
+
+        assertEquals(3, result.methods)
+        assertEquals(1, invoke(result.bytes, 1))
+    }
+
+    @Test
+    fun includePackagePrefixRespectsSlashBoundary() {
+        // `fixt` 不能匹配 `fixture/...`：包前缀必须落在 '/' 边界上，
+        // 否则 com/example/app 会误伤 com/example/application。
+        val result = CffClassTransformer.transform(
+            fixture(),
+            includeClasses = emptySet(),
+            includePackages = setOf("fixt"),
+        )
+
+        assertEquals(0, result.methods)
+    }
+
+    @Test
+    fun defaultLimitsAllowModerateMethods() {
+        // 旧默认 120 条指令 / 12 个块在真实业务方法上几乎必然超限，
+        // 等于功能默认不生效。放宽后 fixture 的方法应全部通过。
+        val result = CffClassTransformer.transform(fixture(), setOf("fixture/CffFixture"))
+
+        assertEquals(3, result.methods)
+        assertEquals(0, result.skippedTooLarge)
+        assertEquals(0, result.skippedTooManyBlocks)
+    }
+
+    @Test
+    fun defaultLimitConstantsAreRaised() {
+        // 防止有人把默认值悄悄改回去——这会让功能在真实工程上退回"默认不生效"。
+        assertEquals(1000, CffClassTransformer.DEFAULT_MAX_INSTRUCTIONS)
+        assertEquals(100, CffClassTransformer.DEFAULT_MAX_BLOCKS)
+    }
+
+    @Test
+    fun reportsFlattenedClasses() {
+        val flattened = sortedSetOf<String>()
+        CffClassTransformer.transform(
+            fixture(),
+            setOf("fixture/CffFixture"),
+            flattenedClasses = flattened,
+        )
+
+        assertEquals(setOf("fixture/CffFixture"), flattened)
+    }
+
     @Test
     fun flattensAndPreservesSemantics() {
         val result = CffClassTransformer.transform(fixture(), setOf("fixture/CffFixture"))

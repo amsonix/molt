@@ -33,6 +33,28 @@ abstract class MoltObfuscateCffTask : DefaultTask() {
     @get:Input
     abstract val includeClasses: ListProperty<String>
 
+    /** 包前缀（`com/example/app/`）。includeClasses 为空时由 projectPackagePrefixes 派生。 */
+    @get:Input
+    abstract val includePackages: ListProperty<String>
+
+    /**
+     * 需要排除的包前缀。
+     *
+     * 自动覆盖模式下必须排除 molt 自己生成的 junk 包：它们是刻意写的无意义代码，
+     * 平坦化只会白耗构建时间与 dex 体积，不增加任何逆向成本。
+     */
+    @get:Input
+    abstract val excludePackages: ListProperty<String>
+
+    /**
+     * 实际被平坦化的类（每行一个内部名）。
+     *
+     * keep 规则必须按**真实处理过的类**生成：自动包前缀模式下配置期并不知道哪些类
+     * 会被处理，写死整个包会 keep 过宽、削弱 R8 的剪裁。
+     */
+    @get:OutputFile
+    abstract val flattenedClassesFile: RegularFileProperty
+
     /** 正则，匹配 `com/example/Foo#method`。 */
     @get:Input
     abstract val excludeMethods: ListProperty<String>
@@ -63,6 +85,9 @@ abstract class MoltObfuscateCffTask : DefaultTask() {
     @TaskAction
     fun run() {
         val includes = includeClasses.getOrElse(emptyList()).toSet()
+        val includePkg = includePackages.getOrElse(emptyList()).toSet()
+        val excludePkg = excludePackages.getOrElse(emptyList()).toSet()
+        val flattened = sortedSetOf<String>()
         val excludes = excludeMethods.getOrElse(emptyList()).map(::Regex)
         val output = outputJar.get().asFile
         output.parentFile.mkdirs()
@@ -99,6 +124,9 @@ abstract class MoltObfuscateCffTask : DefaultTask() {
                             maxBlocks.get(),
                             skipLoops.get(),
                             remaining,
+                            includePkg,
+                            flattened,
+                            excludePkg,
                         )
                             transformed += result.methods
                             candidates += result.candidates
@@ -132,6 +160,9 @@ abstract class MoltObfuscateCffTask : DefaultTask() {
                             maxBlocks.get(),
                             skipLoops.get(),
                             remaining,
+                            includePkg,
+                            flattened,
+                            excludePkg,
                         )
                         transformed += result.methods
                         candidates += result.candidates
@@ -151,6 +182,11 @@ abstract class MoltObfuscateCffTask : DefaultTask() {
                 }
             }
         }
+        flattenedClassesFile.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(flattened.joinToString("\n") + if (flattened.isEmpty()) "" else "\n")
+        }
+
         logger.lifecycle(
             "molt: CFF 平坦化方法数=$transformed（候选=$candidates 跳过循环=$skippedLoops " +
                 "不支持=$skippedUnsupported 指令超限=$skippedTooLarge 块超限=$skippedTooManyBlocks " +

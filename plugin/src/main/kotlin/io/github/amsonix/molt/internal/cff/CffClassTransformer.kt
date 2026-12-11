@@ -38,6 +38,14 @@ import org.objectweb.asm.tree.analysis.BasicValue
  */
 internal object CffClassTransformer {
 
+    /**
+     * 默认上限。旧值 120 条指令 / 12 个基本块在真实工程里几乎必然跳过全部业务方法
+     * （`skippedTooLarge` 会吃掉绝大多数候选），等于功能默认不生效。
+     * 提高后仍可按需下调——这两个值是"覆盖面 vs 构建耗时/风险"的旋钮。
+     */
+    const val DEFAULT_MAX_INSTRUCTIONS: Int = 1000
+    const val DEFAULT_MAX_BLOCKS: Int = 100
+
     data class Result(
         val bytes: ByteArray,
         val methods: Int,
@@ -56,15 +64,19 @@ internal object CffClassTransformer {
         classBytes: ByteArray,
         includeClasses: Set<String>,
         excludeMethods: List<Regex> = emptyList(),
-        maxInstructions: Int = 120,
-        maxBlocks: Int = 12,
+        maxInstructions: Int = DEFAULT_MAX_INSTRUCTIONS,
+        maxBlocks: Int = DEFAULT_MAX_BLOCKS,
         skipLoops: Boolean = false,
         maxMethods: Int = Int.MAX_VALUE,
+        includePackages: Set<String> = emptySet(),
+        flattenedClasses: MutableSet<String>? = null,
+        excludePackages: Set<String> = emptySet(),
     ): Result {
         val reader = ClassReader(classBytes)
         val node = ClassNode()
         reader.accept(node, ClassReader.SKIP_FRAMES)
-        if (node.name !in includeClasses) return Result(classBytes, 0)
+        if (excludePackages.any { matchesPackage(node.name, it) }) return Result(classBytes, 0)
+        if (!isIncluded(node.name, includeClasses, includePackages)) return Result(classBytes, 0)
 
         var count = 0
         var candidates = 0
@@ -117,7 +129,35 @@ internal object CffClassTransformer {
                 }
         }
         node.accept(writer)
+        flattenedClasses?.add(node.name)
         return Result(writer.toByteArray(), count, loopMethods, candidates, skippedLoops, skippedOther, skippedUnsupported, skippedTooLarge, skippedAnalysis)
+    }
+
+    /**
+     * 命中规则：
+     *  - [includeClasses] 里的内部名精确命中；或
+     *  - [includePackages] 里任一包前缀命中（以 `/` 结尾，如 `com/example/app/`）。
+     *
+     * 后者的用途：默认配置下不必逐个列举业务类——给一批包前缀即可覆盖整个工程，
+     * 而显式列表仍可叠加用于交叉覆盖。
+     */
+    private fun isIncluded(
+        internalName: String,
+        includeClasses: Set<String>,
+        includePackages: Set<String>,
+    ): Boolean {
+        if (internalName in includeClasses) return true
+        return includePackages.any { matchesPackage(internalName, it) }
+    }
+
+    /**
+     * 包前缀匹配。前缀必须落在 `/` 边界上，避免 `com/example/app` 误伤
+     * `com/example/application`——这类误伤在自动覆盖模式下尤其危险。
+     */
+    private fun matchesPackage(internalName: String, prefix: String): Boolean {
+        if (!internalName.startsWith(prefix)) return false
+        if (prefix.endsWith("/")) return true
+        return internalName.length == prefix.length || internalName[prefix.length] == '/'
     }
 
     private fun flatten(method: MethodNode, maxInstructions: Int, maxBlocks: Int): Boolean {

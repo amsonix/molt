@@ -131,18 +131,28 @@ Simple names change too — not package-only renames.
 
 ## `cff { }` (opt-in, off by default)
 
-Class-file-stage (before R8/D8) basic-block control-flow flattening. Only **project classes** in
-`includeClasses` are touched; constructors, try/catch, switches, monitors, JSR/RET, and methods with more than 12 basic
-blocks are skipped. Locals are initialized at entry using types from the ASM Analyzer
-(int/float/long/double/null) so dispatcher targets have valid stack maps. Off by default.
+Class-file-stage (before R8/D8) basic-block control-flow flattening. Constructors, try/catch,
+switches, monitors, JSR/RET and oversized methods are skipped. Locals are initialized at entry using
+types from the ASM Analyzer (int/float/long/double/null) so dispatcher targets have valid stack maps.
+Off by default.
+
+**Which classes get flattened**: if `includeClasses` is set, only those internal names (exact match).
+If it is **empty**, the plugin falls back to `projectPackagePrefixes` as package prefixes
+(`com/example/app/`), so a real project does not have to enumerate every business class.
+Prefix matching respects `/` boundaries, and the plugin's own junk package
+(`{applicationId}.shell.junk/`) is excluded — flattening generated junk buys nothing and costs build time.
+
+**Note on keep rules**: in explicit mode the plugin emits `-keep,allowobfuscation` for each listed
+class. In auto mode the set is only known at task execution time, so no precise keep is emitted and
+R8 may inline part of the state machine (known limitation; see PLAN-1.6 §5.3).
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `enabled` | `Boolean` | `false` | Switch |
-| `includeClasses` | `List<String>` | empty | Internal names (`com/example/Foo`); start small |
+| `includeClasses` | `List<String>` | empty | Internal names (`com/example/Foo`). **Empty = cover `projectPackagePrefixes` by package prefix** |
 | `excludeMethods` | `List<String>` | empty | Regexes matched against `com/example/Foo#method`; use for hot or verification methods |
-| `maxInstructions` | `Int` | `120` | Skip methods above this instruction count |
-| `maxBlocks` | `Int` | `12` | Skip methods above this basic-block count |
+| `maxInstructions` | `Int` | `1000` | Skip methods above this instruction count (was 120 before 1.6.0 — that skipped nearly every real business method) |
+| `maxBlocks` | `Int` | `100` | Skip methods above this basic-block count (was 12 before 1.6.0) |
 | `skipLoops` | `Boolean` | `true` | When true, skip methods with loops instead of only warning |
 | `maxFlattenedMethods` | `Int` | `500` | Maximum flattened methods per build; further methods are skipped with a warning |
 
