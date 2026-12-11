@@ -631,13 +631,17 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
         outputApk.parentFile.mkdirs()
         val workDir = File(temporaryDir, inputApk.nameWithoutExtension).apply { mkdirs() }
         val unsignedOut = File(workDir, "unsigned.apk")
+        // 运行时按名字查找的资源必须保留原名，否则 getIdentifier 返回 0、
+        // getString(0) 抛 Resources$NotFoundException（1.5.0 真实工程即此）。
+        // 扫描失败不阻塞构建——新功能不能变成新故障源，只降级为告警。
+        val runtimeLookupKeep = collectRuntimeLookupKeepResources(inputApk)
         val apkObfuscateResult = ApkResourceObfuscateEngine.obfuscate(
             ApkResourceObfuscateEngine.Config(
                 inputApk,
                 unsignedOut,
                 aapt2Executable.get().asFile,
                 seed.get(),
-                keepRules,
+                keepRules + runtimeLookupKeep,
                 obfuscationMode.get(),
                 imageAntiDetectApkFallback.get(),
                 imagePerceptualNoise.get(),
@@ -761,6 +765,46 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
     }
 
     /** .so 明文扫描：只告警并写报告，不改产物。 */
+    /**
+     * 收集需要保留原名的资源：dex 里 `Resources.getIdentifier("...")` 的常量参数，
+     * 与 arsc 求交后转成 keep 规则。
+     *
+     * 任一步失败都只告警并返回空列表——扫描是**增强**，不能因为解析不出资源表
+     * 就让整个构建失败（那会把"可能有资源被改名"变成"一定构建不过"）。
+     */
+    private fun collectRuntimeLookupKeepResources(
+        apk: File,
+    ): List<io.github.amsonix.molt.internal.keep.KeepXmlParser.KeepResource> {
+        return try {
+            val (names, dexCount) = io.github.amsonix.molt.internal.bundle.RuntimeLookupResourceScanner
+                .scanApk(apk)
+            if (names.isEmpty()) {
+                logger.info("molt: 未发现运行时按名查找的资源（扫描 $dexCount 个 dex）")
+                return emptyList()
+            }
+            val table = io.github.amsonix.molt.internal.keep.ApkResourceKeepVerifier
+                .readResourceTable(apk, aapt2Executable.get().asFile)
+            val (resolved, unresolved) = io.github.amsonix.molt.internal.bundle.RuntimeLookupResourceScanner
+                .resolveTypes(table, names)
+            val rules = resolved.flatMap { (type, typeNames) ->
+                typeNames.map { io.github.amsonix.molt.internal.keep.KeepXmlParser.KeepResource(type, it) }
+            }
+            logger.lifecycle(
+                "molt: 运行时按名查找的资源 ${names.size} 个（扫描 $dexCount 个 dex），" +
+                    "已保留原名 ${rules.size} 条" +
+                    if (unresolved.isEmpty()) "" else
+                        "；${unresolved.size} 个未能反查类型（可能是动态字符串）: ${unresolved.take(5)}",
+            )
+            rules
+        } catch (e: Exception) {
+            logger.warn(
+                "molt: 运行时资源查找扫描失败，继续构建但不保留这些资源名" +
+                    "（若运行时报 Resources\$NotFoundException，请把它们写入 keep.xml）: ${e.message}",
+            )
+            emptyList()
+        }
+    }
+
     private fun scanNativeLibs(zip: File, prefix: String) {
         val result = NativeLibScanner.scan(zip, listOf(prefix))
         val report = File(zip.parentFile, "native-scan.txt")

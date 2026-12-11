@@ -76,6 +76,22 @@ MainIconDoKitView.onClick
 
 **先做 B 保底，再做 A。** B 上线后，本次 DoKit 这类问题从"静默崩溃"变成"构建期可见"。
 
+### 3.2.1 实施记录（方案 A 的核心已落地，APK 通道）
+
+- 新增 `RuntimeLookupResourceScanner`：扫 APK 内所有 dex，找 `Resources.getIdentifier` 的
+  **实参寄存器**，向前回溯写入它的 `const-string`；再读 `resources.arsc`（aapt2 proto，
+  复用 `ApkResourceKeepVerifier.readResourceTable`）把名字反查成 `type -> names`。
+- 命中项以 `KeepXmlParser.KeepResource(type, name)` 追加进 APK 引擎的 keep 列表，
+  资源不再被改名。
+- 构建日志：`运行时按名查找的资源 N 个（扫描 M 个 dex），已保留原名 K 条`；
+  反查不到类型的会单独列出（可能是动态字符串）。
+- **降级策略**：扫描或 arsc 解析抛异常时只告警、返回空列表，不让新功能变成新故障源。
+- 测试：`RuntimeLookupResourceScannerTest` 5 例（35c/3rc 两种调用形态、夹参数准备指令、
+  非 getIdentifier 不误报、空方法）。写测试时发现并修掉一个真 bug：`getIdentifier` 是实例
+  方法，`registerC` 是 receiver，资源名在 `registerD`——按"取第一个寄存器"会拿到 `this`。
+- 已知边界：只认编译期常量；**AAB 通道尚未接线**；sample 里没有 `getIdentifier` 调用，
+  因此端到端验证依赖真实工程（历史上 DoKit 那类 SDK）。
+
 ### 3.3 反向断言（ROADMAP §6 第 1 条，硬门槛）
 
 | 开关 | 期望 |
@@ -317,7 +333,7 @@ ROADMAP §8 明确列的缺口：JNI-heavy / Compose / 动态特性 / KMP。
 | **第 2 批** | ✅ CFF 两项改进（P0-3C） | 0.5–1 天 | 已完成（显式 5 方法 → 自动 77 方法；junk 已排除） |
 | **第 3 批** | ✅ P0-4 字符串加密第一步：key 不嵌密文 | 0.5 天 | 已完成（374 单测 + 回归 58/0；真机待设备上线补验） |
 | **第 4 批** | ✅ P0-2 发布产物敏感信息门禁 | 0.5–1 天 | 已完成（注入词实测 FAILED / 不存在词 clean / 本地发布不受影响） |
-| **第 5 批** | P0-1 资源名混淆兼容（B 先行、A 跟进） | 0.5–3 天 | DoKit 面板即可作为回归用例 |
+| **第 5 批** | P0-1 资源名混淆兼容（APK 通道已接，AAB 待接） | 0.5–3 天 | 扫描器 + 5 例单测完成；端到端待真实工程 |
 | **第 6 批** | P0-4 字符串加密第二/三步：密钥隐藏 + 可选 ChaCha20 | 1–4 天 | 可独立验证（密文自解必须失败） |
 | **第 7 批** | `dexControlFlow` 的 `flatten` 档（P0-3B） | 1–2 周 | 独立模块，自带基准与逐方法回退 |
 | **第 8 批** | CI 稳定性（runtime-smoke / agp-matrix） | 1–2 天 | 只动 workflow |
