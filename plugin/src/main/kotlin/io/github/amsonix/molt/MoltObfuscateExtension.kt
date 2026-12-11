@@ -488,8 +488,15 @@ abstract class CffExtension @Inject constructor(
         )
 
     /** 含循环的方法跳过（循环每轮过一次 dispatcher，实测约 4.7×）。 */
+    /**
+     * 是否跳过含循环的方法。
+     *
+     * **1.6.0 起默认 false**：业务方法几乎都有循环，跳过它们等于把 CFF 的覆盖率砍掉大半
+     * （旧默认值让"开了 CFF"在真实工程上趋近于没开）。代价是循环法每轮都要穿过
+     * dispatcher，运行时开销明显更高——构建会列出这些方法，供按需排除。
+     */
     val skipLoops: Property<Boolean> =
-        project.objects.property(Boolean::class.java).convention(true)
+        project.objects.property(Boolean::class.java).convention(false)
 
     /** 全工程最多平坦化多少个方法；0 表示不限制。 */
     val maxFlattenedMethods: Property<Int> =
