@@ -18,6 +18,12 @@
   (a known plaintext still recovers the position key stream).
 
 ### Changed
+- **CFF no longer destroys line numbers.** Flattening used to delete every `LineNumberNode`;
+  it now records each original instruction's source line first and re-emits `LineNumberNode` at
+  line boundaries in the rewritten method. Combined with the `-keepattributes SourceFile,
+  LineNumberTable` guidance, flattened methods stay retraceable. Measured on the sample with CFF
+  enabled: 6 methods flattened, build clean, and the debug-info coverage check stays silent.
+
 - **CFF now flattens loop-bearing methods by default** (`skipLoops` was `true`, now `false`).
   Business methods almost always contain loops, so the old default made the feature close to a
   no-op on real projects. The build lists the affected methods and warns that each loop iteration

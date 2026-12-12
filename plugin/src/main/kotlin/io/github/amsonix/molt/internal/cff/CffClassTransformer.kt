@@ -168,6 +168,18 @@ internal object CffClassTransformer {
         // 只初始化类型，不重置运行中的值；后续跳转仍保留真实值。
         val paramSlots = parameterSlots(method)
         val localTypes = localTypes(method, paramSlots) ?: return false
+        // 行号先记下来再移除节点：平坦化会重排指令，行号节点自身的位置不再成立，
+        // 但**行号值**必须跟着原指令走——否则线上堆栈还原不到源码行（AGP 默认配置
+        // 已让绝大多数方法没有行号，这里再丢就彻底没救了）。
+        val lineOf = java.util.IdentityHashMap<org.objectweb.asm.tree.AbstractInsnNode, Int>()
+        var currentLine = -1
+        for (node in method.instructions) {
+            if (node is LineNumberNode) {
+                currentLine = node.line
+                continue
+            }
+            if (currentLine >= 0) lineOf[node] = currentLine
+        }
         // 去掉行号/旧栈图节点：平坦化后它们的位置不再成立，且会干扰块边界判断。
         val iterator = method.instructions.iterator()
         while (iterator.hasNext()) {
@@ -247,8 +259,18 @@ internal object CffClassTransformer {
             var end = if (id + 1 < starts.size) starts[id + 1] - 1 else insns.size - 1
             while (end > start && insns[end] is LabelNode) end--
             out.add(blockLabels[id])
+            var emittedLine = -1
             for (index in start..end) {
                 val insn = insns[index]
+                // 行号变化处插一个 label + LineNumberNode。ASM 要求 LineNumberNode 挂在
+                // 一个 label 后面，因此这里就地造 label；它不占栈、不影响跳转。
+                val line = if (insn is org.objectweb.asm.tree.AbstractInsnNode) lineOf[insn] else null
+                if (line != null && line != emittedLine && insn !is LabelNode) {
+                    val lineLabel = LabelNode()
+                    out.add(lineLabel)
+                    out.add(LineNumberNode(line, lineLabel))
+                    emittedLine = line
+                }
                 if (index != end) {
                     out.add(insn)
                     continue

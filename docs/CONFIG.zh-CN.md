@@ -136,6 +136,8 @@ APK / AAB 内 `resources.arsc` 与 res 路径混淆。
 ## `cff { }`（opt-in，默认关闭）
 
 class 文件阶段（R8/D8 之前）的基本块控制流平坦化。跳过构造器、try/catch、switch、
+> **行号已保留**：平坦化会把每条原指令的源码行跟着它走，并在行号变化处重新插入
+> `LineNumberNode`，因此 retrace 仍能把被平坦化方法的栈帧还原到源码行（旧版本会整体删除调试信息）。
 monitor、JSR/RET 与超限方法。局部变量在入口按 ASM Analyzer 推断的类型
 （int/float/long/double/null）初始化，保证 dispatcher 目标块的栈图合法。默认关闭。
 
