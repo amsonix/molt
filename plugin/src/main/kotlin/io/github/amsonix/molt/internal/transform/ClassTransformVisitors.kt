@@ -28,6 +28,13 @@ internal class StringEncryptVisitor(
 
     private val key = config.key
     private val decryptVariants = config.decryptVariants
+
+    /**
+     * 本类里**实际被加密**的明文。供"明文泄露自检"使用：门禁必须比对真正的选择集，
+     * 而不是拿 [StringEncryptor.shouldEncrypt] 重新算一遍——那样既会命中密文
+     * （密文同样满足规则），又会漏掉被"纯标识符"规则排除的明文。
+     */
+    val encryptedPlaintexts = linkedSetOf<String>()
     private val keepStrings = config.keepStrings
     private val fogOwner = fogDescriptor.removePrefix("L").removeSuffix(";")
     private val enabled = enabledForClass
@@ -54,6 +61,7 @@ internal class StringEncryptVisitor(
             override fun visitLdcInsn(value: Any?) {
                 if (value is String && StringEncryptor.shouldEncrypt(value, filterConfig)) {
                     val cipher = StringEncryptor.encrypt(value, key)
+                    encryptedPlaintexts += value
                     super.visitLdcInsn(cipher)
                     // 入口名必须与生成端用同一函数算，否则运行时 NoSuchMethodError。
                     super.visitMethodInsn(

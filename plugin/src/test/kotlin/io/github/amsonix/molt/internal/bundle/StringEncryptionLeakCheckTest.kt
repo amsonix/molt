@@ -1,0 +1,161 @@
+package io.github.amsonix.molt.internal.bundle
+
+import org.jf.dexlib2.AccessFlags
+import org.jf.dexlib2.Opcode
+import org.jf.dexlib2.Opcodes
+import org.jf.dexlib2.immutable.ImmutableClassDef
+import org.jf.dexlib2.immutable.ImmutableMethod
+import org.jf.dexlib2.immutable.ImmutableMethodImplementation
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10x
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21c
+import org.jf.dexlib2.immutable.reference.ImmutableStringReference
+import org.jf.dexlib2.writer.io.MemoryDataStore
+import org.jf.dexlib2.writer.pool.DexPool
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * 明文泄露自检。
+ *
+ * 判定基准是**加密任务写下的摘要清单**；这里验证的是"清单里的明文还在不在产物里"，
+ * 而不是"重新推断哪些该加密"——后者既会命中密文、又会漏掉被规则排除的明文。
+ */
+class StringEncryptionLeakCheckTest {
+
+    private fun dexWith(strings: List<String>): ByteArray {
+        val instructions = mutableListOf<org.jf.dexlib2.iface.instruction.Instruction>()
+        strings.forEach { s ->
+            instructions += ImmutableInstruction21c(Opcode.CONST_STRING, 0, ImmutableStringReference(s))
+        }
+        instructions += ImmutableInstruction10x(Opcode.RETURN_VOID)
+        val method = ImmutableMethod(
+            "Lp/P;", "m", emptyList(), "V",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null, null,
+            ImmutableMethodImplementation(1, instructions, emptyList(), emptyList()),
+        )
+        val classDef = ImmutableClassDef(
+            "Lp/P;", AccessFlags.PUBLIC.value, "Ljava/lang/Object;",
+            emptyList(), null, emptySet(), emptyList(), listOf(method),
+        )
+        val pool = DexPool(Opcodes.getDefault())
+        pool.internClass(classDef)
+        val store = MemoryDataStore()
+        pool.writeTo(store)
+        return store.data
+    }
+
+    private fun apk(vararg dexes: ByteArray): File {
+        val f = File.createTempFile("app", ".apk")
+        f.deleteOnExit()
+        ZipOutputStream(f.outputStream()).use { zip ->
+            dexes.forEachIndexed { i, bytes ->
+                zip.putNextEntry(ZipEntry(if (i == 0) "classes.dex" else "classes${i + 1}.dex"))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+        return f
+    }
+
+    /** 加密清单里的明文仍以原样留在产物里 → 必须报出来。 */
+    @Test
+    fun reportsPlaintextListedAsEncrypted() {
+        val secret = "api_secret_key"
+        val manifest = setOf(StringEncryptionLeakCheck.digestOf(secret))
+
+        val result = StringEncryptionLeakCheck.inspect(apk(dexWith(listOf(secret))), manifest)
+
+        assertFalse("应报出残留明文", result.isClean)
+        assertEquals(1, result.leakedDigests.size)
+    }
+
+    /**
+     * 密文不在清单里，不能报。
+     *
+     * 这正是上一版判定的错误来源：拿 `shouldEncrypt` 重算会把密文也当成"本该加密"，
+     * 从而误报。改成摘要比对后，密文天然不会被命中。
+     */
+    @Test
+    fun ciphertextIsNeverReported() {
+        val cipher = "\u0001\u0002\u0003\u0004ahovcjqxelszgnubipwd"
+        val manifest = setOf(StringEncryptionLeakCheck.digestOf("api_secret_key"))
+
+        val result = StringEncryptionLeakCheck.inspect(apk(dexWith(listOf(cipher))), manifest)
+
+        assertTrue("密文不该被报：${result.leakedDigests}", result.isClean)
+    }
+
+    /** 明文已全部被替换成密文（正常情况）→ 静默。 */
+    @Test
+    fun cleanWhenNoPlaintextRemains() {
+        val manifest = setOf(
+            StringEncryptionLeakCheck.digestOf("first_secret"),
+            StringEncryptionLeakCheck.digestOf("second_secret"),
+        )
+
+        val result = StringEncryptionLeakCheck.inspect(apk(dexWith(listOf("x", "y", "z"))), manifest)
+
+        assertTrue(result.isClean)
+    }
+
+    /** 空清单（没开字符串加密）时不做任何判断，也不误报。 */
+    @Test
+    fun emptyManifestSkipsCheck() {
+        val result = StringEncryptionLeakCheck.inspect(apk(dexWith(listOf("api_secret_key"))), emptySet())
+
+        assertTrue(result.isClean)
+        assertEquals(0, result.scanned)
+    }
+
+    /** 多个 dex 都要扫描。 */
+    @Test
+    fun scansAllDexFiles() {
+        val a = "first_secret"
+        val b = "second_secret"
+        val manifest = setOf(
+            StringEncryptionLeakCheck.digestOf(a),
+            StringEncryptionLeakCheck.digestOf(b),
+        )
+
+        val result = StringEncryptionLeakCheck.inspect(
+            apk(dexWith(listOf(a)), dexWith(listOf(b))),
+            manifest,
+        )
+
+        assertEquals("两个 dex 的残留都要报", 2, result.leakedDigests.size)
+    }
+
+    /** 清单文件解析：只接受 64 位十六进制摘要，忽略空行与噪声。 */
+    @Test
+    fun readsManifestAndIgnoresNoise() {
+        val good = StringEncryptionLeakCheck.digestOf("secret")
+        val f = File.createTempFile("manifest", ".txt")
+        f.deleteOnExit()
+        f.writeText("$good\n\n  not-a-digest  \n${"f".repeat(64)}\n")
+
+        val parsed = StringEncryptionLeakCheck.readManifest(f)
+
+        assertTrue("合法摘要应在结果里", good in parsed)
+        assertEquals("噪声行应被忽略", 2, parsed.size)
+        assertTrue("缺失文件返回空集", StringEncryptionLeakCheck.readManifest(null).isEmpty())
+        assertTrue(StringEncryptionLeakCheck.readManifest(File("/nonexistent")).isEmpty())
+    }
+
+    /** 坏文件安静退出，不抛异常也不误报。 */
+    @Test
+    fun brokenFileIsQuiet() {
+        val broken = File.createTempFile("broken", ".apk")
+        broken.deleteOnExit()
+        broken.writeText("not a zip")
+        val manifest = setOf(StringEncryptionLeakCheck.digestOf("api_secret_key"))
+
+        assertTrue(StringEncryptionLeakCheck.inspect(broken, manifest).isClean)
+        assertTrue(StringEncryptionLeakCheck.inspect(null, manifest).isClean)
+    }
+}
