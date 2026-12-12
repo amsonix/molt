@@ -29,7 +29,7 @@ import org.objectweb.asm.tree.analysis.BasicValue
  *
  * ```
  * state = 0
- * dispatch: switch (state) { case i: goto B_i }
+ * dispatch: switch (stateA ^ stateB) { case i: goto B_i }
  * B0: ...; state = next; goto dispatch
  * ```
  *
@@ -211,11 +211,15 @@ internal object CffClassTransformer {
         // 每个块入口都造一个新 label；原 label 不再被跳转引用（条件跳转已改成 state 赋值）。
         val blockLabels = starts.map { LabelNode() }
 
-        val state = method.maxLocals
-        method.maxLocals += 1
+        // 状态拆成两个 share：`stateA ^ stateB == 块号`。
+        // 单一变量（`state`）会被数据流分析直接锁定（CaDeCFF 的做法），
+        // 拆成两个后要同时跟踪两条链才能还原控制流。
+        val stateA = method.maxLocals
+        val stateB = method.maxLocals + 1
+        method.maxLocals += 2
         val dispatch = LabelNode()
         val out = InsnList()
-        for (slot in paramSlots until state) {
+        for (slot in paramSlots until stateA) {
             val type = localTypes[slot] ?: continue
             when (type.sort) {
                 Type.BOOLEAN, Type.BYTE, Type.CHAR, Type.SHORT, Type.INT -> {
@@ -242,9 +246,13 @@ internal object CffClassTransformer {
             }
         }
         out.add(InsnNode(Opcodes.ICONST_0))
-        out.add(VarInsnNode(Opcodes.ISTORE, state))
+        out.add(VarInsnNode(Opcodes.ISTORE, stateA))
+        out.add(InsnNode(Opcodes.ICONST_0))
+        out.add(VarInsnNode(Opcodes.ISTORE, stateB))
         out.add(dispatch)
-        out.add(VarInsnNode(Opcodes.ILOAD, state))
+        out.add(VarInsnNode(Opcodes.ILOAD, stateA))
+        out.add(VarInsnNode(Opcodes.ILOAD, stateB))
+        out.add(InsnNode(Opcodes.IXOR))
         out.add(
             TableSwitchInsnNode(
                 0,
@@ -281,8 +289,10 @@ internal object CffClassTransformer {
                         if (target == null) {
                             return false
                         }
-                        out.add(push(target))
-                        out.add(VarInsnNode(Opcodes.ISTORE, state))
+                        out.add(push(target xor STATE_MASK))
+                        out.add(VarInsnNode(Opcodes.ISTORE, stateA))
+                        out.add(push(STATE_MASK))
+                        out.add(VarInsnNode(Opcodes.ISTORE, stateB))
                         out.add(JumpInsnNode(Opcodes.GOTO, dispatch))
                     }
                     insn is JumpInsnNode -> {
@@ -296,12 +306,16 @@ internal object CffClassTransformer {
                         val taken = LabelNode()
                         insn.label = taken
                         out.add(insn)
-                        out.add(push(id + 1))
-                        out.add(VarInsnNode(Opcodes.ISTORE, state))
+                        out.add(push((id + 1) xor STATE_MASK))
+                        out.add(VarInsnNode(Opcodes.ISTORE, stateA))
+                        out.add(push(STATE_MASK))
+                        out.add(VarInsnNode(Opcodes.ISTORE, stateB))
                         out.add(JumpInsnNode(Opcodes.GOTO, dispatch))
                         out.add(taken)
-                        out.add(push(target))
-                        out.add(VarInsnNode(Opcodes.ISTORE, state))
+                        out.add(push(target xor STATE_MASK))
+                        out.add(VarInsnNode(Opcodes.ISTORE, stateA))
+                        out.add(push(STATE_MASK))
+                        out.add(VarInsnNode(Opcodes.ISTORE, stateB))
                         out.add(JumpInsnNode(Opcodes.GOTO, dispatch))
                     }
                     insn.opcode in TERMINATORS -> out.add(insn)
@@ -310,8 +324,10 @@ internal object CffClassTransformer {
                             return false
                         }
                         out.add(insn)
-                        out.add(push(id + 1))
-                        out.add(VarInsnNode(Opcodes.ISTORE, state))
+                        out.add(push((id + 1) xor STATE_MASK))
+                        out.add(VarInsnNode(Opcodes.ISTORE, stateA))
+                        out.add(push(STATE_MASK))
+                        out.add(VarInsnNode(Opcodes.ISTORE, stateB))
                         out.add(JumpInsnNode(Opcodes.GOTO, dispatch))
                     }
                 }
@@ -413,8 +429,17 @@ internal object CffClassTransformer {
         return slots
     }
 
-    private fun push(value: Int): AbstractInsnNode =
-        if (value <= 5) InsnNode(Opcodes.ICONST_0 + value) else IntInsnNode(Opcodes.BIPUSH, value)
+    private fun push(value: Int): AbstractInsnNode = when {
+        value >= -1 && value <= 5 -> InsnNode(Opcodes.ICONST_0 + value)
+        value >= -128 && value <= 127 -> IntInsnNode(Opcodes.BIPUSH, value)
+        else -> IntInsnNode(Opcodes.SIPUSH, value)
+    }
+
+    /**
+     * share 掩码。取一个与块号无关的固定值即可：攻击者仍要同时跟踪两条链才能还原块号。
+     * 每站点随机化收益有限（掩码本身不是秘密），留作后续增强。
+     */
+    private val STATE_MASK = 0x5A5A
 
     private val UNSUPPORTED = setOf(
         Opcodes.MONITORENTER, Opcodes.MONITOREXIT, Opcodes.JSR, Opcodes.RET,

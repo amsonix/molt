@@ -33,6 +33,9 @@ title: molt 能力提升调研
 - [常量分化的实现与代价](tickets/R3-constant-differentiation.md)：**默认 per-class 独立随机 key，≤5% 高价值字符串走 per-site**。实测每串增量：per-app +29 B、per-class +40~61 B、per-site +328 B。三条硬结论：per-class 若从同一 seed 派生则秘密仍是 1；**`d0..dN` 同体轮换没有实质收益**（否定 molt 已实现的 `decryptVariants`）；白盒在字符串场景性价比很差（752 KB 表 + code lifting）。R8 实测：不内联长 helper，但会把可折叠的字符串连根拔掉（只剩 816 B），且 `-keep,includecode` 被忽略。
 - [明文泄露门禁的检测维度](tickets/R2-plaintext-leak-gate.md)：唯一可 fail 的是"选择集内的整值精确匹配、阈值 0"；全池匹配只做诊断；**字符统计不能当门禁**（molt 密文不可打印、URL 又故意不加密，统计恒判"未加密"）；日志计数不是证据（UP-TO-DATE 时不打印）；增量用内容哈希而非 Gradle UP-TO-DATE。暴露两个前置缺口：`static final String` 未加密、URL/路径按策略不加密。
 
+- [CFF 加固档位](tickets/D2-cff-hardening-level.md)：**选 B——state 拆成两个 XOR share**。A（FLT 谓词）推后，因为它的真实瓶颈是寄存器配额（需要 4–6 个），不是档位选择。已实施：`stateA ^ stateB == 块号`，dispatch 处 IXOR 合并。
+- [static final String 的加密策略](tickets/D4-static-final-string-coverage.md)：**选 C——明确不加密，记为已知限制**。加密它会破坏 R8 常量内联，而收益取决于真实工程里这类常量的比例（数据未测）。解阻条件：比例 < 1% 保持 C，10%+ 再评估 A/B。
+
 ## Not yet specified
 
 - **资源与 assets 的边界**：AAB 时代的 arsc 混淆能做到哪一步、assets 加密的运行时读取完备性——

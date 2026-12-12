@@ -2,7 +2,7 @@
 id: D4
 title: static final String 的加密策略
 type: grilling
-status: open
+status: closed
 blocked_by: []
 blocks: [D3]
 ---
@@ -30,3 +30,21 @@ blocks: [D3]
 - 需要评估：真实工程里 `static final String` 承载敏感值的比例有多高
 
 **产出要求**：选定路线 + 与保密声明（claim scope）的对应关系 + 验收标准。
+
+## Resolution
+
+**选 C：明确不加密 `static final String`，把它记为已知限制。**
+
+理由：加密它需要同时阻止常量内联（去 `final` 或 keep），会破坏 R8 的常量折叠与体积优化；
+而收益取决于"真实工程里 static final String 承载敏感值的比例"——**这个数据还没有**。
+sample 里只有 1 个，不具代表性。
+
+在数据到手之前选 A/B 属于凭感觉投入。选 C 是诚实的：不声称覆盖，也不假装没有这个缺口。
+
+已落地：
+- 字符串加密自检（`634c651`）会在命中时说明"static final String 的 ConstantValue 是已知缺口"；
+- CONFIG 两版写明该限制。
+
+**解阻条件**：在真实工程上统计 `static final String` 的比例与敏感性。
+- < 1% → 保持 C，结案；
+- 10%+ → 重新评估 A（改 ConstantValue + `<clinit>` 解密 + 阻止内联）或 B（R8 后 dex 层处理）。

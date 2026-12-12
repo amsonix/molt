@@ -18,6 +18,12 @@
   (a known plaintext still recovers the position key stream).
 
 ### Changed
+- **CFF dispatch state is split into two XOR shares.** A single `state` variable is exactly what
+  data-flow analysis locks onto to recover a flattened CFG (CaDeCFF). The state is now stored as
+  `stateA ^ stateB == blockId`, written as two shares at every transition and merged with `IXOR`
+  before the dispatch switch. Costs one extra register per flattened method; `push` was extended to
+  `SIPUSH` because share values exceed the `BIPUSH` range.
+
 - **CFF no longer destroys line numbers.** Flattening used to delete every `LineNumberNode`;
   it now records each original instruction's source line first and re-emits `LineNumberNode` at
   line boundaries in the rewritten method. Combined with the `-keepattributes SourceFile,

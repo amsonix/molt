@@ -319,4 +319,29 @@ class CffClassTransformerTest {
         assertEquals(0, invoke(result.bytes, -1))
     }
 
+
+    /**
+     * 状态必须拆成两个 share 再异或。
+     *
+     * 单一 `state` 变量会被数据流分析直接锁定（CaDeCFF 的做法）；拆成两个后要同时跟踪
+     * 两条链才能还原控制流。这里只验证形态——`dispatch` 前必须出现 `IXOR`。
+     */
+    @Test
+    fun dispatchStateIsSplitIntoTwoShares() {
+        val result = CffClassTransformer.transform(
+            fixture(),
+            includeClasses = emptySet(),
+            includePackages = setOf("fixture/"),
+        )
+
+        val out = ClassNode()
+        ClassReader(result.bytes).accept(out, 0)
+        val run = out.methods.first { it.name == "run" }
+        val opcodes = run.instructions.map { it.opcode }
+
+        assertTrue("dispatch 前应有 IXOR 合并两个 share", opcodes.contains(Opcodes.IXOR))
+        val istoreCount = opcodes.count { it == Opcodes.ISTORE }
+        assertTrue("应有多次 ISTORE 写 share，实际=$istoreCount", istoreCount >= 4)
+    }
+
 }
