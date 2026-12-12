@@ -230,7 +230,12 @@ Class-file-stage string encryption (pre-R8, ASM): an `LDC` string is replaced wi
 (`A` / `B` / `C`) and recombined at call time via `Integer.rotateLeft(A[i] ^ B[i], C[i] & 31)`,
 so a static dump yields three unrelated arrays that still have to be understood and recombined.
 
-> **Self-check.** The build reports how many of the encrypted plaintexts can still be found in
+> > **Known limitation: `static final String`.** Its `ConstantValue` is not encrypted. Both javac
+> and R8 inline such constants into call sites, so replacing the value alone would hand callers an
+> undecrypted ciphertext. Encrypting it safely requires also blocking inlining, which costs R8's
+> constant folding. Left as a documented gap until real-world prevalence is measured.
+
+**Self-check.** The build reports how many of the encrypted plaintexts can still be found in
 > the final artifact. A non-zero count is usually *coverage loss* — the same literal also occurs in
 > classes outside the encrypted scope — not a broken cipher. Logged at lifecycle level.
 
