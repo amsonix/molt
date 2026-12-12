@@ -95,6 +95,19 @@ Compile-time resource overlay (image rewrite, XML injection, etc.).
 | `incrementalOverlay` | `Boolean` | `true` | Incremental skip by res directory fingerprint | ✓ |
 | `maxWebpExtendedSkipRatio` | `Double` | `0.05` | Extended WebP skip ratio threshold; `0` = disabled | — |
 
+> **Crash deobfuscation (line numbers).** A release build whose ProGuard config lacks
+> `-keepattributes SourceFile,LineNumberTable` produces a `mapping.txt` whose line ranges are
+> almost all `0:0` — retrace then recovers class/method names but **not source lines**.
+> AGP's default `proguard-android-optimize.txt` does **not** include those attributes, so this is
+> the common case. molt detects it from the produced DEX and warns once per build with the fix.
+> Add to your `proguard-rules.pro`:
+>
+> ```
+> -keepattributes SourceFile,LineNumberTable
+> ```
+>
+> Cost: roughly +1–2% size. Without it, crash stack traces cannot be mapped back to source.
+
 > **Automatic keep for runtime lookups (APK channel).** Before renaming, molt scans the APK's
 > dex for `Resources.getIdentifier("...")` call sites and keeps the matching resource names
 > (resolved against `resources.arsc` so the type is known). Without this, such lookups return 0

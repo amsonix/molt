@@ -628,6 +628,7 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
         dexWorkNeeded: Boolean,
         mappingInput: File?,
     ) {
+        warnIfCrashDebugInfoMissing(inputApk, logger)
         outputApk.parentFile.mkdirs()
         val workDir = File(temporaryDir, inputApk.nameWithoutExtension).apply { mkdirs() }
         val unsignedOut = File(workDir, "unsigned.apk")
@@ -952,4 +953,27 @@ internal fun copyApkOutputSidecars(inputDir: File, outputDir: File) {
             else -> entry.copyTo(File(outputDir, entry.name), overwrite = true)
         }
     }
+}
+
+/**
+ * 构建产物若没有调试信息，线上崩溃就无法还原到源码行——而这不影响构建成功，
+ * 用户往往在出事之后才发现。这里直接检查产物里的 dex，并在日志里给出修复方式。
+ *
+ * 只读 APK、不改变任何产物，因此不影响构建结果。
+ */
+internal fun warnIfCrashDebugInfoMissing(
+    apk: File?,
+    logger: org.gradle.api.logging.Logger,
+) {
+    val result = io.github.amsonix.molt.internal.bundle.DebugInfoPresenceCheck.inspect(apk)
+    if (!result.shouldWarn()) return
+    logger.warn(
+        "molt: 产物里 ${result.methods} 个方法中只有 ${result.withDebugInfo} 个带调试信息" +
+            "（${(result.ratio * 100).toInt()}%），retrace 只能还原类名/方法名，还原不到源码行。\n" +
+            "      原因：AGP 默认的 proguard-android-optimize.txt 不含 " +
+            "-keepattributes SourceFile,LineNumberTable。\n" +
+            "      修复：在 proguard-rules.pro 中加入：\n" +
+            "        -keepattributes SourceFile,LineNumberTable\n" +
+            "      代价：约 +1–2% 体积；若确实不需要行号可忽略本条。",
+    )
 }

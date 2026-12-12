@@ -97,6 +97,18 @@
 | `incrementalOverlay` | `Boolean` | `true` | 按 res 目录 fingerprint 增量 skip | ✓ |
 | `maxWebpExtendedSkipRatio` | `Double` | `0.05` | WebP 扩展格式 skip 占比阈值；`0` = 不校验 | — |
 
+> **崩溃堆栈还原（行号）。** 如果 release 的 ProGuard 配置里没有
+> `-keepattributes SourceFile,LineNumberTable`，产出的 `mapping.txt` 行号区间几乎全是 `0:0`，
+> retrace 只能还原类名/方法名，**还原不到源码行**。AGP 默认的
+> `proguard-android-optimize.txt` **不含**这两项，所以这是常见情况。
+> molt 会从产物 DEX 检测出来，每次构建告警一次并给出修复方式。在 `proguard-rules.pro` 中加：
+>
+> ```
+> -keepattributes SourceFile,LineNumberTable
+> ```
+>
+> 代价约 +1–2% 体积。不加则崩溃堆栈无法还原到源码行。
+
 > **运行时查找的资源自动保留（APK 通道）。** 改名之前，molt 会扫描 APK 的 dex 中
 > `Resources.getIdentifier("...")` 的调用点，并把对应的资源名加入保留列表（用 `resources.arsc`
 > 反查类型）。没有这一步，这些查找在改名后返回 0，调用方抛 `Resources$NotFoundException`
