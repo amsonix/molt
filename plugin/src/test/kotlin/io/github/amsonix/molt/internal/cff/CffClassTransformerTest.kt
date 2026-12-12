@@ -1,13 +1,16 @@
 package io.github.amsonix.molt.internal.cff
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassWriter
 import org.objectweb.asm.Opcodes
 import org.objectweb.asm.tree.ClassNode
 import org.objectweb.asm.tree.InsnNode
 import org.objectweb.asm.tree.JumpInsnNode
 import org.objectweb.asm.tree.LabelNode
+import org.objectweb.asm.tree.LineNumberNode
 import org.objectweb.asm.tree.MethodNode
 import org.objectweb.asm.tree.VarInsnNode
 
@@ -221,4 +224,99 @@ class CffClassTransformerTest {
         assertEquals(0, result.methods)
         assertEquals(input, result.bytes)
     }
+
+    /**
+     * 带行号的简单方法，用于验证平坦化是否保留调试信息。
+     *
+     * 形态刻意与已有 [fixture] 的 `run` 保持一致（同样的 label 结构），只多一个行号节点——
+     * 这样失败只可能来自"行号处理"，而不是 fixture 本身不可分析。
+     */
+    private fun fixtureWithLineNumbers(): ByteArray {
+        val node = ClassNode()
+        node.version = Opcodes.V17
+        node.access = Opcodes.ACC_PUBLIC
+        node.name = "fixture/CffFixture"
+        node.superName = "java/lang/Object"
+        val method = MethodNode(
+            Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC,
+            "run",
+            "(I)I",
+            null,
+            null,
+        )
+        val elseLabel = LabelNode()
+        val at0 = LabelNode()
+        method.instructions.add(at0)
+        method.instructions.add(LineNumberNode(10, at0))
+        method.instructions.add(VarInsnNode(Opcodes.ILOAD, 0))
+        method.instructions.add(JumpInsnNode(Opcodes.IFGE, elseLabel))
+        method.instructions.add(InsnNode(Opcodes.ICONST_0))
+        method.instructions.add(InsnNode(Opcodes.IRETURN))
+        method.instructions.add(elseLabel)
+        method.instructions.add(LineNumberNode(11, elseLabel))
+        method.instructions.add(InsnNode(Opcodes.ICONST_1))
+        method.instructions.add(InsnNode(Opcodes.IRETURN))
+        // 显式给足槽位：ClassWriter(0) 不做 max 计算，Analyzer 在 maxLocals=0 时无法安置参数。
+        method.maxLocals = 1
+        method.maxStack = 1
+        node.methods.add(method)
+        return classBytesOf(node)
+    }
+
+    /**
+     * 平坦化必须保留行号。
+     *
+     * 背景：AGP 默认配置已经让绝大多数方法没有行号，CFF 若再删 `LineNumberNode`，
+     * 线上崩溃就彻底还原不到源码行。行号只能跟着**原指令**走，不能重编号。
+     */
+    @Test
+    fun flattenPreservesLineNumbers() {
+        val result = CffClassTransformer.transform(
+            fixtureWithLineNumbers(),
+            includeClasses = emptySet(),
+            includePackages = setOf("fixture/"),
+        )
+
+        assertEquals(
+            "方法应被平坦化，实际跳过统计=${
+                listOf(
+                    "already" to result.skippedOther,
+                    "unsupported" to result.skippedUnsupported,
+                    "tooLarge" to result.skippedTooLarge,
+                    "analysis" to result.skippedAnalysis,
+                    "tooManyBlocks" to result.skippedTooManyBlocks,
+                    "stack" to result.skippedStack,
+                    "loops" to result.skippedLoops,
+                )
+            } candidates=${result.candidates}",
+            1,
+            result.methods,
+        )
+
+        val out = ClassNode()
+        ClassReader(result.bytes).accept(out, 0)
+        val method = out.methods.first { it.name == "run" }
+        val lines = method.instructions.filterIsInstance<LineNumberNode>().map { it.line }
+
+        assertTrue("必须保留行号，实际=${lines}", lines.isNotEmpty())
+        assertTrue(
+            "行号必须来自原始源码行（10/11/12），不得凭空生成：$lines",
+            lines.all { it == 10 || it == 11 || it == 12 },
+        )
+        assertTrue("至少要覆盖到两个不同的源码行：$lines", lines.toSet().size >= 2)
+    }
+
+    /** 平坦化本身仍要保证语义不变（行号改动不应影响控制流）。 */
+    @Test
+    fun flattenWithLineNumbersKeepsSemantics() {
+        val result = CffClassTransformer.transform(
+            fixtureWithLineNumbers(),
+            includeClasses = emptySet(),
+            includePackages = setOf("fixture/"),
+        )
+
+        assertEquals(1, invoke(result.bytes, 1))
+        assertEquals(0, invoke(result.bytes, -1))
+    }
+
 }
