@@ -24,6 +24,14 @@
   now crosses the dispatcher. Set `skipLoops = true` or use `excludeMethods` to opt out.
   Measured on the sample: skipped-loop candidates 3 → 0, flattened methods 5 → 6.
 
+- **Warn when the build cannot deobfuscate crash stack traces.** AGP's default
+  `proguard-android-optimize.txt` does not keep `SourceFile` / `LineNumberTable`, so R8 emits a
+  `mapping.txt` whose line ranges are almost all `0:0`; retrace recovers class and method names but
+  not source lines. molt now scans the produced DEX, and when under 20% of methods carry debug info
+  it warns once per build with the exact fix (`-keepattributes SourceFile,LineNumberTable`).
+  Measured on the sample project: warning fired at 13% coverage (575 methods / 79 with debug info);
+  after adding the attribute it stayed silent and `mapping.txt` grew from 699 to 1636 line ranges.
+
 ### Fixed
 
 - **Resources looked up by name at runtime are no longer renamed.** Resource-name obfuscation
