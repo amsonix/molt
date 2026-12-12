@@ -222,6 +222,11 @@ internal object MoltObfuscateVariantWiring {
                 outputJar.set(
                     project.layout.buildDirectory.file("intermediates/molt-strenc/$variantName/classes.jar"),
                 )
+                plaintextDigestManifest.set(
+                    project.layout.buildDirectory.file(
+                        "intermediates/molt-strenc/$variantName/plaintext-digests.txt",
+                    ),
+                )
             }
             variant.artifacts.forScope(ScopedArtifacts.Scope.ALL)
                 .use(strEncTask)
@@ -564,6 +569,11 @@ internal object MoltObfuscateVariantWiring {
                 "moltObfuscateTransformApk$capitalized",
             ) {
                 dependsOn(prepareTask)
+                stringEncryptManifest.set(
+                    project.layout.buildDirectory.file(
+                        "intermediates/molt-strenc/${variant.name}/plaintext-digests.txt",
+                    ),
+                )
                 if (variantSettings.componentRenameEnabled || variantSettings.viewRenameEnabled) {
                     dependsOn(mergeTask)
                 }

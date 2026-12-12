@@ -170,6 +170,16 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val mergedObfuscationMapping: RegularFileProperty
 
+    /**
+     * 字符串加密任务写下的明文摘要清单。
+     *
+     * 用 `@Internal` 而不是 `@InputFile`：没开字符串加密时这个文件根本不存在，
+     * 声明成输入会让 Gradle 因为"缺少输入文件"而报错。依赖顺序由 artifact 变换链保证——
+     * APK 任务消费的是 R8 之后产物，而加密任务在更早的 CLASSES 阶段。
+     */
+    @get:Internal
+    abstract val stringEncryptManifest: RegularFileProperty
+
     @get:Input
     abstract val stringEncryptEnabled: Property<Boolean>
 
@@ -518,6 +528,16 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val mergedObfuscationMapping: RegularFileProperty
 
+    /**
+     * 字符串加密任务写下的明文摘要清单。
+     *
+     * 用 `@Internal` 而不是 `@InputFile`：没开字符串加密时这个文件根本不存在，
+     * 声明成输入会让 Gradle 因为缺少输入文件而报错。依赖顺序由 artifact 变换链保证——
+     * APK 任务消费的是 R8 之后产物，而加密任务在更早的 CLASSES 阶段。
+     */
+    @get:Internal
+    abstract val stringEncryptManifest: RegularFileProperty
+
     @get:Input
     abstract val stringEncryptEnabled: Property<Boolean>
 
@@ -762,6 +782,12 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
                 fail = failOnApkImageAntiDetectFailure.get(),
             )
         }
+        warnIfStringEncryptionLeaks(
+            apk = outputApk,
+            manifest = io.github.amsonix.molt.internal.bundle.StringEncryptionLeakCheck
+                .readManifest(stringEncryptManifest.orNull?.asFile),
+            logger = logger,
+        )
         logger.lifecycle("$name: apk=$outputApk")
     }
 
@@ -975,5 +1001,38 @@ internal fun warnIfCrashDebugInfoMissing(
             "      修复：在 proguard-rules.pro 中加入：\n" +
             "        -keepattributes SourceFile,LineNumberTable\n" +
             "      代价：约 +1–2% 体积；若确实不需要行号可忽略本条。",
+    )
+}
+
+/**
+ * 统计"确实被加密过的明文"里，还有多少副本以明文留在产物中。
+ *
+ * **输出为信息，不是告警。** 实测 sample 上 54 条已加密明文里有 39 条仍能在产物中找到——
+ * 根因不是加密失效，而是同一字符串常常出现在**多个类**里，而加密只覆盖工程包内的类；
+ * 未覆盖类里的副本按设计就保持明文。这类"覆盖率损耗"是系统性的，按 warn 输出会变成噪音，
+ * 反而会把真正的缺陷埋掉（门禁被关掉的老问题）。
+ *
+ * 数字本身仍有价值：它反映字符串加密的**实际覆盖率**，而不是"加密了多少条"这种自我汇报。
+ * `static final String` 的 ConstantValue 是其中一类真实缺口（见 D4）。
+ */
+internal fun warnIfStringEncryptionLeaks(
+    apk: File,
+    manifest: Set<String>,
+    logger: org.gradle.api.logging.Logger,
+) {
+    if (manifest.isEmpty()) return
+    val result = io.github.amsonix.molt.internal.bundle.StringEncryptionLeakCheck.inspect(apk, manifest)
+    if (result.isClean) {
+        logger.lifecycle(
+            "molt: 字符串加密自检：${manifest.size} 条已加密明文均未在产物中残留" +
+                "（扫描 ${result.scanned} 条字符串）",
+        )
+        return
+    }
+    logger.lifecycle(
+        "molt: 字符串加密自检：${manifest.size} 条已加密明文中，${result.leakedDigests.size} 条仍能在产物" +
+            "中找到明文（扫描 ${result.scanned} 条）。\n" +
+            "      这通常是覆盖率损耗而非缺陷——同一字符串若也出现在加密范围外的类里，那份副本会保持明文；\n" +
+            "      static final String 的 ConstantValue 也是原因之一（已知缺口，见 PLAN/D4）。",
     )
 }

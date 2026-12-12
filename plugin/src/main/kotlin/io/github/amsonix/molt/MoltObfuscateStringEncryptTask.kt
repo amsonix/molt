@@ -60,6 +60,14 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
     @get:OutputFile
     abstract val outputJar: RegularFileProperty
 
+    /**
+     * 被加密的明文清单（每行一条，已按 SHA-256 摘要，避免把明文落盘）。
+     *
+     * 供下游的"明文泄露自检"精确比对：它必须知道**真的加密了哪些**，而不是重新推断。
+     */
+    @get:OutputFile
+    abstract val plaintextDigestManifest: RegularFileProperty
+
     @TaskAction
     fun run() {
         val config = StringEncryptionConfig(
@@ -75,6 +83,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
         var encrypted = 0
         var visited = 0
         val written = HashSet<String>()
+        val plaintexts = linkedSetOf<String>()
         ZipOutputStream(output.outputStream().buffered()).use { out ->
             fun write(name: String, bytes: ByteArray) {
                 if (!written.add(name)) return
@@ -88,7 +97,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
                     val name = f.relativeTo(dir.asFile).path.replace(File.separatorChar, '/')
                     visited++
                     val bytes = f.readBytes()
-                    val transformed = transformClass(name, bytes, config)
+                    val transformed = transformClass(name, bytes, config, plaintexts)
                     if (!transformed.contentEquals(bytes)) encrypted++
                     write(name, transformed)
                 }
@@ -104,17 +113,34 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
                             return@forEach
                         }
                         visited++
-                        val transformed = transformClass(entry.name, bytes, config)
+                        val transformed = transformClass(entry.name, bytes, config, plaintexts)
                         if (!transformed.contentEquals(bytes)) encrypted++
                         write(entry.name, transformed)
                     }
                 }
             }
         }
-        logger.lifecycle("molt: class 层字符串加密 visited=$visited encrypted=$encrypted")
+        // 清单只落摘要：门禁需要的是"这条明文是否还在产物里"，不需要明文本身。
+        val manifest = plaintextDigestManifest.get().asFile
+        manifest.parentFile.mkdirs()
+        manifest.writeText(plaintexts.map(::digestOf).sorted().joinToString("\n"))
+        logger.lifecycle(
+            "molt: class 层字符串加密 visited=$visited encrypted=$encrypted " +
+                "distinct=${plaintexts.size} manifest=${manifest.name}",
+        )
     }
 
-    private fun transformClass(name: String, bytes: ByteArray, config: StringEncryptionConfig): ByteArray {
+    private fun digestOf(value: String): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        return md.digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun transformClass(
+        name: String,
+        bytes: ByteArray,
+        config: StringEncryptionConfig,
+        plaintexts: MutableSet<String>,
+    ): ByteArray {
         val internalName = name.removeSuffix(".class")
         val enabled = StringEncryptor.shouldEncryptClass("L$internalName;", config)
         // Scope.ALL 会把所有依赖库 class 也传进来；不在工程包内的直接原样返回，
@@ -122,7 +148,9 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
         if (!enabled) return bytes
         val reader = ClassReader(bytes)
         val writer = ClassWriter(ClassWriter.COMPUTE_MAXS)
-        reader.accept(StringEncryptVisitor(writer, config, config.fogDescriptor, enabled), 0)
+        val visitor = StringEncryptVisitor(writer, config, config.fogDescriptor, enabled)
+        reader.accept(visitor, 0)
+        plaintexts += visitor.encryptedPlaintexts
         return writer.toByteArray()
     }
 }
