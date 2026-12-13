@@ -1,0 +1,131 @@
+package io.github.amsonix.molt.internal.bundle
+
+import org.jf.dexlib2.Opcode
+import org.jf.dexlib2.builder.BuilderInstruction
+import org.jf.dexlib2.builder.MutableMethodImplementation
+import org.jf.dexlib2.builder.instruction.*
+import org.jf.dexlib2.iface.MethodImplementation
+import org.jf.dexlib2.iface.instruction.Instruction
+import org.jf.dexlib2.iface.instruction.OffsetInstruction
+import org.jf.dexlib2.iface.instruction.formats.*
+
+/**
+ * 把方法里所有寄存器索引整体上移 [extra]，腾出低位 `0 until extra` 给调用方使用。
+ *
+ * 为什么必须这样做：DEX 的 `registers_size` 只读，而**参数寄存器在高位**
+ * （`registers_size - paramCount` 起）。要腾出空闲寄存器只有一条正路——增大
+ * registers_size 并把所有既有索引 +extra，参数随之自动前移，语义不变。
+ *
+ * 只改寄存器、不改指令顺序，因此代码地址不变，try/catch 的地址区间仍然有效。
+ * 跳转目标按**索引**重新绑定（两遍法：先占位再加 label），避免依赖旧 label 对象。
+ *
+ * 遇到不认识的指令格式一律返回 null，调用方跳过该方法——绝不产出半成品。
+ */
+internal object DexRegisterRemapper {
+
+    fun widen(impl: MethodImplementation, extra: Int): MutableMethodImplementation? {
+        if (extra <= 0) return null
+        // 统一转成 builder 形态：跳转目标只在 BuilderInstruction 上有 `target`，
+        // 直接传 ImmutableInstruction 会拿不到目标（第一版就栽在这里）。
+        val src = if (impl is MutableMethodImplementation) impl else MutableMethodImplementation(impl)
+        val out = MutableMethodImplementation(impl.registerCount + extra)
+        val jumps = mutableListOf<Pair<Int, Int>>() // 新索引 → 目标旧索引
+
+        // 跳转目标用**代码地址**换算索引，不依赖 label 对象——label 在 builder 转换后的
+        // 绑定时机不稳定，实测拿不到（第一版和第二版都栽在这里）。
+        val instructions = src.instructions.toList()
+        val indexToAddress = IntArray(instructions.size)
+        val addressToIndex = HashMap<Int, Int>(instructions.size * 2)
+        var address = 0
+        instructions.forEachIndexed { index, insn ->
+            indexToAddress[index] = address
+            addressToIndex[address] = index
+            address += insn.codeUnits
+        }
+        fun targetIndexOf(index: Int, insn: Instruction): Int? {
+            if (!isJump(insn)) return null
+            val offset = (insn as OffsetInstruction).codeOffset
+            return addressToIndex[indexToAddress[index] + offset]
+        }
+
+        src.instructions.forEachIndexed { index, insn ->
+            val targetIndex = targetIndexOf(index, insn) ?: if (isJump(insn)) return null else null
+            val rebuilt = shift(insn, extra)
+            if (rebuilt == null) {
+                // 无寄存器操作数的普通指令：直接复用（不与 label 绑定）。
+                val passthrough = insn as? BuilderInstruction ?: return null
+                out.addInstruction(passthrough)
+            } else {
+                out.addInstruction(rebuilt)
+            }
+            if (isJump(insn)) {
+                if (targetIndex == null) return null
+                jumps += index to targetIndex
+            }
+        }
+
+        // 第二遍：跳转目标此时可以按索引绑定。
+        for ((index, targetIndex) in jumps) {
+            val label = out.newLabelForIndex(targetIndex)
+            val current = out.instructions[index]
+            out.replaceInstruction(index, retarget(current, label) ?: return null)
+        }
+        return out
+    }
+
+    /** 只认代码跳转；`*switch` 的目标是 payload 而不是指令位置，不在其中。 */
+    private fun isJump(insn: Instruction): Boolean =
+        insn is OffsetInstruction && when (insn.opcode) {
+            Opcode.GOTO, Opcode.GOTO_16, Opcode.GOTO_32,
+            Opcode.IF_EQZ, Opcode.IF_NEZ, Opcode.IF_LTZ, Opcode.IF_GEZ, Opcode.IF_GTZ, Opcode.IF_LEZ,
+            Opcode.IF_EQ, Opcode.IF_NE, Opcode.IF_LT, Opcode.IF_GE, Opcode.IF_GT, Opcode.IF_LE,
+            -> true
+            else -> false
+        }
+
+    private fun shift(insn: Instruction, extra: Int): BuilderInstruction? = when (insn) {
+        // 跳转类：先占位（NOP），第二遍再替换。
+        is Instruction21t -> BuilderInstruction10x(Opcode.NOP)
+        is Instruction22t -> BuilderInstruction10x(Opcode.NOP)
+        is Instruction31t -> BuilderInstruction10x(Opcode.NOP)
+        is Instruction11n -> BuilderInstruction11n(insn.opcode, insn.registerA + extra, insn.narrowLiteral)
+        is Instruction11x -> BuilderInstruction11x(insn.opcode, insn.registerA + extra)
+        is Instruction12x -> BuilderInstruction12x(insn.opcode, insn.registerA + extra, insn.registerB + extra)
+        is Instruction21c -> BuilderInstruction21c(insn.opcode, insn.registerA + extra, insn.reference)
+        is Instruction21s -> BuilderInstruction21s(insn.opcode, insn.registerA + extra, insn.narrowLiteral)
+        is Instruction22b ->
+            BuilderInstruction22b(insn.opcode, insn.registerA + extra, insn.registerB + extra, insn.narrowLiteral)
+        is Instruction22c ->
+            BuilderInstruction22c(insn.opcode, insn.registerA + extra, insn.registerB + extra, insn.reference)
+        is Instruction22s ->
+            BuilderInstruction22s(insn.opcode, insn.registerA + extra, insn.registerB + extra, insn.narrowLiteral)
+        is Instruction23x -> BuilderInstruction23x(
+            insn.opcode, insn.registerA + extra, insn.registerB + extra, insn.registerC + extra,
+        )
+        is Instruction31c -> BuilderInstruction31c(insn.opcode, insn.registerA + extra, insn.reference)
+        is Instruction31i -> BuilderInstruction31i(insn.opcode, insn.registerA + extra, insn.wideLiteral.toInt())
+        is Instruction32x -> BuilderInstruction32x(insn.opcode, insn.registerA + extra, insn.registerB + extra)
+        is Instruction35c -> {
+            val n = insn.registerCount
+            fun reg(i: Int, raw: Int) = if (i < n) raw + extra else 0
+            BuilderInstruction35c(
+                insn.opcode, n,
+                reg(0, insn.registerC), reg(1, insn.registerD), reg(2, insn.registerE),
+                reg(3, insn.registerF), reg(4, insn.registerG),
+                insn.reference,
+            )
+        }
+        is Instruction3rc ->
+            BuilderInstruction3rc(insn.opcode, insn.startRegister + extra, insn.registerCount, insn.reference)
+        is Instruction51l -> BuilderInstruction51l(insn.opcode, insn.registerA + extra, insn.wideLiteral)
+        else -> null
+    }
+
+    private fun retarget(insn: Instruction, label: org.jf.dexlib2.builder.Label): BuilderInstruction? =
+        when (insn) {
+            is Instruction21t -> BuilderInstruction21t(insn.opcode, insn.registerA, label)
+            is Instruction22t -> BuilderInstruction22t(insn.opcode, insn.registerA, insn.registerB, label)
+            is Instruction31t -> BuilderInstruction31t(insn.opcode, insn.registerA, label)
+            else -> null
+        }
+}
