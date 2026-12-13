@@ -65,10 +65,12 @@ internal object DexRegisterRemapper {
         }
 
         // 第二遍：跳转目标此时可以按索引绑定。
+        // 注意要用**原始指令**重建——第一遍这里放的是 NOP 占位，
+        // 拿占位去 retarget 只会得到 null（第一版就栽在这）。
         for ((index, targetIndex) in jumps) {
             val label = out.newLabelForIndex(targetIndex)
-            val current = out.instructions[index]
-            out.replaceInstruction(index, retarget(current, label) ?: return null)
+            val original = src.instructions.elementAt(index)
+            out.replaceInstruction(index, retarget(original, extra, label) ?: return null)
         }
         return out
     }
@@ -121,11 +123,14 @@ internal object DexRegisterRemapper {
         else -> null
     }
 
-    private fun retarget(insn: Instruction, label: org.jf.dexlib2.builder.Label): BuilderInstruction? =
-        when (insn) {
-            is Instruction21t -> BuilderInstruction21t(insn.opcode, insn.registerA, label)
-            is Instruction22t -> BuilderInstruction22t(insn.opcode, insn.registerA, insn.registerB, label)
-            is Instruction31t -> BuilderInstruction31t(insn.opcode, insn.registerA, label)
-            else -> null
-        }
+    private fun retarget(
+        insn: Instruction,
+        extra: Int,
+        label: org.jf.dexlib2.builder.Label,
+    ): BuilderInstruction? = when (insn) {
+        is Instruction21t -> BuilderInstruction21t(insn.opcode, insn.registerA + extra, label)
+        is Instruction22t -> BuilderInstruction22t(insn.opcode, insn.registerA + extra, insn.registerB + extra, label)
+        is Instruction31t -> BuilderInstruction31t(insn.opcode, insn.registerA + extra, label)
+        else -> null
+    }
 }

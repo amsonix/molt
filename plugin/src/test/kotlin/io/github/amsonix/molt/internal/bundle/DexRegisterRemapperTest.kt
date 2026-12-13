@@ -27,9 +27,8 @@ import java.io.ByteArrayInputStream
  * 这是"解锁 FLT 谓词"的前置：DEX 的 registers_size 只读，要腾出低位寄存器只能扩大
  * 总容量并把所有既有索引 +N（参数在高位，会随之自动前移）。
  *
- * **状态：未完成。** 无跳转的方法已可用（3 例通过）；含跳转的方法返回 null，
- * 因为 label 在新建的实现里如何重新绑定还没解决——按索引建 label、按地址反查都失败了。
- * 未接入任何生产路径；`DexControlFlowFlattener` 仍然只用"从未被引用的寄存器"。
+ * **状态：可用（尚未接入）。** 含跳转的方法也已支持——第二遍用原始指令重建跳转，
+ * 目标按代码地址反查索引绑定。尚未接入 `DexControlFlowFlattener`。
  */
 class DexRegisterRemapperTest {
 
@@ -72,11 +71,9 @@ class DexRegisterRemapperTest {
     /**
      * 条件跳转的目标必须按索引重新绑定，不能丢。
      *
-     * **未通过**：含跳转的方法目前 `widen` 返回 null。label 在新建的
-     * `MutableMethodImplementation` 里如何重新绑定尚未解决，见类注释。先 `@Ignore`
-     * 标记为未完成，避免让人误以为可用。
+     * **已修复**：第一版返回 null，根因是第二遍 retarget 时拿到的是第一遍放的 NOP 占位。
+     * 现在第二遍用**原始指令**重建，跳转目标按代码地址反查索引绑定。
      */
-    @org.junit.Ignore("跳转目标的重新绑定未实现：widen 对含跳转方法返回 null")
     @Test
     fun rewiresJumpTargets() {
         val original = impl(
@@ -96,9 +93,8 @@ class DexRegisterRemapperTest {
     /**
      * 平移后的方法必须还能写成合法 dex。
      *
-     * **未通过**：用的夹具含跳转，命中同上的未完成路径。
+     * **已修复**：随 rewiresJumpTargets 一起恢复。
      */
-    @org.junit.Ignore("依赖含跳转的夹具，随 rewiresJumpTargets 一起未完成")
     @Test
     fun widenedMethodSerializes() {
         val widened = DexRegisterRemapper.widen(
