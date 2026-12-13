@@ -158,4 +158,60 @@ class StringEncryptionLeakCheckTest {
         assertTrue(StringEncryptionLeakCheck.inspect(broken, manifest).isClean)
         assertTrue(StringEncryptionLeakCheck.inspect(null, manifest).isClean)
     }
+
+    /**
+     * 必须能区分 `static_values` 来源与"加密范围外副本"。
+     *
+     * 这是 D4 决策缺的那个数字：没有这个拆分，就看不出"已知缺口"到底占多少。
+     */
+    @Test
+    fun splitsLeaksBetweenStaticValuesAndOtherSources() {
+        val fromField = "secret_from_field"
+        val fromCode = "secret_from_code"
+        val dex = dexWithFieldValue(fieldValue = fromField, poolStrings = listOf(fromField, fromCode))
+        val manifest = setOf(
+            StringEncryptionLeakCheck.digestOf(fromField),
+            StringEncryptionLeakCheck.digestOf(fromCode),
+        )
+
+        val result = StringEncryptionLeakCheck.inspect(apk(dex), manifest)
+
+        assertEquals("两条都应命中", 2, result.leakedDigests.size)
+        assertEquals("其中一条来自 static_values", 1, result.leakedFromStaticValues)
+        assertEquals("另一条来自其他位置", 1, result.leakedFromOther)
+    }
+
+    /** 构造带 static 字段常量值的 dex。 */
+    private fun dexWithFieldValue(fieldValue: String, poolStrings: List<String>): ByteArray {
+        val instructions = mutableListOf<org.jf.dexlib2.iface.instruction.Instruction>()
+        poolStrings.forEach { v ->
+            instructions += ImmutableInstruction21c(Opcode.CONST_STRING, 0, ImmutableStringReference(v))
+        }
+        instructions += ImmutableInstruction10x(Opcode.RETURN_VOID)
+        val method = ImmutableMethod(
+            "Lp/F;", "m", emptyList(), "V",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null, null,
+            ImmutableMethodImplementation(1, instructions, emptyList(), emptyList()),
+        )
+        val field = org.jf.dexlib2.immutable.ImmutableField(
+            "Lp/F;",
+            "CONST",
+            "Ljava/lang/String;",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value or AccessFlags.FINAL.value,
+            org.jf.dexlib2.immutable.value.ImmutableStringEncodedValue(fieldValue),
+            null,
+            null,
+        )
+        val classDef = ImmutableClassDef(
+            "Lp/F;", AccessFlags.PUBLIC.value, "Ljava/lang/Object;",
+            emptyList(), null, emptySet(), listOf(field), listOf(method),
+        )
+        val pool = DexPool(Opcodes.getDefault())
+        pool.internClass(classDef)
+        val store = MemoryDataStore()
+        pool.writeTo(store)
+        return store.data
+    }
+
 }

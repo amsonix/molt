@@ -1032,7 +1032,8 @@ internal fun warnIfStringEncryptionLeaks(
     logger.lifecycle(
         "molt: 字符串加密自检：${manifest.size} 条已加密明文中，${result.leakedDigests.size} 条仍能在产物" +
             "中找到明文（扫描 ${result.scanned} 条）。\n" +
-            "      这通常是覆盖率损耗而非缺陷——同一字符串若也出现在加密范围外的类里，那份副本会保持明文；\n" +
-            "      static final String 的 ConstantValue 也是原因之一（已知缺口，见 PLAN/D4）。",
+            "      其中 ${result.leakedFromStaticValues} 条来自 static_values" +
+            "（static final String 的 ConstantValue，已知缺口见 D4），" +
+            "${result.leakedFromOther} 条来自其他位置（通常是加密范围外的类里的同值副本）。",
     )
 }

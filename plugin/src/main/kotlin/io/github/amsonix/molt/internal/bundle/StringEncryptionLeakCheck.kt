@@ -23,13 +23,21 @@ internal object StringEncryptionLeakCheck {
         val scanned: Int,
         /** 命中的明文摘要（不保留明文，避免把敏感值写进日志）。 */
         val leakedDigests: List<String>,
+        /** 其中来自 `static_values`（即 `static final String` 的 ConstantValue）的条数。 */
+        val leakedFromStaticValues: Int = 0,
     ) {
         val isClean: Boolean get() = leakedDigests.isEmpty()
+
+        /** 其余来源：加密范围外的类、R8 之后新增的字符串等。 */
+        val leakedFromOther: Int get() = leakedDigests.size - leakedFromStaticValues
     }
 
     fun inspect(apk: File?, expectedDigests: Set<String>): Result {
         if (apk == null || !apk.isFile || expectedDigests.isEmpty()) return Result(0, emptyList())
         val leaked = linkedSetOf<String>()
+        // `static_values` 里的字符串是 `static final String` 的 ConstantValue——加密目前不覆盖它，
+        // 单列出来才能把"已知缺口"和"加密范围外的副本"区分开。
+        val fromStaticValues = hashSetOf<String>()
         var scanned = 0
         try {
             ZipFile(apk).use { zip ->
@@ -39,6 +47,14 @@ internal object StringEncryptionLeakCheck {
                 for (entry in dexEntries) {
                     val bytes = zip.getInputStream(entry).use { it.readBytes() }
                     val dex = DexBackedDexFile.fromInputStream(null, ByteArrayInputStream(bytes))
+                    for (classDef in dex.classes) {
+                        for (field in classDef.staticFields) {
+                            val value = field.initialValue
+                            if (value is org.jf.dexlib2.iface.value.StringEncodedValue) {
+                                fromStaticValues += digestOf(value.value)
+                            }
+                        }
+                    }
                     val section = dex.stringSection
                     for (index in 0 until section.size) {
                         val value = section[index] ?: continue
@@ -54,7 +70,12 @@ internal object StringEncryptionLeakCheck {
             // 解析失败就不下结论：宁可不报，也不给错误的安全感。
             return Result(scanned, emptyList())
         }
-        return Result(scanned, leaked.toList())
+        val leakedList = leaked.toList()
+        return Result(
+            scanned = scanned,
+            leakedDigests = leakedList,
+            leakedFromStaticValues = leakedList.count { it in fromStaticValues },
+        )
     }
 
     /** 加密的最小长度是 3（`StringEncryptionConfig.minLength` 默认值），短于此不可能在清单里。 */
