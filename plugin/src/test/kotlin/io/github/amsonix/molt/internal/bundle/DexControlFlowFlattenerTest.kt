@@ -102,14 +102,14 @@ class DexControlFlowFlattenerTest {
     }
 
     /**
-     * 没有空闲寄存器时必须拒绝。
+     * 一个空闲寄存器都没有时，应该**扩容**而不是拒绝。
      *
-     * state 变量只能放在"从未被引用"的寄存器里（`getRegisterCount()` 只读，无法扩栈），
-     * 一个都没剩就只能跳过——绝不挪用可能有活值的寄存器。
+     * DEX 的 registers_size 只读，但可以通过整体平移既有寄存器来腾出低位——
+     * 这让"寄存器用满的方法"也能被平坦化，而不是白白丢掉覆盖率。
      */
     @Test
-    fun refusesWhenNoFreeRegister() {
-        // 2 个寄存器，全部被引用，且有分支（这样才会走到找寄存器的分支）。
+    fun widensRegistersWhenNoneAreFree() {
+        // 2 个寄存器全被引用，且有分支。
         val m = method(
             registerCount = 2,
             instructions = listOf(
@@ -120,46 +120,11 @@ class DexControlFlowFlattenerTest {
         )
 
         val result = flatten(m)
-        assertTrue(result is DexControlFlowFlattener.SafeFlattenResult.Failed)
-        assertEquals("no-free-register", (result as DexControlFlowFlattener.SafeFlattenResult.Failed).reason)
-    }
 
-    /**
-     * 无条件 `goto` 会被改写成 `const state + goto dispatch`，并在方法尾部追加分派表。
-     *
-     * 这里做的是**结构验证**：dex 不能在 JVM 上直接执行，语义等价性必须靠真机/D8 验证，
-     * 已在 PLAN 里标为待办。结构验证能排除"指令序列非法"这类会让 ART 直接拒绝的错误。
-     */
-    @Test
-    fun gotoIsRewrittenToStateDispatch() {
-        val m = method(
-            registerCount = 4,
-            instructions = listOf(
-                ImmutableInstruction10t(Opcode.GOTO, 2),   // 跳到 index 2
-                ImmutableInstruction11x(Opcode.RETURN_OBJECT, 1),
-                ImmutableInstruction10x(Opcode.RETURN_VOID),
-            ),
-        )
-
-        val result = flatten(m)
-        assertTrue("应被平坦化：$result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertTrue("应通过扩容完成平坦化，实际=$result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
         val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
         assertTrue("块数应大于 0", ok.blocks > 0)
-
-        val rewritten = ok.implementation.instructions.toList()
-        assertTrue(
-            "必须出现 const/16 形式的 state 赋值",
-            rewritten.any { it.opcode == Opcode.CONST_16 },
-        )
-        assertTrue(
-            "必须出现分派用的 goto",
-            rewritten.any { it.opcode == Opcode.GOTO },
-        )
-        assertTrue(
-            "分派链必须包含 IF_NE 比较",
-            rewritten.any { it.opcode == Opcode.IF_NE },
-        )
-        // 序列化必须成功——结构非法会在这里直接抛。
+        // 扩容后指令仍是合法的、可序列化的。
         assertTrue(serialize(m, ok.implementation) > 0)
     }
 

@@ -95,7 +95,14 @@ internal object DexControlFlowFlattener {
         }
 
         return try {
-            flattenOrFail(impl, instructions, config)
+            // 先按现状找空闲寄存器；不够就扩两个再试（DexRegisterRemapper 会把所有
+            // 既有索引整体上移，参数随之自动前移）。第二次仍不够才算失败。
+            flattenCore(impl, config, forcedRegisters = null)?.let { return it }
+            val widened = DexRegisterRemapper.widen(impl, 2)
+            if (widened != null) {
+                flattenCore(widened, config, forcedRegisters = 0 to 1)?.let { return it }
+            }
+            SafeFlattenResult.Failed("no-free-register")
         } catch (t: Throwable) {
             // 逐方法回退：任何异常都不把半成品交给 R8/ART。
             SafeFlattenResult.Failed("exception:${t.javaClass.simpleName}:${t.message}")
@@ -119,13 +126,25 @@ internal object DexControlFlowFlattener {
     /** 各类跳过原因计数，供构建日志输出（与 CFF 的 skipped* 口径对齐）。 */
     val skipReasons: MutableMap<String, Int> = linkedMapOf()
 
-    private fun flattenOrFail(
+    /**
+     * 执行一次平坦化；返回 null 表示"寄存器不够，调用方可以扩了再试"。
+     *
+     * 与"不适用"（返回 Ok(0)）和"出错"（返回 Failed）区分开：这里只表达
+     * "换个寄存器布局也许能行"，不污染跳过统计。
+     */
+    private fun flattenCore(
         impl: org.jf.dexlib2.iface.MethodImplementation,
-        instructions: List<Instruction>,
         config: Config,
-    ): SafeFlattenResult {
-        val stateRegister = findFreeRegister(impl, instructions)
-            ?: return SafeFlattenResult.Failed("no-free-register")
+        forcedRegisters: Pair<Int, Int>?,
+    ): SafeFlattenResult? {
+        val instructions = impl.instructions.toList()
+        val (stateRegister, secondRegister) = if (forcedRegisters != null) {
+            forcedRegisters
+        } else {
+            val first = findFreeRegister(impl, instructions) ?: return null
+            val second = findFreeRegisterExcept(impl, instructions, first) ?: return null
+            first to second
+        }
 
         // 指令索引 ↔ 代码地址的双向映射。
         // OffsetInstruction.codeOffset 是**代码单元**偏移，不是指令条数偏移——
@@ -162,9 +181,6 @@ internal object DexControlFlowFlattener {
         // 条件跳转暂不展开——展开要在 if 之后插入 3 条指令并纠正 label 引用，
         // 出错就是 VerifyError；而 goto 的改写是纯替换，风险可控、可验证。
         // 这样虽然只覆盖了一部分控制流，但每一条都经过测试，不产出半成品。
-        val secondRegister = findFreeRegisterExcept(impl, instructions, stateRegister)
-            ?: return safeNoOp(impl, "no-second-free-register")
-
         val dispatchStart = impl.instructions.count()
         val mmi = MutableMethodImplementation(impl)
 
