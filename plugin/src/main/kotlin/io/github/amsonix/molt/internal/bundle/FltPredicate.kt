@@ -66,8 +66,16 @@ internal object FltPredicate {
 
         val out = mutableListOf<BuilderInstruction>()
 
-        // x = (long) base —— int-to-long 是 12x 格式（in/out 两个寄存器），不是 11x。
-        out += BuilderInstruction12x(Opcode.INT_TO_LONG, x, baseRegister)
+        // int-to-long 是 12x 格式，**只能访问 v0–v15**。参数寄存器在高位，widen 后
+        // 很容易超过 15（实测 sample 上就报了 "Invalid register: v24"）。
+        // 先用 move/from16（22x，上限 255）把它搬到低位暂存，再转换。
+        val source = if (baseRegister <= 15) {
+            baseRegister
+        } else {
+            out += BuilderInstruction22x(Opcode.MOVE_FROM16, cmp, baseRegister)
+            cmp
+        }
+        out += BuilderInstruction12x(Opcode.INT_TO_LONG, x, source)
         // r = x（wide 复制）
         out += BuilderInstruction22x(Opcode.MOVE_WIDE_FROM16, r, x)
         // b = x

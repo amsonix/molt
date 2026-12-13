@@ -108,4 +108,29 @@ class FltPredicateTest {
         assertEquals(1, dex.classes.size)
         assertTrue(store.data.size > 0)
     }
+
+    /**
+     * 12x 格式只能访问 v0–v15。
+     *
+     * 参数寄存器在高位，widen 后很容易超过 15（实测 sample 上就是 v24）。生成器必须
+     * 先用 22x 的 move/from16 搬到低位，否则 dexlib2 会在写 dex 时报
+     * "Invalid register: v24. Must be between v0 and v15"。
+     */
+    @Test
+    fun noTwelveXInstructionExceedsV15() {
+        val mmi = MutableMethodImplementation(40)
+        val live = mmi.newLabelForIndex(0)
+        val seq = FltPredicate.build(
+            baseRegister = 24,
+            scratch = intArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 8),
+            prime = 8191,
+            live = live,
+        )!!
+        val offenders = seq.filter { it.format == org.jf.dexlib2.Format.Format12x }
+            .mapNotNull { it as? org.jf.dexlib2.iface.instruction.TwoRegisterInstruction }
+            .filter { it.registerA > 15 || it.registerB > 15 }
+            .map { "${it.opcode} A=${it.registerA} B=${it.registerB}" }
+        assertTrue("12x 指令的寄存器必须 ≤ v15，超限：$offenders", offenders.isEmpty())
+    }
+
 }
