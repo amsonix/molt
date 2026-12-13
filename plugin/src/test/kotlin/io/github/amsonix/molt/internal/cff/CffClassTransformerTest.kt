@@ -344,4 +344,69 @@ class CffClassTransformerTest {
         assertTrue("应有多次 ISTORE 写 share，实际=$istoreCount", istoreCount >= 4)
     }
 
+
+    /** 生成一个分支较多的方法，块数足以触发多 region。 */
+    private fun fixtureManyBlocks(): ByteArray {
+        val node = ClassNode()
+        node.version = Opcodes.V17
+        node.access = Opcodes.ACC_PUBLIC
+        node.name = "fixture/ManyFixture"
+        node.superName = "java/lang/Object"
+        val method = MethodNode(
+            Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC,
+            "run",
+            "(I)I",
+            null,
+            null,
+        )
+        // 连着的 if-else 链：每个条件跳转都制造新的块。
+        val labels = (0 until 5).map { LabelNode() }
+        // 每个条件跳转前都要压栈：IFGT 消耗一个 int，连写五个只 ILOAD 一次会栈下溢。
+        for (l in labels) {
+            method.instructions.add(VarInsnNode(Opcodes.ILOAD, 0))
+            method.instructions.add(JumpInsnNode(Opcodes.IFGT, l))
+        }
+        method.instructions.add(InsnNode(Opcodes.ICONST_0))
+        method.instructions.add(InsnNode(Opcodes.IRETURN))
+        labels.forEachIndexed { i, l ->
+            method.instructions.add(l)
+            method.instructions.add(InsnNode(Opcodes.ICONST_1 + i))
+            method.instructions.add(InsnNode(Opcodes.IRETURN))
+        }
+        method.maxLocals = 1
+        method.maxStack = 1
+        node.methods.add(method)
+        return classBytesOf(node)
+    }
+
+    /**
+     * 块数足够时，dispatch 应拆成两个 region。
+     *
+     * 单一 dispatcher 是最容易被模式识别抓到的形状；拆开后同一方法里没有
+     * "一个中心 switch 指向所有块"的结构。
+     */
+    @Test
+    fun splitsDispatchIntoTwoRegionsWhenEnoughBlocks() {
+        val result = CffClassTransformer.transform(
+            fixtureManyBlocks(),
+            includeClasses = emptySet(),
+            includePackages = setOf("fixture/"),
+        )
+        assertEquals(
+            "方法应被平坦化；cand=${result.candidates} other=${result.skippedOther} " +
+                "analysis=${result.skippedAnalysis} blocks=${result.skippedTooManyBlocks} " +
+                "stack=${result.skippedStack} unsupported=${result.skippedUnsupported} " +
+                "tooLarge=${result.skippedTooLarge}",
+            1,
+            result.methods,
+        )
+
+        val out = ClassNode()
+        ClassReader(result.bytes).accept(out, 0)
+        val run = out.methods.first { it.name == "run" }
+        val switches = run.instructions.count { it.opcode == Opcodes.TABLESWITCH }
+
+        assertEquals("块数够多时应拆成两个 region", 2, switches)
+    }
+
 }

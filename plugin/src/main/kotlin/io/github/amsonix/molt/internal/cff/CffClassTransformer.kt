@@ -217,7 +217,13 @@ internal object CffClassTransformer {
         val stateA = method.maxLocals
         val stateB = method.maxLocals + 1
         method.maxLocals += 2
-        val dispatch = LabelNode()
+        // 多 region：块数够多时切成两组，各自一张 dispatch 表。
+        // 单一 dispatcher 是最容易被模式识别/LLM 抓到的形状；拆开后同一方法里没有
+        // "一个中心 switch 指向所有块"的结构。组内块号连续，TABLESWITCH 不浪费填充。
+        val splitAt = if (starts.size >= 4) (starts.size + 1) / 2 else Int.MAX_VALUE
+        val dispatchLabels = if (splitAt < starts.size) listOf(LabelNode(), LabelNode()) else listOf(LabelNode())
+        fun dispatchFor(blockId: Int): LabelNode =
+            if (dispatchLabels.size == 1 || blockId < splitAt) dispatchLabels[0] else dispatchLabels[1]
         val out = InsnList()
         for (slot in paramSlots until stateA) {
             val type = localTypes[slot] ?: continue
@@ -249,18 +255,22 @@ internal object CffClassTransformer {
         out.add(VarInsnNode(Opcodes.ISTORE, stateA))
         out.add(InsnNode(Opcodes.ICONST_0))
         out.add(VarInsnNode(Opcodes.ISTORE, stateB))
-        out.add(dispatch)
-        out.add(VarInsnNode(Opcodes.ILOAD, stateA))
-        out.add(VarInsnNode(Opcodes.ILOAD, stateB))
-        out.add(InsnNode(Opcodes.IXOR))
-        out.add(
-            TableSwitchInsnNode(
-                0,
-                starts.size - 1,
-                blockLabels[0],
-                *blockLabels.toTypedArray(),
-            ),
-        )
+        for (region in dispatchLabels.indices) {
+            val from = if (region == 0) 0 else splitAt
+            val to = if (region == 0) minOf(splitAt, starts.size) - 1 else starts.size - 1
+            out.add(dispatchLabels[region])
+            out.add(VarInsnNode(Opcodes.ILOAD, stateA))
+            out.add(VarInsnNode(Opcodes.ILOAD, stateB))
+            out.add(InsnNode(Opcodes.IXOR))
+            out.add(
+                TableSwitchInsnNode(
+                    from,
+                    to,
+                    blockLabels[from],
+                    *blockLabels.subList(from, to + 1).toTypedArray(),
+                ),
+            )
+        }
 
         for (id in starts.indices) {
             val start = starts[id]
@@ -293,7 +303,7 @@ internal object CffClassTransformer {
                         out.add(VarInsnNode(Opcodes.ISTORE, stateA))
                         out.add(push(STATE_MASK))
                         out.add(VarInsnNode(Opcodes.ISTORE, stateB))
-                        out.add(JumpInsnNode(Opcodes.GOTO, dispatch))
+                        out.add(JumpInsnNode(Opcodes.GOTO, dispatchFor(target)))
                     }
                     insn is JumpInsnNode -> {
                         if (id + 1 >= starts.size) {
@@ -310,13 +320,13 @@ internal object CffClassTransformer {
                         out.add(VarInsnNode(Opcodes.ISTORE, stateA))
                         out.add(push(STATE_MASK))
                         out.add(VarInsnNode(Opcodes.ISTORE, stateB))
-                        out.add(JumpInsnNode(Opcodes.GOTO, dispatch))
+                        out.add(JumpInsnNode(Opcodes.GOTO, dispatchFor(id + 1)))
                         out.add(taken)
                         out.add(push(target xor STATE_MASK))
                         out.add(VarInsnNode(Opcodes.ISTORE, stateA))
                         out.add(push(STATE_MASK))
                         out.add(VarInsnNode(Opcodes.ISTORE, stateB))
-                        out.add(JumpInsnNode(Opcodes.GOTO, dispatch))
+                        out.add(JumpInsnNode(Opcodes.GOTO, dispatchFor(target)))
                     }
                     insn.opcode in TERMINATORS -> out.add(insn)
                     else -> {
@@ -328,7 +338,7 @@ internal object CffClassTransformer {
                         out.add(VarInsnNode(Opcodes.ISTORE, stateA))
                         out.add(push(STATE_MASK))
                         out.add(VarInsnNode(Opcodes.ISTORE, stateB))
-                        out.add(JumpInsnNode(Opcodes.GOTO, dispatch))
+                        out.add(JumpInsnNode(Opcodes.GOTO, dispatchFor(id + 1)))
                     }
                 }
             }
