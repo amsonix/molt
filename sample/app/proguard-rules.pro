@@ -14,3 +14,10 @@
 -keep,allowobfuscation class com.example.shell.sample.CffProbe {
     public static final java.lang.String ORPHAN_CONSTANT;
 }
+
+# 真机探针：字段只在反射里被读，R8 看不到引用会直接删掉；名字允许混淆，
+# 探针按"类型 + static"找字段，不依赖名字。
+-keep,allowobfuscation class com.example.shell.sample.ConstantProbe {
+    public static final java.lang.String VALUE;
+    public static java.lang.String read();
+}

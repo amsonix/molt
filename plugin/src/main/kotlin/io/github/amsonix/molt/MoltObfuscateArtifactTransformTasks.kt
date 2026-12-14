@@ -1058,6 +1058,22 @@ internal fun warnIfStringEncryptionLeaks(
                 "      其中走 ConstantValue 通道的 ${result.constantValueLeaks} 条有副本" +
                 "（仍留在 static_values 里的 ${result.constantValueStillInStaticValues} 条是通道失效）。",
         )
+        // 只有数字看不出该不该扩加密范围：39 条散在 39 个类，和堆在 2 个类，处理方式完全不同。
+        if (result.leakedByClass.isNotEmpty()) {
+            val top = result.leakedByClass.entries.joinToString("，") { "${it.key}×${it.value}" }
+            logger.lifecycle("      残留分布（出现次数最多的 ${result.leakedByClass.size} 个类）：$top")
+        }
+    }
+    // 新通道引入的新风险：R8 若把 ConstantValue 传播到读取点，运行时读到的是密文。
+    // 正常这里必须一直是 0（密文只该出现在字段初值和 <clinit> 的解密入参里）。
+    if (result.cipherOutsideClinit > 0) {
+        val message = "molt: ConstantValue 的密文出现在 <clinit> 之外的 ${result.cipherOutsideClinit} 处——" +
+            "R8 很可能把字段初值传播到了读取点，运行时会读到密文而不是明文。\n" +
+            "      出现位置：" + result.cipherLocations.entries.joinToString("，") { "${it.key}×${it.value}" } + "\n" +
+            "      排查：确认这些位置是 R8 的常量传播（读到的会是密文）还是类合并把 <clinit> 搬了地方；" +
+            "必要时对相关字段加 keep 规则阻止常量传播。"
+        if (failOnConstantValueLeak) throw org.gradle.api.GradleException(message)
+        logger.warn(message)
     }
     // 这条不是覆盖率问题：加密端已经认定该字段的初值要被换掉，产物里却还能按初值读到——
     // 只能是通道没运行。D4 上一版就是这样绿着过的，所以给它一个能拦住构建的判定。
@@ -1066,9 +1082,7 @@ internal fun warnIfStringEncryptionLeaks(
             "本该被加密的 `static final String` 初值仍留在产物的 static_values 里。\n" +
             "      常见原因：实现写在了不再执行的层、类被过滤掉、或 R8 把字段又还原成了常量。\n" +
             "      排查：在产物 dex 里找该字段的 ConstantValue；确认它有 <clinit> 且调用了 Fog.d。"
-        if (failOnConstantValueLeak) {
-            throw org.gradle.api.GradleException(message)
-        }
+        if (failOnConstantValueLeak) throw org.gradle.api.GradleException(message)
         logger.warn(message)
     }
 }

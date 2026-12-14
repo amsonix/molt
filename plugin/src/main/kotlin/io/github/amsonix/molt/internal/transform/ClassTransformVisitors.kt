@@ -49,6 +49,15 @@ internal class StringEncryptVisitor(
      * 字符串"这种覆盖率问题。两类混在一起报，真问题就会被噪音埋掉。
      */
     val encryptedConstants = linkedSetOf<String>()
+
+    /**
+     * 上面那些明文的密文。
+     *
+     * 用途是产物侧的一条断言：密文只该出现在**字段初值**和 `<clinit>` 的还原调用里。
+     * 如果它也出现在别的指令流位置，说明 R8 把 ConstantValue 传播到了读取点——
+     * 运行时读到的会是密文，而不是明文。
+     */
+    val encryptedConstantCiphers = linkedSetOf<String>()
     private val keepStrings = config.keepStrings
     private val fogOwner = fogDescriptor.removePrefix("L").removeSuffix(";")
     private val enabled = enabledForClass
@@ -104,9 +113,11 @@ internal class StringEncryptVisitor(
             && access and ACC_FINAL != 0
             && StringEncryptor.shouldEncrypt(value, filterConfig)
         ) {
-            val cipher = StringEncryptor.encrypt(value, key)
+            // 用独立 nonce 域：产物里"这个密文只可能来自字段初值"，传播检测才成立。
+            val cipher = StringEncryptor.encrypt(value, key, StringEncryptor.CONSTANT_VALUE_DOMAIN)
             encryptedPlaintexts += value
             encryptedConstants += value
+            encryptedConstantCiphers += cipher
             constantTargets[fieldName] = cipher
             // 初值换密文：产物里只剩密文，运行时由 <clinit> 还原。
             return super.visitField(access, fieldName, descriptor, signature, cipher)

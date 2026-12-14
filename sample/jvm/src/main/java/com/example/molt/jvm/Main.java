@@ -4,5 +4,7 @@ package com.example.molt.jvm;
 public final class Main {
     public static void main(String[] args) {
         System.out.println(SecretFixture.greeting());
+        // ConstantValue 通道：反射读 static final String，必须是明文
+        System.out.println(SecretFixture.constantSecret());
     }
 }

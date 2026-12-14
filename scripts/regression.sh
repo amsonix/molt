@@ -432,10 +432,19 @@ if "$GRADLEW" -p "$SAMPLE" :jvm:jar --rerun-tasks --console=plain \
     if absent "$JVM_JAR" "hello-molt-jar-channel-secret" "明文不残留在 jar 字节码里"; then :; fi
     # 真 JVM：直接运行混淆后的 jar，输出必须是原文明文（验证 helper d() 解密正确）
     JVM_OUT=$(java -cp "$JVM_JAR" com.example.molt.jvm.Main 2>/dev/null)
-    if [ "$JVM_OUT" = "hello-molt-jar-channel-secret:positive" ]; then
-      ok "真 JVM 运行混淆 jar 解出明文"
+    JVM_L1=$(printf '%s\n' "$JVM_OUT" | sed -n 1p)
+    JVM_L2=$(printf '%s\n' "$JVM_OUT" | sed -n 2p)
+    if [ "$JVM_L1" = "hello-molt-jar-channel-secret:positive" ]; then
+      ok "真 JVM 运行混淆 jar 解出明文（LDC 通道）"
     else
       bad "真 JVM 运行输出异常: $JVM_OUT"
+    fi
+    # ConstantValue 通道：字段初值被换密文、<clinit> 里还原。两条通道分开断言，
+    # 否则一条挂了会被另一条的"通过"盖住——D4 上一版就是这么绿着过的。
+    if [ "$JVM_L2" = "constant-secret-jar-13579" ]; then
+      ok "真 JVM 读回 static final String 明文（ConstantValue 通道）"
+    else
+      bad "ConstantValue 通道运行时输出异常: '$JVM_L2'"
     fi
     # 零 Android 依赖：发布 POM 不得含 bundletool / AGP（纯 JVM 项目无需 google() 仓库）
     POM="$HOME/.m2/repository/io/github/amsonix/molt/plugin/$(grep -m1 '^moltVersion=' "$ROOT/gradle.properties" | cut -d= -f2)/plugin-$(grep -m1 '^moltVersion=' "$ROOT/gradle.properties" | cut -d= -f2).pom"

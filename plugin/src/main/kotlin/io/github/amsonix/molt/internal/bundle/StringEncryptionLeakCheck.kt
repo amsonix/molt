@@ -1,12 +1,16 @@
 package io.github.amsonix.molt.internal.bundle
 
 import org.jf.dexlib2.dexbacked.DexBackedDexFile
+import org.jf.dexlib2.iface.ClassDef
+import org.jf.dexlib2.iface.instruction.ReferenceInstruction
+import org.jf.dexlib2.iface.reference.StringReference
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.zip.ZipFile
 
 /**
- * 检查"确实被加密过的明文"是否还有副本以明文留在最终产物里。
+ * 检查"确实被加密过的明文"是否还有副本以明文留在最终产物里，并回答两个归因问题：
+ * **留在哪**（哪些类）、**通道有没有被下游优化破坏**（R8 常量传播）。
  *
  * **判定基准是加密任务输出的摘要清单**，不是重新推断选择集。
  * 这一点很关键：曾经试着用 [io.github.amsonix.molt.internal.transform.StringEncryptor.shouldEncrypt]
@@ -19,22 +23,27 @@ import java.util.zip.ZipFile
  */
 internal object StringEncryptionLeakCheck {
 
-    /** 清单里 ConstantValue 通道的标记前缀。 */
+    /** 清单里 ConstantValue 通道（明文）的标记前缀。 */
     const val CONSTANT_VALUE_PREFIX = "sv:"
+
+    /** 清单里 ConstantValue 通道（密文）的标记前缀——用来检测 R8 的常量传播。 */
+    const val CONSTANT_CIPHER_PREFIX = "cv:"
 
     /**
      * 加密任务写下的摘要清单。
      *
-     * 每行一个 SHA-256；带 [CONSTANT_VALUE_PREFIX] 前缀的行表示这条明文来自
-     * `static final String` 的 ConstantValue 通道。
+     * 每行一个 SHA-256，可带前缀：[CONSTANT_VALUE_PREFIX] 表示明文来自 `static final String`
+     * 的 ConstantValue 通道，[CONSTANT_CIPHER_PREFIX] 表示这条是**密文**（用于检测下游是否
+     * 把字段初值传播到了读取点）。
      */
     data class Manifest(
         val digests: Set<String> = emptySet(),
         val constantValueDigests: Set<String> = emptySet(),
+        val constantCipherDigests: Set<String> = emptySet(),
     ) {
         val all: Set<String> get() = digests + constantValueDigests
         val size: Int get() = all.size
-        val isEmpty: Boolean get() = all.isEmpty()
+        val isEmpty: Boolean get() = all.isEmpty() && constantCipherDigests.isEmpty()
     }
 
     data class Result(
@@ -53,6 +62,21 @@ internal object StringEncryptionLeakCheck {
          * 产物里却还能按字段初值读到它。D4 上一版就是死在这里而没人发现。
          */
         val constantValueStillInStaticValues: Int = 0,
+        /**
+         * 残留明文的**类分布**（类描述符 -> 出现次数，含字段初值与指令流，降序前 8）。
+         *
+         * 只有数字看不出该不该扩加密范围：39 条散在 39 个类，和堆在 2 个类，处理方式完全不同。
+         */
+        val leakedByClass: Map<String, Int> = emptyMap(),
+        /**
+         * ConstantValue 通道的**密文**出现在 `<clinit>` 之外的位置数。
+         *
+         * 正常必须是 0：密文只该作为字段初值和 `<clinit>` 里的解密入参存在。
+         * 非 0 说明 R8 把 ConstantValue 传播到了读取点——运行时读到的是密文，不是明文。
+         */
+        val cipherOutsideClinit: Int = 0,
+        /** 上面那些位置的分布：`L类;->方法` -> 次数（降序前 8）。 */
+        val cipherLocations: Map<String, Int> = emptyMap(),
     ) {
         val isClean: Boolean get() = leakedDigests.isEmpty()
 
@@ -65,7 +89,10 @@ internal object StringEncryptionLeakCheck {
         val leaked = linkedSetOf<String>()
         // `static_values` 里的字符串是 `static final String` 的 ConstantValue。
         val fromStaticValues = hashSetOf<String>()
+        val byClass = linkedMapOf<String, Int>()
         var scanned = 0
+        var cipherOutsideClinit = 0
+        val cipherLocations = linkedMapOf<String, Int>()
         try {
             ZipFile(apk).use { zip ->
                 val dexEntries = zip.entries().asSequence()
@@ -78,7 +105,9 @@ internal object StringEncryptionLeakCheck {
                         for (field in classDef.staticFields) {
                             val value = field.initialValue
                             if (value is org.jf.dexlib2.iface.value.StringEncodedValue) {
-                                fromStaticValues += digestOf(value.value)
+                                val digest = digestOf(value.value)
+                                fromStaticValues += digest
+                                if (digest in manifest.all) byClass.merge(classDef.type, 1, Int::plus)
                             }
                         }
                     }
@@ -90,6 +119,13 @@ internal object StringEncryptionLeakCheck {
                         if (value.length < MIN_CANDIDATE_LENGTH) continue
                         val digest = digestOf(value)
                         if (digest in manifest.all) leaked += digest
+                    }
+                    // 有东西要解释才走一遍指令流：全量遍历是这趟检查里最贵的一步。
+                    if (leaked.isNotEmpty() || manifest.constantCipherDigests.isNotEmpty()) {
+                        val attribution = attributeInstructions(dex, manifest)
+                        attribution.byClass.forEach { (type, count) -> byClass.merge(type, count, Int::plus) }
+                        cipherOutsideClinit += attribution.cipherOutsideClinit
+                        attribution.cipherLocations.forEach { (k, v) -> cipherLocations.merge(k, v, Int::plus) }
                     }
                 }
             }
@@ -105,11 +141,61 @@ internal object StringEncryptionLeakCheck {
             constantValueLeaks = leakedList.count { it in manifest.constantValueDigests },
             constantValueStillInStaticValues =
                 leakedList.count { it in manifest.constantValueDigests && it in fromStaticValues },
+            leakedByClass = byClass.entries
+                .sortedByDescending { it.value }
+                .take(MAX_REPORTED_CLASSES)
+                .associate { it.key to it.value },
+            cipherOutsideClinit = cipherOutsideClinit,
+            cipherLocations = cipherLocations.entries
+                .sortedByDescending { it.value }
+                .take(MAX_REPORTED_CLASSES)
+                .associate { it.key to it.value },
         )
     }
 
+    private class Attribution(
+        val byClass: Map<String, Int>,
+        val cipherOutsideClinit: Int,
+        val cipherLocations: Map<String, Int>,
+    )
+
+    /**
+     * 走一遍指令流，回答两件事：
+     * 1. 命中明文的 `const-string` 在哪个类（残留分布归因）；
+     * 2. ConstantValue 的密文有没有出现在 `<clinit>` 之外（R8 常量传播检测）。
+     */
+    private fun attributeInstructions(dex: DexBackedDexFile, manifest: Manifest): Attribution {
+        val byClass = linkedMapOf<String, Int>()
+        val cipherLocations = linkedMapOf<String, Int>()
+        var cipherOutside = 0
+        val cache = HashMap<String, String>()
+        fun digest(value: String): String = cache.getOrPut(value) { digestOf(value) }
+
+        for (classDef in dex.classes) {
+            for (method in methodsOf(classDef)) {
+                val inClinit = method.name == "<clinit>"
+                for (instruction in method.implementation?.instructions ?: continue) {
+                    if (instruction !is ReferenceInstruction) continue
+                    val reference = instruction.reference as? StringReference ?: continue
+                    val digest = digest(reference.string)
+                    if (digest in manifest.all) byClass.merge(classDef.type, 1, Int::plus)
+                    if (!inClinit && digest in manifest.constantCipherDigests) {
+                        cipherOutside++
+                        cipherLocations.merge("${classDef.type}->${method.name}", 1, Int::plus)
+                    }
+                }
+            }
+        }
+        return Attribution(byClass, cipherOutside, cipherLocations)
+    }
+
+    private fun methodsOf(classDef: ClassDef) = classDef.directMethods + classDef.virtualMethods
+
     /** 加密的最小长度是 3（`StringEncryptionConfig.minLength` 默认值），短于此不可能在清单里。 */
     private const val MIN_CANDIDATE_LENGTH = 3
+
+    /** 报告里最多列多少个类——够看出"散着漏"还是"堆在一处"。 */
+    private const val MAX_REPORTED_CLASSES = 8
 
     fun digestOf(value: String): String {
         val md = java.security.MessageDigest.getInstance("SHA-256")
@@ -122,6 +208,7 @@ internal object StringEncryptionLeakCheck {
         val hex = Regex("[0-9a-f]{64}")
         val digests = linkedSetOf<String>()
         val constants = linkedSetOf<String>()
+        val ciphers = linkedSetOf<String>()
         for (raw in file.readLines(Charsets.UTF_8)) {
             val line = raw.trim()
             when {
@@ -129,9 +216,13 @@ internal object StringEncryptionLeakCheck {
                     val digest = line.removePrefix(CONSTANT_VALUE_PREFIX)
                     if (hex.matches(digest)) constants += digest
                 }
+                line.startsWith(CONSTANT_CIPHER_PREFIX) -> {
+                    val digest = line.removePrefix(CONSTANT_CIPHER_PREFIX)
+                    if (hex.matches(digest)) ciphers += digest
+                }
                 hex.matches(line) -> digests += line
             }
         }
-        return Manifest(digests, constants)
+        return Manifest(digests, constants, ciphers)
     }
 }

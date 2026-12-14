@@ -173,6 +173,14 @@ else
     *spi=FAILED*) diagnostic; fail "ServiceLoader 找不到实现（META-INF/services 里的名字被改或实现被删）" ;;
     *) diagnostic; fail "没有 SPI 的日志" ;;
   esac
+  # ConstantValue 通道：static final String 的初值在构建期被换成密文，<clinit> 里还原。
+  # 反射读回来必须是明文——这是唯一能证明"ART 上真的解开了"的断言。
+  case "$log" in
+    *const=ok:constant-field-value-24680*) ok "static final String 初值在真机解回明文（const=ok）" ;;
+    *const=bad:*) diagnostic; fail "字段读到了但内容不对——<clinit> 还原没生效（const=bad）" ;;
+    *const=error:*) diagnostic; fail "反射读字段失败（字段被删或 <clinit> 抛异常）" ;;
+    *) diagnostic; fail "没有 ConstantValue 探针日志" ;;
+  esac
   # res/raw：产物里是密文，运行时必须经 RawAssets 还原成明文。
   case "$log" in
     *raw=ok:*) ok "res/raw 密文在真机还原为明文（raw=ok）" ;;

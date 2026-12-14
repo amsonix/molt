@@ -53,6 +53,9 @@ internal data class StringEncryptionConfig(
  */
 internal object StringEncryptor {
 
+    /** 字段初值通道的 nonce 域（见 [encrypt]）。 */
+    const val CONSTANT_VALUE_DOMAIN = "cv"
+
     /** 类全名形态（反射/Intent 组件名等，不可加密）。 */
     private val CLASS_NAME = Regex("""^[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)+$""")
 
@@ -205,10 +208,17 @@ ${fogDecryptMethodSource(key, seed, variants)}
      * 因此保留 dex 字符串池去重。密钥本身**不出现在密文里**，只存在于生成的
      * `K` 数组，所以仅凭密文无法解密（改造前每明文 key 就是密文前 4 个 char）。
      */
-    fun encrypt(plain: String, key: IntArray): String {
+    /**
+     * [domain] 把**同一明文在不同通道**的密文分开：字段初值用 [CONSTANT_VALUE_DOMAIN]，
+     * 指令流用空串（历史行为）。nonce 从密文前缀读回，解密方法与 domain 无关，所以不影响运行时。
+     *
+     * 为什么值得：内容寻址的密文让"同一明文 → 同一密文"，产物里看到密文也分不出它来自
+     * 字段初值还是代码里的 LDC——就没法判断 R8 有没有把 ConstantValue 传播到读取点。
+     */
+    fun encrypt(plain: String, key: IntArray, domain: String = ""): String {
         val perStringRandom = SeedRandom.create(
             key[0] xor key[1] xor key[2] xor key[3],
-            "fog-nonce-${plain.hashCode()}",
+            "fog-nonce-${domain}-${plain.hashCode()}",
         )
         val n0 = perStringRandom.nextInt() and 0xFF
         val n1 = perStringRandom.nextInt() and 0xFF

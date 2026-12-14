@@ -47,6 +47,17 @@ public class MainActivity extends Activity {
         }
         long sumMs = (System.nanoTime() - sumStart) / 1_000_000L;
         android.util.Log.i(TAG, "cffsums=" + sumMs + "ms acc=" + sumAcc);
+        // ConstantValue 通道真机探针：字段初值被加密 + <clinit> 还原，反射读必须是明文。
+        // 直接写 ConstantProbe.VALUE 会被 javac 内联成 LDC，测到的是另一条通道。
+        try {
+            String constantValue = ConstantProbe.read();
+            android.util.Log.i(TAG, "const=" + ("constant-field-value-24680".equals(constantValue)
+                    ? "ok:" + constantValue
+                    : "bad:" + constantValue));
+        } catch (Throwable t) {
+            android.util.Log.i(TAG, "const=error:" + t);
+        }
+
         // 字符串加密标记（历史断言：明文不应出现在 APK 里）
         String marker = "molt string fog marker";
         System.out.println(marker);

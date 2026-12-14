@@ -27,14 +27,14 @@ import java.util.zip.ZipOutputStream
  */
 class StringEncryptionLeakCheckTest {
 
-    private fun dexWith(strings: List<String>): ByteArray {
+    private fun dexWith(strings: List<String>, methodName: String = "m"): ByteArray {
         val instructions = mutableListOf<org.jf.dexlib2.iface.instruction.Instruction>()
         strings.forEach { s ->
             instructions += ImmutableInstruction21c(Opcode.CONST_STRING, 0, ImmutableStringReference(s))
         }
         instructions += ImmutableInstruction10x(Opcode.RETURN_VOID)
         val method = ImmutableMethod(
-            "Lp/P;", "m", emptyList(), "V",
+            "Lp/P;", methodName, emptyList(), "V",
             AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
             null, null,
             ImmutableMethodImplementation(1, instructions, emptyList(), emptyList()),
@@ -219,6 +219,57 @@ class StringEncryptionLeakCheckTest {
 
         assertEquals("密文之外还有副本，算覆盖率问题", 1, result.constantValueLeaks)
         assertEquals("但字段初值已经不是明文", 0, result.constantValueStillInStaticValues)
+    }
+
+    /**
+     * 残留要能归因到**类**。
+     *
+     * 只有总数看不出该不该扩加密范围：39 条散在 39 个类，和堆在 2 个类，处理方式完全不同。
+     */
+    @Test
+    fun attributesLeaksToClasses() {
+        val secret = "secret_in_code"
+        val manifest = manifestOf(StringEncryptionLeakCheck.digestOf(secret))
+
+        val result = StringEncryptionLeakCheck.inspect(apk(dexWith(listOf(secret))), manifest)
+
+        assertEquals(mapOf("Lp/P;" to 1), result.leakedByClass)
+    }
+
+    /**
+     * ConstantValue 的密文出现在普通方法里 → 判定为 R8 把初值传播到了读取点。
+     *
+     * 那意味着运行时读到的是密文；这条断言是给新通道配的，防止"加密成功但语义坏了"。
+     */
+    @Test
+    fun detectsConstantPropagationIntoCallsites() {
+        val cipher = "CIPHER-TEXT-ABCDEF"
+        val manifest = StringEncryptionLeakCheck.Manifest(
+            constantCipherDigests = setOf(StringEncryptionLeakCheck.digestOf(cipher)),
+        )
+
+        val result = StringEncryptionLeakCheck.inspect(
+            apk(dexWith(listOf(cipher), methodName = "m")),
+            manifest,
+        )
+
+        assertEquals("方法体里出现密文 = 常量传播", 1, result.cipherOutsideClinit)
+    }
+
+    /** 密文只出现在 `<clinit>` 里（正常）→ 不算传播。 */
+    @Test
+    fun clinitOnlyCipherIsNotPropagation() {
+        val cipher = "CIPHER-TEXT-ABCDEF"
+        val manifest = StringEncryptionLeakCheck.Manifest(
+            constantCipherDigests = setOf(StringEncryptionLeakCheck.digestOf(cipher)),
+        )
+
+        val result = StringEncryptionLeakCheck.inspect(
+            apk(dexWith(listOf(cipher), methodName = "<clinit>")),
+            manifest,
+        )
+
+        assertEquals(0, result.cipherOutsideClinit)
     }
 
     /** 构造带 static 字段常量值的 dex。 */

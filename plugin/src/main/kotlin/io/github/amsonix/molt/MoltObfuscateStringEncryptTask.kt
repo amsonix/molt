@@ -86,6 +86,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
         val plaintexts = linkedSetOf<String>()
         // 其中来自 ConstantValue 通道的那部分：门禁要能单独判定这条通道是否真的生效。
         val constants = linkedSetOf<String>()
+        val constantCiphers = linkedSetOf<String>()
         ZipOutputStream(output.outputStream().buffered()).use { out ->
             fun write(name: String, bytes: ByteArray) {
                 if (!written.add(name)) return
@@ -99,7 +100,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
                     val name = f.relativeTo(dir.asFile).path.replace(File.separatorChar, '/')
                     visited++
                     val bytes = f.readBytes()
-                    val transformed = transformClass(name, bytes, config, plaintexts, constants)
+                    val transformed = transformClass(name, bytes, config, plaintexts, constants, constantCiphers)
                     if (!transformed.contentEquals(bytes)) encrypted++
                     write(name, transformed)
                 }
@@ -115,7 +116,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
                             return@forEach
                         }
                         visited++
-                        val transformed = transformClass(entry.name, bytes, config, plaintexts, constants)
+                        val transformed = transformClass(entry.name, bytes, config, plaintexts, constants, constantCiphers)
                         if (!transformed.contentEquals(bytes)) encrypted++
                         write(entry.name, transformed)
                     }
@@ -127,7 +128,9 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
         manifest.parentFile.mkdirs()
         // 两种通道分开标记：`sv:` 前缀 = 来自 `static final String` 的 ConstantValue。
         // 不带前缀的行仍按原语义解析，旧清单不会被读坏。
-        val lines = plaintexts.map(::digestOf) + constants.map { "sv:" + digestOf(it) }
+        val lines = plaintexts.map(::digestOf) +
+            constants.map { "sv:" + digestOf(it) } +
+            constantCiphers.map { "cv:" + digestOf(it) }
         manifest.writeText(lines.sorted().joinToString("\n"))
         logger.lifecycle(
             "molt: class 层字符串加密 visited=$visited encrypted=$encrypted " +
@@ -146,6 +149,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
         config: StringEncryptionConfig,
         plaintexts: MutableSet<String>,
         constants: MutableSet<String>,
+        constantCiphers: MutableSet<String>,
     ): ByteArray {
         val internalName = name.removeSuffix(".class")
         val enabled = StringEncryptor.shouldEncryptClass("L$internalName;", config)
@@ -158,6 +162,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
         reader.accept(visitor, 0)
         plaintexts += visitor.encryptedPlaintexts
         constants += visitor.encryptedConstants
+        constantCiphers += visitor.encryptedConstantCiphers
         return writer.toByteArray()
     }
 }
