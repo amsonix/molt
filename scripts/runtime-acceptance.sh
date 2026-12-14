@@ -173,6 +173,13 @@ else
     *spi=FAILED*) diagnostic; fail "ServiceLoader 找不到实现（META-INF/services 里的名字被改或实现被删）" ;;
     *) diagnostic; fail "没有 SPI 的日志" ;;
   esac
+  # 运行时按名查找的资源：getIdentifier("app_name") 必须找得到（资源名没被改掉）。
+  case "$log" in
+    *lookup=ok*) ok "getIdentifier 常量资源名被保留（lookup=ok）" ;;
+    *lookup=zero*) diagnostic; fail "getIdentifier 返回 0——资源名被改而扫描器没保留它" ;;
+    *) diagnostic; fail "没有 getIdentifier 探针日志" ;;
+  esac
+
   # ConstantValue 通道：static final String 的初值在构建期被换成密文，<clinit> 里还原。
   # 反射读回来必须是明文——这是唯一能证明"ART 上真的解开了"的断言。
   # ChaCha20 解密成本：每次 d() 的 ns。没有阈值断言（设备差异），只要求报出来。

@@ -57,6 +57,11 @@ public class MainActivity extends Activity {
         long fogNs = System.nanoTime() - fogStart;
         android.util.Log.i(TAG, "fogbench=" + (fogNs / 20000) + "ns acc=" + fogAcc);
 
+        // 运行时按名查找：资源名被混淆改写后 getIdentifier 会返回 0（1.5.0 真实工程就是这样崩的）。
+        // 扫描器应把这些常量名保留原名；这里探针断言 id != 0。
+        int lookupId = getResources().getIdentifier("app_name", "string", getPackageName());
+        android.util.Log.i(TAG, "lookup=" + (lookupId != 0 ? "ok" : "zero"));
+
         // ConstantValue 通道真机探针：字段初值被加密 + <clinit> 还原，反射读必须是明文。
         // 直接写 ConstantProbe.VALUE 会被 javac 内联成 LDC，测到的是另一条通道。
         try {

@@ -89,8 +89,10 @@ MainIconDoKitView.onClick
 - 测试：`RuntimeLookupResourceScannerTest` 5 例（35c/3rc 两种调用形态、夹参数准备指令、
   非 getIdentifier 不误报、空方法）。写测试时发现并修掉一个真 bug：`getIdentifier` 是实例
   方法，`registerC` 是 receiver，资源名在 `registerD`——按"取第一个寄存器"会拿到 `this`。
-- 已知边界：只认编译期常量；**AAB 通道尚未接线**；sample 里没有 `getIdentifier` 调用，
-  因此端到端验证依赖真实工程（历史上 DoKit 那类 SDK）。
+- 已知边界：只认编译期常量；AAB 通道已接线（扫 `base/dex/classes*.dex`，用 `base/resources.pb`
+  反查类型；日志前缀带（AAB））；sample 新增 `getIdentifier("app_name")` 探针 + 验收断言
+  `lookup=ok`——Pixel_4 实测通过（APK，46570 bytes），APK 与 AAB 的构建日志都会打印保留条数。
+  真实工程（DoKit 那类 SDK）的端到端仍未验。
 
 ### 3.3 反向断言（ROADMAP §6 第 1 条，硬门槛）
 

@@ -251,7 +251,10 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
         val keepRules = KeepXmlParser.mergeKeepXmlFiles(keepXmlFiles.files) + attrKeepRules()
         val declaredKeepRules = KeepXmlParser.parseDeclaredKeepXmlFiles(keepXmlFiles.files)
         val inputAab = inputBundle.get().asFile
-        val whiteList = KeepWhitelistConverter.fromKeepResources(keepRules)
+        // AAB 通道：与 APK 同样是"运行期按名查资源"——base/dex 里找 getIdentifier 的常量名，
+        // 再在 base/resources.pb 里反查类型。命中的资源不改名，否则 getIdentifier 返回 0。
+        val runtimeLookupKeep = collectRuntimeLookupKeepResourcesForAab(inputAab)
+        val whiteList = KeepWhitelistConverter.fromKeepResources(keepRules + runtimeLookupKeep)
         val signing = resolveSigning()
         val mappingInput = incrementalMappingFiles.singleFileOrNull()
         val postR8Config = loadPostR8Config()
@@ -395,6 +398,40 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
             taskName = name,
             onWarning = { warning -> logger.warn(warning) },
         )
+
+    private fun collectRuntimeLookupKeepResourcesForAab(
+        aab: File,
+    ): List<io.github.amsonix.molt.internal.keep.KeepXmlParser.KeepResource> {
+        return try {
+            val (names, dexCount) = io.github.amsonix.molt.internal.bundle.RuntimeLookupResourceScanner
+                .scanAab(aab)
+            if (names.isEmpty()) {
+                logger.info("molt: 未发现运行时按名查找的资源（AAB，扫描 $dexCount 个 dex）")
+                return emptyList()
+            }
+            val table = io.github.amsonix.molt.internal.keep.AabResourceKeepVerifier
+                .readResourceTable(aab)
+            val (resolved, unresolved) = io.github.amsonix.molt.internal.bundle.RuntimeLookupResourceScanner
+                .resolveTypes(table, names)
+            val rules = resolved.flatMap { (type, typeNames) ->
+                typeNames.map { io.github.amsonix.molt.internal.keep.KeepXmlParser.KeepResource(type, it) }
+            }
+            logger.lifecycle(
+                "molt: 运行时按名查找的资源（AAB）${names.size} 个（扫描 $dexCount 个 dex），" +
+                    "已保留原名 ${rules.size} 条" +
+                    if (unresolved.isEmpty()) "" else
+                        "；${unresolved.size} 个未能反查类型（可能是动态字符串）: ${unresolved.take(5)}",
+            )
+            rules
+        } catch (e: Exception) {
+            logger.warn(
+                "molt: AAB 运行时资源查找扫描失败，继续构建但不保留这些资源名" +
+                    "（若运行时报 Resources\$NotFoundException，请把它们写入 keep.xml）: ${e.message}",
+            )
+            emptyList()
+        }
+    }
+
 }
 
 @DisableCachingByDefault(because = "Final APK output depends on signing credentials and external build tools")

@@ -18,6 +18,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /**
  * 运行时按名查找资源的扫描。
@@ -37,7 +40,10 @@ class RuntimeLookupResourceScannerTest {
         "I",
     )
 
-    private fun dexWith(instructions: List<org.jf.dexlib2.iface.instruction.Instruction>): DexBackedDexFile {
+    private fun dexWith(instructions: List<org.jf.dexlib2.iface.instruction.Instruction>): DexBackedDexFile =
+        DexBackedDexFile.fromInputStream(null, ByteArrayInputStream(dexBytesWith(instructions)))
+
+    private fun dexBytesWith(instructions: List<org.jf.dexlib2.iface.instruction.Instruction>): ByteArray {
         val method = ImmutableMethod(
             "Lfixture/Probe;",
             "probe",
@@ -62,7 +68,36 @@ class RuntimeLookupResourceScannerTest {
         pool.internClass(classDef)
         val store = org.jf.dexlib2.writer.io.MemoryDataStore()
         pool.writeTo(store)
-        return DexBackedDexFile.fromInputStream(null, ByteArrayInputStream(store.data))
+        return store.data
+    }
+
+    /** AAB 的 dex 在 `base/dex/classes*.dex`，不是 APK 根目录——路径错了就一个名字也扫不到。 */
+    @Test
+    fun scanAabReadsBaseDex() {
+        val bytes = dexBytesWith(
+            listOf(
+                ImmutableInstruction21c(Opcode.CONST_STRING, 0, ImmutableStringReference("dk_category_platform")),
+                ImmutableInstruction35c(
+                    Opcode.INVOKE_VIRTUAL,
+                    3,
+                    1, 0, 0, 0, 0,
+                    identifierRef,
+                ),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+        )
+        val aab = File.createTempFile("app", ".aab")
+        aab.deleteOnExit()
+        ZipOutputStream(aab.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("base/dex/classes.dex"))
+            zip.write(bytes)
+            zip.closeEntry()
+        }
+
+        val (names, dexCount) = RuntimeLookupResourceScanner.scanAab(aab)
+
+        assertEquals(1, dexCount)
+        assertEquals(setOf("dk_category_platform"), names)
     }
 
     @Test

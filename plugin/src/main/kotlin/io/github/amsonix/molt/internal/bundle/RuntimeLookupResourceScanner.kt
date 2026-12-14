@@ -63,6 +63,24 @@ internal object RuntimeLookupResourceScanner {
         return names to dexCount
     }
 
+    /**
+     * 从 AAB 里读出 dex 并扫描。AAB 的 dex 在 `base/dex/classes*.dex`，不是 APK 的根目录。
+     */
+    fun scanAab(aab: File): Pair<Set<String>, Int> {
+        val names = linkedSetOf<String>()
+        var dexCount = 0
+        ZipFile(aab).use { zip ->
+            zip.entries().asSequence()
+                .filter { !it.isDirectory && it.name.matches(Regex("""base/dex/classes\d*\.dex""")) }
+                .forEach { entry ->
+                    val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                    dexCount++
+                    names += scanDex(DexBackedDexFile.fromInputStream(null, bytes.inputStream()))
+                }
+        }
+        return names to dexCount
+    }
+
     fun scanDex(dexFile: DexBackedDexFile): Set<String> {
         val names = linkedSetOf<String>()
         for (classDef in dexFile.classes) {

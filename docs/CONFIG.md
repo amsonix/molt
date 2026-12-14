@@ -108,12 +108,12 @@ Compile-time resource overlay (image rewrite, XML injection, etc.).
 >
 > Cost: roughly +1–2% size. Without it, crash stack traces cannot be mapped back to source.
 
-> **Automatic keep for runtime lookups (APK channel).** Before renaming, molt scans the APK's
+> **Automatic keep for runtime lookups (APK and AAB channels).** Before renaming, molt scans the
 > dex for `Resources.getIdentifier("...")` call sites and keeps the matching resource names
-> (resolved against `resources.arsc` so the type is known). Without this, such lookups return 0
-> after renaming and the caller crashes with `Resources$NotFoundException` (see PLAN-1.6 §3).
-> Scope: only **compile-time constant** arguments are detectable, only the APK channel is wired,
-> and a scan failure degrades to a warning rather than failing the build.
+> (resolved against `resources.arsc` for APKs, `base/resources.pb` for AABs, so the type is known).
+> Without this, such lookups return 0 after renaming and the caller crashes with
+> `Resources$NotFoundException` (see PLAN-1.6 §3). Scope: only **compile-time constant** arguments
+> are detectable, and a scan failure degrades to a warning rather than failing the build.
 >
 > **Note (runtime name lookups):** resource-name obfuscation renames entries in the final `resources.arsc`.
 > Libraries that resolve resources **by name at runtime** (`Resources.getIdentifier("...")`, e.g. the DoKit tool panel)
