@@ -3,11 +3,16 @@ package io.github.amsonix.molt.internal.transform
 import io.github.amsonix.molt.internal.bundle.DexPerturbationConfig
 import io.github.amsonix.molt.internal.util.SeedRandom
 import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.FieldVisitor
 import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes.ACC_ABSTRACT
+import org.objectweb.asm.Opcodes.ACC_FINAL
 import org.objectweb.asm.Opcodes.ACC_NATIVE
+import org.objectweb.asm.Opcodes.ACC_STATIC
 import org.objectweb.asm.Opcodes.ASM9
 import org.objectweb.asm.Opcodes.INVOKESTATIC
+import org.objectweb.asm.Opcodes.PUTSTATIC
+import org.objectweb.asm.Opcodes.RETURN
 import org.objectweb.asm.Opcodes.INVOKEVIRTUAL
 import org.objectweb.asm.Opcodes.NOP
 import org.objectweb.asm.Opcodes.POP
@@ -35,6 +40,15 @@ internal class StringEncryptVisitor(
      * （密文同样满足规则），又会漏掉被"纯标识符"规则排除的明文。
      */
     val encryptedPlaintexts = linkedSetOf<String>()
+
+    /**
+     * 其中走 **ConstantValue 通道**（`static final String` 字段初值）的那部分。
+     *
+     * 门禁必须单独认这一类：它们的明文如果还在产物里，说明**这条通道本身没生效**
+     * （实现写在死层、被过滤、R8 又把它变回常量……），而不是"某个依赖库里也有同样的
+     * 字符串"这种覆盖率问题。两类混在一起报，真问题就会被噪音埋掉。
+     */
+    val encryptedConstants = linkedSetOf<String>()
     private val keepStrings = config.keepStrings
     private val fogOwner = fogDescriptor.removePrefix("L").removeSuffix(";")
     private val enabled = enabledForClass
@@ -48,6 +62,58 @@ internal class StringEncryptVisitor(
         decryptVariants = config.decryptVariants,
     )
 
+    /**
+     * `static final String` 的 ConstantValue 通道：字段名 -> 密文。
+     *
+     * 这类字段的初值存在 class 文件的 `ConstantValue` 属性里（R8 之后是 dex 的
+     * `static_values`），**不在任何方法体中**，所以下面的 LDC 扫描碰不到它——
+     * 这正是 D4 曾经漏掉的那条通道。
+     *
+     * class 文件里字段先于方法出现，所以填完这个表之后 `visitMethod("<clinit>")`
+     * 才会被调用，还原代码可以安全地依赖它已就绪。
+     */
+    private val constantTargets = LinkedHashMap<String, String>()
+    private var clinitVisited = false
+    private var ownerInternalName: String? = null
+
+    override fun visit(
+        version: Int,
+        access: Int,
+        name: String,
+        signature: String?,
+        superName: String?,
+        interfaces: Array<out String>?,
+    ) {
+        // <clinit> 里的 PUTSTATIC 需要本类名。
+        ownerInternalName = name
+        super.visit(version, access, name, signature, superName, interfaces)
+    }
+
+    override fun visitField(
+        access: Int,
+        name: String?,
+        descriptor: String?,
+        signature: String?,
+        value: Any?,
+    ): FieldVisitor? {
+        val fieldName = name ?: return super.visitField(access, name, descriptor, signature, value)
+        if (enabled
+            && value is String
+            && descriptor == "Ljava/lang/String;"
+            && access and ACC_STATIC != 0
+            && access and ACC_FINAL != 0
+            && StringEncryptor.shouldEncrypt(value, filterConfig)
+        ) {
+            val cipher = StringEncryptor.encrypt(value, key)
+            encryptedPlaintexts += value
+            encryptedConstants += value
+            constantTargets[fieldName] = cipher
+            // 初值换密文：产物里只剩密文，运行时由 <clinit> 还原。
+            return super.visitField(access, fieldName, descriptor, signature, cipher)
+        }
+        return super.visitField(access, fieldName, descriptor, signature, value)
+    }
+
     override fun visitMethod(
         access: Int,
         name: String?,
@@ -56,7 +122,9 @@ internal class StringEncryptVisitor(
         exceptions: Array<out String?>?,
     ): MethodVisitor? {
         val mv = super.visitMethod(access, name, descriptor, signature, exceptions) ?: return null
+        if (name == "<clinit>") clinitVisited = true
         if (!enabled || access and (ACC_ABSTRACT or ACC_NATIVE) != 0) return mv
+        val isClinit = name == "<clinit>"
         return object : MethodVisitor(ASM9, mv) {
             override fun visitLdcInsn(value: Any?) {
                 if (value is String && StringEncryptor.shouldEncrypt(value, filterConfig)) {
@@ -75,6 +143,43 @@ internal class StringEncryptVisitor(
                     super.visitLdcInsn(value)
                 }
             }
+
+            override fun visitInsn(opcode: Int) {
+                // 初值还原必须在 <clinit> 返回之前完成。有多个 return 出口时每个都插：
+                // putstatic 到本类的 static final 字段在 <clinit> 内合法且可重复，代价可忽略。
+                if (isClinit && opcode == RETURN) emitConstantRestores(mv)
+                super.visitInsn(opcode)
+            }
+        }
+    }
+
+    override fun visitEnd() {
+        // 类没有 <clinit> 时要新建一个——否则字段值停在密文上，语义直接错。
+        if (enabled && !clinitVisited && constantTargets.isNotEmpty()) {
+            val mv = super.visitMethod(ACC_STATIC, "<clinit>", "()V", null, null)
+            mv.visitCode()
+            emitConstantRestores(mv)
+            mv.visitInsn(RETURN)
+            mv.visitMaxs(0, 0)
+            mv.visitEnd()
+        }
+        super.visitEnd()
+    }
+
+    /** 在 `<clinit>` 里补上 `字段 = d("<密文>")`。直接写底层 mv，避免被上面的 LDC 钩子二次加密。 */
+    private fun emitConstantRestores(mv: MethodVisitor) {
+        if (constantTargets.isEmpty()) return
+        val owner = ownerInternalName ?: return
+        for ((fieldName, cipher) in constantTargets) {
+            mv.visitLdcInsn(cipher)
+            mv.visitMethodInsn(
+                INVOKESTATIC,
+                fogOwner,
+                StringEncryptor.decryptMethodName(cipher, decryptVariants),
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                false,
+            )
+            mv.visitFieldInsn(PUTSTATIC, owner, fieldName, "Ljava/lang/String;")
         }
     }
 }

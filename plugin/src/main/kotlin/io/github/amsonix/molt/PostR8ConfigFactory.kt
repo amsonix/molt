@@ -3,9 +3,6 @@ package io.github.amsonix.molt
 import io.github.amsonix.molt.internal.bundle.AssetsEncryptConfig
 import io.github.amsonix.molt.internal.bundle.DexControlFlowConfig
 import io.github.amsonix.molt.internal.bundle.DexPerturbationConfig
-import io.github.amsonix.molt.internal.transform.StringEncryptor
-import io.github.amsonix.molt.internal.transform.StringEncryptionConfig
-import io.github.amsonix.molt.internal.transform.StringEncryptConfigFactory
 import io.github.amsonix.molt.internal.bundle.ZipPostR8RenameProcessor
 import io.github.amsonix.molt.internal.mapping.R8MappingAliasExpander
 import io.github.amsonix.molt.internal.rename.RenameMapping
@@ -116,35 +113,10 @@ internal object PostR8ConfigFactory {
         )
     }
 
-    private fun buildStringEncryptConfig(
-        inputs: PostR8ConfigInputs,
-        seed: Int,
-        taskName: String,
-        onWarning: (String) -> Unit,
-    ): StringEncryptionConfig? {
-        if (!inputs.stringEncryptEnabled.get()) return null
-        val r8Mapping = inputs.r8MappingFile.orNull?.asFile?.takeIf { it.isFile }
-        if (r8Mapping == null) {
-            onWarning(
-                "$taskName: stringEncrypt enabled but R8 mapping missing " +
-                    "(minifyEnabled=false?); skip string encryption",
-            )
-            return null
-        }
-        val prefixes = inputs.projectPackagePrefixes.get()
-        return StringEncryptionConfig(
-            fogDescriptor = inputs.fogDescriptor.get(),
-            key = StringEncryptor.deriveKey(seed),
-            encryptableR8Types = StringEncryptConfigFactory.buildEncryptableR8Types(
-                r8MappingFile = r8Mapping,
-                projectPackagePrefixes = prefixes,
-                excludeClassPatterns = inputs.stringEncryptExcludePatterns.get(),
-            ),
-            projectPackagePrefixes = prefixes,
-            excludeClassPatterns = inputs.stringEncryptExcludePatterns.get(),
-            keepStrings = inputs.stringEncryptKeepStrings.get().map(::Regex),
-        )
-    }
+    // 这里曾有 buildStringEncryptConfig()：post-R8 的 dex 层字符串加密配置。
+    // 12-09 迁到 class 层（MoltObfuscateStringEncryptTask）后 build() 传 null，
+    // 它成了零调用方的死代码——而 D4 的 ConstantValue 通道曾被写进它下游，永远不执行。
+    // 删除是为了让"通道在哪一层"只有一个答案。
 
     private fun requireR8MappingFile(inputs: PostR8ConfigInputs, taskName: String): File? {
         val required = inputs.componentRenameEnabled.get() || inputs.viewRenameEnabled.get()

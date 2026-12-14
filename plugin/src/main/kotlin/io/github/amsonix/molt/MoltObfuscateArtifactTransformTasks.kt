@@ -542,6 +542,18 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
     @get:Internal
     abstract val stringEncryptManifest: RegularFileProperty
 
+    /**
+     * ConstantValue 通道的**产物级**门禁：清单里走 `static final String` 初值加密的明文，
+     * 如果还能在产物的 `static_values` 里读到，就让构建失败。
+     *
+     * 为什么要单独一个开关：这条通道最容易"看起来做了、其实没跑"——D4 的上一版把实现写在
+     * 一个十二天前就不再执行的层里，单测全绿、明文也确实消失（那是另一条通道的功劳），
+     * 直到加探针才发现通道根本没运行。默认关闭（对真实工程可能误伤：依赖库里有同值常量），
+     * 由 CI/回归夹具用 `molt.failOnConstantValueLeak=true` 打开。
+     */
+    @get:Input
+    abstract val failOnConstantValueLeak: Property<Boolean>
+
     @get:Input
     abstract val stringEncryptEnabled: Property<Boolean>
 
@@ -794,6 +806,7 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
             manifest = io.github.amsonix.molt.internal.bundle.StringEncryptionLeakCheck
                 .readManifest(stringEncryptManifest.orNull?.asFile),
             logger = logger,
+            failOnConstantValueLeak = failOnConstantValueLeak.get(),
         )
         logger.lifecycle("$name: apk=$outputApk")
     }
@@ -1025,23 +1038,37 @@ internal fun warnIfCrashDebugInfoMissing(
  */
 internal fun warnIfStringEncryptionLeaks(
     apk: File,
-    manifest: Set<String>,
+    manifest: io.github.amsonix.molt.internal.bundle.StringEncryptionLeakCheck.Manifest,
     logger: org.gradle.api.logging.Logger,
+    failOnConstantValueLeak: Boolean = false,
 ) {
-    if (manifest.isEmpty()) return
+    if (manifest.isEmpty) return
     val result = io.github.amsonix.molt.internal.bundle.StringEncryptionLeakCheck.inspect(apk, manifest)
     if (result.isClean) {
         logger.lifecycle(
             "molt: 字符串加密自检：${manifest.size} 条已加密明文均未在产物中残留" +
                 "（扫描 ${result.scanned} 条字符串）",
         )
-        return
+    } else {
+        logger.lifecycle(
+            "molt: 字符串加密自检：${manifest.size} 条已加密明文中，${result.leakedDigests.size} 条仍能在产物" +
+                "中找到明文（扫描 ${result.scanned} 条）。\n" +
+                "      其中 ${result.leakedFromStaticValues} 条来自 static_values，" +
+                "${result.leakedFromOther} 条来自其他位置（通常是加密范围外的类里的同值副本）。\n" +
+                "      其中走 ConstantValue 通道的 ${result.constantValueLeaks} 条有副本" +
+                "（仍留在 static_values 里的 ${result.constantValueStillInStaticValues} 条是通道失效）。",
+        )
     }
-    logger.lifecycle(
-        "molt: 字符串加密自检：${manifest.size} 条已加密明文中，${result.leakedDigests.size} 条仍能在产物" +
-            "中找到明文（扫描 ${result.scanned} 条）。\n" +
-            "      其中 ${result.leakedFromStaticValues} 条来自 static_values" +
-            "（static final String 的 ConstantValue，已知缺口见 D4），" +
-            "${result.leakedFromOther} 条来自其他位置（通常是加密范围外的类里的同值副本）。",
-    )
+    // 这条不是覆盖率问题：加密端已经认定该字段的初值要被换掉，产物里却还能按初值读到——
+    // 只能是通道没运行。D4 上一版就是这样绿着过的，所以给它一个能拦住构建的判定。
+    if (result.constantValueStillInStaticValues > 0) {
+        val message = "molt: ConstantValue 通道没有生效——${result.constantValueStillInStaticValues} 条" +
+            "本该被加密的 `static final String` 初值仍留在产物的 static_values 里。\n" +
+            "      常见原因：实现写在了不再执行的层、类被过滤掉、或 R8 把字段又还原成了常量。\n" +
+            "      排查：在产物 dex 里找该字段的 ConstantValue；确认它有 <clinit> 且调用了 Fog.d。"
+        if (failOnConstantValueLeak) {
+            throw org.gradle.api.GradleException(message)
+        }
+        logger.warn(message)
+    }
 }

@@ -84,6 +84,8 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
         var visited = 0
         val written = HashSet<String>()
         val plaintexts = linkedSetOf<String>()
+        // 其中来自 ConstantValue 通道的那部分：门禁要能单独判定这条通道是否真的生效。
+        val constants = linkedSetOf<String>()
         ZipOutputStream(output.outputStream().buffered()).use { out ->
             fun write(name: String, bytes: ByteArray) {
                 if (!written.add(name)) return
@@ -97,7 +99,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
                     val name = f.relativeTo(dir.asFile).path.replace(File.separatorChar, '/')
                     visited++
                     val bytes = f.readBytes()
-                    val transformed = transformClass(name, bytes, config, plaintexts)
+                    val transformed = transformClass(name, bytes, config, plaintexts, constants)
                     if (!transformed.contentEquals(bytes)) encrypted++
                     write(name, transformed)
                 }
@@ -113,7 +115,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
                             return@forEach
                         }
                         visited++
-                        val transformed = transformClass(entry.name, bytes, config, plaintexts)
+                        val transformed = transformClass(entry.name, bytes, config, plaintexts, constants)
                         if (!transformed.contentEquals(bytes)) encrypted++
                         write(entry.name, transformed)
                     }
@@ -123,10 +125,13 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
         // 清单只落摘要：门禁需要的是"这条明文是否还在产物里"，不需要明文本身。
         val manifest = plaintextDigestManifest.get().asFile
         manifest.parentFile.mkdirs()
-        manifest.writeText(plaintexts.map(::digestOf).sorted().joinToString("\n"))
+        // 两种通道分开标记：`sv:` 前缀 = 来自 `static final String` 的 ConstantValue。
+        // 不带前缀的行仍按原语义解析，旧清单不会被读坏。
+        val lines = plaintexts.map(::digestOf) + constants.map { "sv:" + digestOf(it) }
+        manifest.writeText(lines.sorted().joinToString("\n"))
         logger.lifecycle(
             "molt: class 层字符串加密 visited=$visited encrypted=$encrypted " +
-                "distinct=${plaintexts.size} manifest=${manifest.name}",
+                "distinct=${plaintexts.size} constants=${constants.size} manifest=${manifest.name}",
         )
     }
 
@@ -140,6 +145,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
         bytes: ByteArray,
         config: StringEncryptionConfig,
         plaintexts: MutableSet<String>,
+        constants: MutableSet<String>,
     ): ByteArray {
         val internalName = name.removeSuffix(".class")
         val enabled = StringEncryptor.shouldEncryptClass("L$internalName;", config)
@@ -151,6 +157,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
         val visitor = StringEncryptVisitor(writer, config, config.fogDescriptor, enabled)
         reader.accept(visitor, 0)
         plaintexts += visitor.encryptedPlaintexts
+        constants += visitor.encryptedConstants
         return writer.toByteArray()
     }
 }

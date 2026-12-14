@@ -266,9 +266,11 @@ ${fogDecryptMethodSource(key, seed, variants)}
             direct,
             virtual,
         )
-        // 第二条通道：`static final String` 的 ConstantValue 存在 static_values 里，
-        // 不在指令流中，上面的 const-string 扫描碰不到它。
-        return StaticStringValueEncryptor.rewrite(withStrings, config) ?: withStrings
+        // `static final String` 的 ConstantValue 通道**不在这里**：它在 R8 之前的 class 层
+        // （[StringEncryptVisitor.visitField]）处理——初值换密文 + `<clinit>` 还原。
+        // 曾经在这里写过一份 dex 层实现，但这条路径在 12-09 迁到 class 层后就不再被调用
+        // （PostR8ConfigFactory 传 null），单测全绿而产物完全没变化。一条通道只能有一个实现处。
+        return withStrings
     }
 
     private fun rewriteMethod(method: Method, config: StringEncryptionConfig): Method {

@@ -575,6 +575,13 @@ internal object MoltObfuscateVariantWiring {
                         "intermediates/molt-strenc/${variant.name}/plaintext-digests.txt",
                     ),
                 )
+                // ConstantValue 通道的产物级门禁：默认关，CI/回归夹具用
+                // `molt.failOnConstantValueLeak=true` 打开（见 sample/gradle.properties）。
+                failOnConstantValueLeak.set(
+                    project.providers.gradleProperty("molt.failOnConstantValueLeak")
+                        .map { it.toBoolean() }
+                        .orElse(false),
+                )
                 if (variantSettings.componentRenameEnabled || variantSettings.viewRenameEnabled) {
                     dependsOn(mergeTask)
                 }

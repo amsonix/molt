@@ -63,11 +63,16 @@ class StringEncryptionLeakCheckTest {
         return f
     }
 
+
+    /** 构造清单：不带 `sv:` 前缀 = 指令流通道。 */
+    private fun manifestOf(vararg digests: String): StringEncryptionLeakCheck.Manifest =
+        StringEncryptionLeakCheck.Manifest(digests.toSet())
+
     /** 加密清单里的明文仍以原样留在产物里 → 必须报出来。 */
     @Test
     fun reportsPlaintextListedAsEncrypted() {
         val secret = "api_secret_key"
-        val manifest = setOf(StringEncryptionLeakCheck.digestOf(secret))
+        val manifest = manifestOf(StringEncryptionLeakCheck.digestOf(secret))
 
         val result = StringEncryptionLeakCheck.inspect(apk(dexWith(listOf(secret))), manifest)
 
@@ -84,7 +89,7 @@ class StringEncryptionLeakCheckTest {
     @Test
     fun ciphertextIsNeverReported() {
         val cipher = "\u0001\u0002\u0003\u0004ahovcjqxelszgnubipwd"
-        val manifest = setOf(StringEncryptionLeakCheck.digestOf("api_secret_key"))
+        val manifest = manifestOf(StringEncryptionLeakCheck.digestOf("api_secret_key"))
 
         val result = StringEncryptionLeakCheck.inspect(apk(dexWith(listOf(cipher))), manifest)
 
@@ -94,7 +99,7 @@ class StringEncryptionLeakCheckTest {
     /** 明文已全部被替换成密文（正常情况）→ 静默。 */
     @Test
     fun cleanWhenNoPlaintextRemains() {
-        val manifest = setOf(
+        val manifest = manifestOf(
             StringEncryptionLeakCheck.digestOf("first_secret"),
             StringEncryptionLeakCheck.digestOf("second_secret"),
         )
@@ -107,7 +112,7 @@ class StringEncryptionLeakCheckTest {
     /** 空清单（没开字符串加密）时不做任何判断，也不误报。 */
     @Test
     fun emptyManifestSkipsCheck() {
-        val result = StringEncryptionLeakCheck.inspect(apk(dexWith(listOf("api_secret_key"))), emptySet())
+        val result = StringEncryptionLeakCheck.inspect(apk(dexWith(listOf("api_secret_key"))), manifestOf())
 
         assertTrue(result.isClean)
         assertEquals(0, result.scanned)
@@ -118,7 +123,7 @@ class StringEncryptionLeakCheckTest {
     fun scansAllDexFiles() {
         val a = "first_secret"
         val b = "second_secret"
-        val manifest = setOf(
+        val manifest = manifestOf(
             StringEncryptionLeakCheck.digestOf(a),
             StringEncryptionLeakCheck.digestOf(b),
         )
@@ -141,10 +146,10 @@ class StringEncryptionLeakCheckTest {
 
         val parsed = StringEncryptionLeakCheck.readManifest(f)
 
-        assertTrue("合法摘要应在结果里", good in parsed)
-        assertEquals("噪声行应被忽略", 2, parsed.size)
-        assertTrue("缺失文件返回空集", StringEncryptionLeakCheck.readManifest(null).isEmpty())
-        assertTrue(StringEncryptionLeakCheck.readManifest(File("/nonexistent")).isEmpty())
+        assertTrue("合法摘要应在结果里", good in parsed.all)
+        assertEquals("噪声行应被忽略", 2, parsed.all.size)
+        assertTrue("缺失文件返回空集", StringEncryptionLeakCheck.readManifest(null).isEmpty)
+        assertTrue(StringEncryptionLeakCheck.readManifest(File("/nonexistent")).isEmpty)
     }
 
     /** 坏文件安静退出，不抛异常也不误报。 */
@@ -153,7 +158,7 @@ class StringEncryptionLeakCheckTest {
         val broken = File.createTempFile("broken", ".apk")
         broken.deleteOnExit()
         broken.writeText("not a zip")
-        val manifest = setOf(StringEncryptionLeakCheck.digestOf("api_secret_key"))
+        val manifest = manifestOf(StringEncryptionLeakCheck.digestOf("api_secret_key"))
 
         assertTrue(StringEncryptionLeakCheck.inspect(broken, manifest).isClean)
         assertTrue(StringEncryptionLeakCheck.inspect(null, manifest).isClean)
@@ -169,7 +174,7 @@ class StringEncryptionLeakCheckTest {
         val fromField = "secret_from_field"
         val fromCode = "secret_from_code"
         val dex = dexWithFieldValue(fieldValue = fromField, poolStrings = listOf(fromField, fromCode))
-        val manifest = setOf(
+        val manifest = manifestOf(
             StringEncryptionLeakCheck.digestOf(fromField),
             StringEncryptionLeakCheck.digestOf(fromCode),
         )
@@ -179,6 +184,41 @@ class StringEncryptionLeakCheckTest {
         assertEquals("两条都应命中", 2, result.leakedDigests.size)
         assertEquals("其中一条来自 static_values", 1, result.leakedFromStaticValues)
         assertEquals("另一条来自其他位置", 1, result.leakedFromOther)
+    }
+
+    /**
+     * 走 ConstantValue 通道的明文仍以字段初值存在 → 必须单独报出来。
+     *
+     * 这一类不是覆盖率噪音：加密端已经认定该字段的初值要被换掉，产物里却还能按初值读到，
+     * 只能是这条通道没运行。D4 上一版就是这样"绿着过"的。
+     */
+    @Test
+    fun flagsConstantValueChannelLeak() {
+        val fieldSecret = "constant_from_field"
+        val dex = dexWithFieldValue(fieldValue = fieldSecret, poolStrings = listOf(fieldSecret))
+        val manifest = StringEncryptionLeakCheck.Manifest(
+            constantValueDigests = setOf(StringEncryptionLeakCheck.digestOf(fieldSecret)),
+        )
+
+        val result = StringEncryptionLeakCheck.inspect(apk(dex), manifest)
+
+        assertEquals(1, result.constantValueLeaks)
+        assertEquals("初值还是明文才算通道失效", 1, result.constantValueStillInStaticValues)
+    }
+
+    /** 字段初值已换成密文 → 不算 ConstantValue 通道失效（哪怕别处还有副本）。 */
+    @Test
+    fun constantValueChannelIsCleanWhenFieldValueBecameCipher() {
+        val fieldSecret = "constant_from_field"
+        val dex = dexWithFieldValue(fieldValue = "ciphertext", poolStrings = listOf(fieldSecret))
+        val manifest = StringEncryptionLeakCheck.Manifest(
+            constantValueDigests = setOf(StringEncryptionLeakCheck.digestOf(fieldSecret)),
+        )
+
+        val result = StringEncryptionLeakCheck.inspect(apk(dex), manifest)
+
+        assertEquals("密文之外还有副本，算覆盖率问题", 1, result.constantValueLeaks)
+        assertEquals("但字段初值已经不是明文", 0, result.constantValueStillInStaticValues)
     }
 
     /** 构造带 static 字段常量值的 dex。 */

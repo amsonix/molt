@@ -48,3 +48,18 @@ sample 里只有 1 个，不具代表性。
 **解阻条件**：在真实工程上统计 `static final String` 的比例与敏感性。
 - < 1% → 保持 C，结案；
 - 10%+ → 重新评估 A（改 ConstantValue + `<clinit>` 解密 + 阻止内联）或 B（R8 后 dex 层处理）。
+
+## 后续（2026-12-14，本决策已被推翻并落地）
+
+**C 已不成立**：竞品（DexGuard / Codename One / St3ix）都做了 ConstantValue 通道，
+"内联解决不了"只对一半——调用点由 `const-string` 通道覆盖，字段初值单独处理。
+
+最终实现放在 **class 层**（R8 之前，`StringEncryptVisitor.visitField`）：初值换密文 +
+`<clinit>` 还原，没有 `<clinit>` 就新建。
+
+中途踩的坑：第一版写进了 **post-R8 的 dex 层**，而字符串加密在 12-09 已迁到 class 层，
+那个入口的 `stringConfig` 被硬写 `null`——**代码从未执行**。6 例单测全绿、探针明文也
+"消失"，但那是 `const-string` 通道的功劳。详见 `docs/RESEARCH.zh.md` §6.4。
+
+现状：`CffProbe.ORPHAN_CONSTANT`（无调用点）明文 **0 次**；产物级门禁
+`molt.failOnConstantValueLeak=true` 会在该通道失效时让构建失败。

@@ -19,7 +19,7 @@
 | 6 | 全池匹配只能做诊断，做 fail 必误报 | **采纳** | 【文档】 |
 | 7 | **字符统计不能做门禁**（对 molt 恒判"未加密"） | **否决** | 【实测】+【推断】 |
 | 8 | 日志计数不是证据（UP-TO-DATE 时不打印） | **采纳** | 【文档】 |
-| 9 | `static final String` 完全没被加密（无 `visitField`） | **采纳** | 【实测】 |
+| 9 | `static final String` 完全没被加密（无 `visitField`） | **已解决**（12-14，见 §6.4：class 层 ConstantValue 通道 + 门禁） | 【实测】 |
 | 10 | 加密粒度：per-class 独立随机 key 优于现状 per-app | **采纳** | 【实测】 |
 | 11 | `d0..dN` 同体轮换没有实质收益 | **否决** | 【推断】 |
 | 12 | 全量 per-site（+328 B/串）不划算 | **否决** | 【实测】 |
@@ -133,10 +133,10 @@ gate task 每次跑，key = `SHA256(排序后的各 dex 哈希 + 配置摘要 + 
 
 | 缺口 | 事实 | 后果 |
 |---|---|---|
-| `static final String` 未加密 | `ClassTransformVisitors` 只有 `visitMethod`/`visitCode`/`visitLdcInsn`，**没有 `visitField`** | 明文留在 `static_values`，门禁一扫就红 |
+| `static final String` 未加密 | `ClassTransformVisitors` 只有 `visitMethod`/`visitCode`/`visitLdcInsn`，**没有 `visitField`**（12-14 已补，见 §6.4） | 明文留在 `static_values`，门禁一扫就红 |
 | URL/路径按策略不加密 | `StringEncryption.kt:237` | 报告**不得**声称"端点不可读" |
 
-第一个不能靠"补个 `visitField`"解决（见 §3.4）。
+第一个最终就是靠 `visitField` 解决的——当初判断"不能靠补 `visitField`"是错的（见 §3.4 与 §6.4）。
 
 ---
 
@@ -356,18 +356,26 @@ dexControlFlow.enabled.set(!project.hasProperty('noControlFlow'))   // 默认 tr
 **现在的实现**：字段初值换成密文，`<clinit>` 末尾插入 `字段 = d("<密文>")`，
 类没有 `<clinit>` 就新建。
 
-**仍然存在的局限（必须让用户知道）**：
+**第一版实现是错的（12-14 当天撤回）**：它被写进了 post-R8 的 dex 层
+（`StaticStringValueEncryptor`），而字符串加密在 12-09 就迁到了 R8 之前的 class 层——
+那个入口的 `stringConfig` 被硬写 `null`，**整段代码从未执行过**。6 个单测全绿，
+`sample` 里探针明文也确实消失了，但那是另一条通道（`const-string`）的功劳。
+
+**现在的位置**：class 层的 `StringEncryptVisitor.visitField` —— 字段初值换密文，
+`<clinit>` 里插 `字段 = d("<密文>")`，类没有 `<clinit>` 就新建。
 
 | 项 | 状态 |
 |---|---|
-| 字段初值通道 | ✅ 已实现，6 例单测 |
-| 调用点通道 | ✅ 原有实现 |
-| **单独归因** | ❌ 两条通道混在一起，无法证明哪条生效 |
-| 启动开销 | ❌ `<clinit>` 里多了 N 次解密调用，未测 |
+| 字段初值通道 | ✅ 在 class 层，R8 之前处理 |
+| 单独归因 | ✅ `CffProbe.ORPHAN_CONSTANT`（无调用点）明文 **0 次** |
+| 运行时正确性 | ✅ 单测里真正加载改写后的类、反射读回明文（`StaticConstantRuntimeTest`） |
+| 产物级门禁 | ✅ 清单用 `sv:` 标记该通道；仍留在 `static_values` 里即失败（`molt.failOnConstantValueLeak`） |
+| 启动开销 | ❌ `<clinit>` 多 N 次解密，未测 |
 | 真机 | ❌ 未验 |
 
-**单独归因怎么补**：需要一个"字段存在、但没有任何调用点"的样本——这样 R8 不会内联，
-只能靠 `static_values` 通道处理。这个夹具还没加。
+**为什么会有这次事故**：两条通道、两个层、三次迁移，任何一个断点都不会让测试变红。
+控制成本的不是"多写测试"，而是**一条通道只允许有一个实现处**——所以旧的 dex 层实现
+连同零调用方的 `buildStringEncryptConfig()` 一起删了，只留 class 层这一份。
 
 ## 7. 待定项与解阻条件
 
@@ -376,7 +384,7 @@ dexControlFlow.enabled.set(!project.hasProperty('noControlFlow'))   // 默认 tr
 | D1 字符串加密分化方案 | 需要 R4：放弃字符串池去重的**真实工程实测** |
 | D2 CFF 加固档位 | R5 已解阻；需先解决寄存器配额问题（§4.3） |
 | D3 工程化三项顺序 | 需要 R6：`-applymapping` × AGP 9.1 默认重打包、资源名改写 × optimized resource shrinking |
-| D4 `static final String` 策略 | 需要先确认"能否在不破坏常量内联的前提下加密" |
+| D4 `static final String` 策略 | 已解阻：class 层 ConstantValue 通道 + 产物级门禁；剩真机与启动开销未验 |
 | AGP 9.x 交互（#26） | 需要实测两个组合：`-applymapping` × 默认 `repackageclasses`、资源名改写 × `optimized resource shrinking` |
 
 ---
