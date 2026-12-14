@@ -376,6 +376,15 @@ abstract class StringEncryptExtension @Inject constructor(
 
     /** 字符串内容正则白名单；匹配的字符串不加密（如反射目标、SDK 约定格式）。 */
     val keepStrings: ListProperty<String> = project.objects.listProperty(String::class.java)
+
+    /**
+     * 解密入口数量。默认 4：生成 `d0..d3`，调用点按密文哈希分配。
+     *
+     * 目的：hook 一个解密方法只拿到约 1/N 的调用点与密文，而不是全部。
+     * 代价：每个入口一份方法体；入口名由 `decryptMethodName()` 生成，**生成端（Fog 源码）
+     * 与调用端必须同一个值**，算错就是全应用 `NoSuchMethodError`——已真机验证。
+     */
+    val decryptVariants: Property<Int> = project.objects.property(Int::class.java).convention(4)
 }
 
 abstract class StringEncryptVariantOverrideExtension @Inject constructor(

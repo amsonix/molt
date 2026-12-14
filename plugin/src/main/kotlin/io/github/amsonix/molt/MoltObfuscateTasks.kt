@@ -250,6 +250,10 @@ abstract class MoltObfuscateGenerateFogTask : DefaultTask() {
     @get:Input
     abstract val applicationId: Property<String>
 
+    /** 解密入口数；必须与加密任务（MoltObfuscateStringEncryptTask）用同一个值。 */
+    @get:Input
+    abstract val decryptVariants: Property<Int>
+
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
 
@@ -277,6 +281,7 @@ abstract class MoltObfuscateGenerateFogTask : DefaultTask() {
                 applicationId = applicationId.get(),
                 key = io.github.amsonix.molt.internal.transform.StringEncryptor.deriveKey(fogSeed),
                 seed = fogSeed,
+                variants = decryptVariants.get().coerceIn(1, 64),
             ),
         )
     }

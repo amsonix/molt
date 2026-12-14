@@ -202,12 +202,17 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 `Integer.rotateLeft(A[i] ^ B[i], C[i] & 31)` 组合还原。静态 dump 得到的是三条互不相关的数组，
 还需要理解并实现组合逻辑才能还原。
 
-> > **已知限制：`static final String`。** 它的 `ConstantValue` 不会被加密。javac 与 R8 都会把这类
-> 常量内联到使用处，只替换值会让调用方拿到未解密的密文；要安全加密必须同时阻止内联，
-> 代价是失去 R8 的常量折叠。在测出真实工程里的占比之前，先作为已知缺口记录。
+**`static final String` 走第二条通道。** 它的 `ConstantValue` 也会被加密：字段初值替换为密文，
+并在 `<clinit>` 开头还原（`字段 = Fog.dK("<密文>")`，没有 `<clinit>` 就新建）。常量值的密文使用
+独立的 nonce 域，因此在 `<clinit>` 之外看到该密文，就意味着 R8 把常量传播到了读取点。
+无调用点的探针字段在 sample release 里明文 0 次，并在真机上验证解回明文。
 
-**自检。** 构建会报告「已加密的明文中有多少仍能在产物里找到」。非零通常**不是加密失效**，
-> 而是覆盖率损耗——同一字符串也出现在加密范围外的类里。以 lifecycle 级别输出。
+> > JVM（jar）通道仍为单入口 `d`；`decryptVariants` 是 Android class 层选项。
+
+**自检。** 构建会报告「已加密的明文中有多少仍能在产物里找到」并给类分布，且把 ConstantValue
+通道单独标出：带标记的明文仍留在 `static_values` 说明通道没运行；带标记的密文出现在 `<clinit>`
+之外说明 R8 做了常量传播。非零明文通常**不是加密失效**，而是覆盖率损耗——同一字符串也出现在
+加密范围外的类里。`molt.failOnConstantValueLeak=true` 会把这两类通道级发现变成构建失败。
 
 **能挡什么、挡不住什么。** 能挡住 `strings` / grep / 无密钥的批量离线解密。但它**不是密码学强度的加密**：攻击者只要拿到一对已知明密文，就能恢复该长度下的位置密钥流并解出同长度字符串；`K` 数组本身仍在 dex 里（dump 即可得）。应把它当作"防 grep"，而不是"抗有意分析"。更强方案（跨类隐藏密钥、ChaCha20 + 流式扩散）见 `PLAN-1.6` §6。
 
@@ -218,6 +223,7 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 | `enabled` | `Boolean` | `true` | 字符串加密开关 | ✓ |
 | `excludePatterns` | `List<String>` | `*.debug.*` | 类 FQCN glob（按 original 名匹配），命中的类整体不加密 | — |
 | `keepStrings` | `List<String>` | 空 | 字符串内容正则白名单，命中的字符串保持明文 | — |
+| `decryptVariants` | `Int` | `4` | 解密入口数量（`d0..dN-1`），调用点按密文哈希分配。hook 单个入口最多拿到最大一档（sample：27 条去重明文的 40%） | — |
 
 密钥由 `seed` 派生；相同明文 → 相同密文（保留 dex 字符串池去重）。注意：开启 Crashlytics 时每次构建的 mapping file id 不同，产物不可字节级复现（见 README 注意事项 8）。
 

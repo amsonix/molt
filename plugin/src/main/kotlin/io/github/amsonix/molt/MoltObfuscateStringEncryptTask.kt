@@ -37,6 +37,10 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
     @get:Input
     abstract val seed: Property<Int>
 
+    /** 解密入口数；必须与 Fog 源码生成任务用同一个值（见 [StringEncryptExtension.decryptVariants]）。 */
+    @get:Input
+    abstract val decryptVariants: Property<Int>
+
     @get:Input
     abstract val fogDescriptor: Property<String>
 
@@ -77,12 +81,15 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
             projectPackagePrefixes = projectPackagePrefixes.getOrElse(emptyList()),
             excludeClassPatterns = excludeClassPatterns.getOrElse(emptyList()),
             keepStrings = keepStrings.getOrElse(emptyList()).map(::Regex),
+            decryptVariants = decryptVariants.get().coerceIn(1, 64),
         )
         val output = outputJar.get().asFile
         output.parentFile.mkdirs()
         var encrypted = 0
         var visited = 0
         val written = HashSet<String>()
+        val entryCounts = linkedMapOf<String, Int>()
+        val entryPlaintexts = linkedMapOf<String, MutableSet<String>>()
         val plaintexts = linkedSetOf<String>()
         // 其中来自 ConstantValue 通道的那部分：门禁要能单独判定这条通道是否真的生效。
         val constants = linkedSetOf<String>()
@@ -100,7 +107,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
                     val name = f.relativeTo(dir.asFile).path.replace(File.separatorChar, '/')
                     visited++
                     val bytes = f.readBytes()
-                    val transformed = transformClass(name, bytes, config, plaintexts, constants, constantCiphers)
+                    val transformed = transformClass(name, bytes, config, plaintexts, constants, constantCiphers, entryCounts, entryPlaintexts)
                     if (!transformed.contentEquals(bytes)) encrypted++
                     write(name, transformed)
                 }
@@ -116,7 +123,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
                             return@forEach
                         }
                         visited++
-                        val transformed = transformClass(entry.name, bytes, config, plaintexts, constants, constantCiphers)
+                        val transformed = transformClass(entry.name, bytes, config, plaintexts, constants, constantCiphers, entryCounts, entryPlaintexts)
                         if (!transformed.contentEquals(bytes)) encrypted++
                         write(entry.name, transformed)
                     }
@@ -136,6 +143,24 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
             "molt: class 层字符串加密 visited=$visited encrypted=$encrypted " +
                 "distinct=${plaintexts.size} constants=${constants.size} manifest=${manifest.name}",
         )
+        // "hook 一个解密方法能拿到多少明文"的判定口径：最大那一档的占比就是单点 hook 上限。
+        val total = entryCounts.values.sum()
+        if (total > 0) {
+            val maxSites = entryCounts.values.max()
+            val distinct = entryPlaintexts.values.sumOf { it.size }
+            val maxPlaintexts = entryPlaintexts.values.maxOf { it.size }
+            logger.lifecycle(
+                "molt: 解密入口分布 调用点 " +
+                    entryCounts.entries.sortedBy { it.key }.joinToString(" ") { "${it.key}=${it.value}" } +
+                    "（共 $total，最大占比 ${maxSites * 100 / total}%）",
+            )
+            logger.lifecycle(
+                "molt: 解密入口分布 明文 " +
+                    entryPlaintexts.entries.sortedBy { it.key }.joinToString(" ") { "${it.key}=${it.value.size}" } +
+                    "（共 $distinct 条去重明文，最大占比 ${if (distinct == 0) 0 else maxPlaintexts * 100 / distinct}%" +
+                    "——这就是 hook 单个入口能拿到的明文上限）",
+            )
+        }
     }
 
     private fun digestOf(value: String): String {
@@ -150,6 +175,8 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
         plaintexts: MutableSet<String>,
         constants: MutableSet<String>,
         constantCiphers: MutableSet<String>,
+        entryCounts: MutableMap<String, Int>,
+        entryPlaintexts: MutableMap<String, MutableSet<String>>,
     ): ByteArray {
         val internalName = name.removeSuffix(".class")
         val enabled = StringEncryptor.shouldEncryptClass("L$internalName;", config)
@@ -163,6 +190,10 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
         plaintexts += visitor.encryptedPlaintexts
         constants += visitor.encryptedConstants
         constantCiphers += visitor.encryptedConstantCiphers
+        visitor.decryptCallsByEntry.forEach { (entry, n) -> entryCounts.merge(entry, n, Int::plus) }
+        visitor.plaintextsByEntry.forEach { (entry, values) ->
+            entryPlaintexts.getOrPut(entry) { linkedSetOf() } += values
+        }
         return writer.toByteArray()
     }
 }

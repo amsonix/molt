@@ -51,6 +51,17 @@ internal class StringEncryptVisitor(
     val encryptedConstants = linkedSetOf<String>()
 
     /**
+     * 各解密入口的调用点计数（d0=12, d1=15, …）。
+     *
+     * 这是"hook 一个方法能拿到多少明文"的**直方图**：最大那一档占总数的比例，
+     * 就是单点 hook 的上限。改 `decryptVariants` 的默认值时要看它，而不是凭感觉。
+     */
+    val decryptCallsByEntry = linkedMapOf<String, Int>()
+
+    /** 每个入口覆盖的**去重明文**（判断"hook 一个入口能拿到多少明文"要用这个，不是调用点数量）。 */
+    val plaintextsByEntry = linkedMapOf<String, MutableSet<String>>()
+
+    /**
      * 上面那些明文的密文。
      *
      * 用途是产物侧的一条断言：密文只该出现在**字段初值**和 `<clinit>` 的还原调用里。
@@ -143,10 +154,13 @@ internal class StringEncryptVisitor(
                     encryptedPlaintexts += value
                     super.visitLdcInsn(cipher)
                     // 入口名必须与生成端用同一函数算，否则运行时 NoSuchMethodError。
+                    val entry = StringEncryptor.decryptMethodName(cipher, decryptVariants)
+                    decryptCallsByEntry.merge(entry, 1, Int::plus)
+                    plaintextsByEntry.getOrPut(entry) { linkedSetOf() } += cipher
                     super.visitMethodInsn(
                         INVOKESTATIC,
                         fogOwner,
-                        StringEncryptor.decryptMethodName(cipher, decryptVariants),
+                        entry,
                         "(Ljava/lang/String;)Ljava/lang/String;",
                         false,
                     )
@@ -183,10 +197,13 @@ internal class StringEncryptVisitor(
         val owner = ownerInternalName ?: return
         for ((fieldName, cipher) in constantTargets) {
             mv.visitLdcInsn(cipher)
+            val entry = StringEncryptor.decryptMethodName(cipher, decryptVariants)
+            decryptCallsByEntry.merge(entry, 1, Int::plus)
+            plaintextsByEntry.getOrPut(entry) { linkedSetOf() } += cipher
             mv.visitMethodInsn(
                 INVOKESTATIC,
                 fogOwner,
-                StringEncryptor.decryptMethodName(cipher, decryptVariants),
+                entry,
                 "(Ljava/lang/String;)Ljava/lang/String;",
                 false,
             )

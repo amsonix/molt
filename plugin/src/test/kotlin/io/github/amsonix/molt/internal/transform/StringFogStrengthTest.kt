@@ -150,6 +150,26 @@ class StringFogStrengthTest {
     }
 
     /**
+     * 入口要真的分散开：hook 一个方法拿到的明文上限 = 最大那一档的占比。
+     *
+     * 用固定输入做确定性断言（不依赖随机），否则这条断言本身就是噪声。
+     */
+    @Test
+    fun decryptVariantsDistributeAcrossEntries() {
+        val variants = 4
+        val counts = (0 until 400)
+            .map { i -> StringEncryptor.decryptMethodName(StringEncryptor.encrypt("secret value $i", key), variants) }
+            .groupingBy { it }
+            .eachCount()
+
+        assertEquals("四个入口都应被用到", variants, counts.size)
+        val maxShare = counts.values.max() * 100 / 400
+        assertTrue("最大占比 $maxShare% 超过 40%——入口分配没起到分散作用", maxShare <= 40)
+        assertEquals("variants=1 时必须仍是单入口 d", "d",
+            StringEncryptor.decryptMethodName(StringEncryptor.encrypt("secret value 0", key), 1))
+    }
+
+    /**
      * 轮换入口：生成端与调用端必须用同一个函数算方法名。
      *
      * 这是 variants>1 的唯一风险点——名字算错就是运行时 NoSuchMethodError，

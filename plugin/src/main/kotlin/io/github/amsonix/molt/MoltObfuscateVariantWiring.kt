@@ -219,6 +219,7 @@ internal object MoltObfuscateVariantWiring {
                 projectPackagePrefixes.set(extension.projectPackagePrefixes)
                 excludeClassPatterns.set(extension.stringEncrypt.excludePatterns)
                 keepStrings.set(extension.stringEncrypt.keepStrings)
+                decryptVariants.set(extension.stringEncrypt.decryptVariants)
                 outputJar.set(
                     project.layout.buildDirectory.file("intermediates/molt-strenc/$variantName/classes.jar"),
                 )
@@ -258,6 +259,7 @@ internal object MoltObfuscateVariantWiring {
             ) {
                 this.seed.set(seed)
                 applicationId.set(variantIdentity)
+                decryptVariants.set(extension.stringEncrypt.decryptVariants)
                 outputDirectory.set(
                     project.layout.buildDirectory.dir("generated/${MoltOutputPaths.ROOT}/$variantName/fog"),
                 )

@@ -35,13 +35,13 @@ internal data class StringEncryptionConfig(
     val keepStrings: List<Regex>,
     val minLength: Int = 3,
     /**
-     * 解密入口数量。
+     * 解密入口数量（DSL 默认 4，见 [io.github.amsonix.molt.StringEncryptExtension.decryptVariants]）。
      *
-     * `1`（默认）= 单一 `d()`，与 1.5.0 行为一致。大于 1 时生成 `d0..dN-1`，调用点按密文
-     * 分配——动态 hook 一个方法只能拿到 1/N 的明文。
+     * `1` = 单一 `d()`。大于 1 时生成 `d0..dN-1`，调用点按密文哈希分配：动态 hook 一个入口
+     * 只能拿到该入口覆盖的明文。**分布不是严格的 1/N**——sample 实测（27 条去重明文 / 4 入口）
+     * 最大一档占 40%；入口越多，单点上限越小，但小样本下会明显偏斜。
      *
-     * **默认保持 1**：这会改变**每一个**解密调用点，名称算错就是全应用 NoSuchMethodError，
-     * 必须真机验证后才能默认开启。
+     * 这里默认仍是 1：JAR 通道的 `JarStringFog` 按 1 编译，改默认值会让它引用不存在的方法。
      */
     val decryptVariants: Int = 1,
 )

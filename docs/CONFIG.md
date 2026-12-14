@@ -230,14 +230,21 @@ Class-file-stage string encryption (pre-R8, ASM): an `LDC` string is replaced wi
 (`A` / `B` / `C`) and recombined at call time via `Integer.rotateLeft(A[i] ^ B[i], C[i] & 31)`,
 so a static dump yields three unrelated arrays that still have to be understood and recombined.
 
-> > **Known limitation: `static final String`.** Its `ConstantValue` is not encrypted. Both javac
-> and R8 inline such constants into call sites, so replacing the value alone would hand callers an
-> undecrypted ciphertext. Encrypting it safely requires also blocking inlining, which costs R8's
-> constant folding. Left as a documented gap until real-world prevalence is measured.
+**`static final String` (second channel).** Its `ConstantValue` is encrypted as well: the field
+initial value becomes a ciphertext and is restored at the top of `<clinit>` (`field = Fog.dK("<cipher>")`,
+with `<clinit>` created when the class has none). Constant-value ciphertexts use a separate nonce
+domain, so a ciphertext found *outside* `<clinit>` means R8 propagated the constant into a read site.
+A probe field with no call sites was verified to have 0 plaintext occurrences in the sample release
+and to decrypt correctly on a real device.
+
+> > The JVM (jar) channel still uses the single-entry `d`; `decryptVariants` is an Android class-layer option.
 
 **Self-check.** The build reports how many of the encrypted plaintexts can still be found in
-> the final artifact. A non-zero count is usually *coverage loss* — the same literal also occurs in
-> classes outside the encrypted scope — not a broken cipher. Logged at lifecycle level.
+the final artifact, with a per-class breakdown, and separates the ConstantValue channel: a marked
+digest still sitting in `static_values` means that channel did not run, and a marked ciphertext
+outside `<clinit>` means R8 propagated the constant. A non-zero plaintext count is usually
+*coverage loss* (the same literal also occurs in classes outside the encrypted scope), not a broken
+cipher. `molt.failOnConstantValueLeak=true` turns the two channel-level findings into a build failure.
 
 **What this buys and what it does not.** It defeats `strings` / grep / bulk offline decryption without the key. It is **not** cryptography-grade: an attacker who observes one known plaintext/ciphertext pair can recover the position-key stream and decrypt other strings of the same length, and the `K` array is still in the dex (retrievable by dumping it). Treat it as anti-grep, not as encryption against a determined analyst. Stronger options (key hiding across classes, ChaCha20 with stream diffusion) are tracked in `PLAN-1.6` §6.
 
@@ -248,6 +255,7 @@ so a static dump yields three unrelated arrays that still have to be understood 
 | `enabled` | `Boolean` | `true` | String encryption switch | ✓ |
 | `excludePatterns` | `List<String>` | `*.debug.*` | Class FQCN globs to skip (matched against original names) | — |
 | `keepStrings` | `List<String>` | empty | String-content regex whitelist; matched strings stay plaintext | — |
+| `decryptVariants` | `Int` | `4` | Number of decrypt entry points (`d0..dN-1`), call sites assigned by ciphertext hash. Hooking one entry yields at most the largest bucket (sample: 40% of 27 distinct plaintexts) | — |
 
 Key is derived from `seed`; identical plaintexts produce identical ciphertexts (string-pool dedup preserved). Note: with Crashlytics enabled, per-build mapping file ids make builds non-byte-reproducible (see README note 8).
 
