@@ -205,6 +205,9 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
     abstract val controlFlowIntensity: Property<String>
 
     @get:Input
+    abstract val controlFlowPredicateTier: Property<String>
+
+    @get:Input
     abstract val controlFlowExcludeMethods: org.gradle.api.provider.ListProperty<String>
 
     @get:Input
@@ -377,6 +380,7 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
         dexPerturbIntensity = dexPerturbIntensity,
         controlFlowEnabled = controlFlowEnabled,
         controlFlowIntensity = controlFlowIntensity,
+        controlFlowPredicateTier = controlFlowPredicateTier,
         controlFlowExcludeMethods = controlFlowExcludeMethods,
         assetsEncryptEnabled = assetsEncryptEnabled,
         assetsEncryptFilePatterns = assetsEncryptFilePatterns,
@@ -561,6 +565,9 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
 
     @get:Input
     abstract val controlFlowIntensity: Property<String>
+
+    @get:Input
+    abstract val controlFlowPredicateTier: Property<String>
 
     @get:Input
     abstract val controlFlowExcludeMethods: org.gradle.api.provider.ListProperty<String>
@@ -909,6 +916,7 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
         dexPerturbIntensity = dexPerturbIntensity,
         controlFlowEnabled = controlFlowEnabled,
         controlFlowIntensity = controlFlowIntensity,
+        controlFlowPredicateTier = controlFlowPredicateTier,
         controlFlowExcludeMethods = controlFlowExcludeMethods,
         assetsEncryptEnabled = assetsEncryptEnabled,
         assetsEncryptFilePatterns = assetsEncryptFilePatterns,

@@ -443,6 +443,16 @@ abstract class DexControlFlowExtension @Inject constructor(
     /** `light` / `full`。 */
     val intensity: Property<String> = project.objects.property(String::class.java).convention("light")
 
+    /**
+     * L1 谓词档位：`xorShare`（默认，双 XOR 共享，几乎无代价）或 `flt`（费马小定理）。
+     *
+     * `flt` 的成本是实测的：dex +7.65%、每站点约 26 ns（JVM 量级，ART 未测）、
+     * 且它需要先扩容 9 个寄存器——寄存器不够或窄格式指令会越界的方法会被自动跳过。
+     * 因为真机行为未验证，默认不开。
+     */
+    val predicateTier: Property<String> =
+        project.objects.property(String::class.java).convention("xorShare")
+
     /** 方法签名正则（匹配 `Lcom/x/A;->run()V` 这类完整签名）。 */
     val excludeMethods: ListProperty<String> =
         project.objects.listProperty(String::class.java).convention(emptyList())

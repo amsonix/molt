@@ -58,6 +58,13 @@ import java.util.Random
 internal data class DexControlFlowConfig(
     val seed: Int,
     val intensity: String = "light",
+
+    /**
+     * L1 谓词档位：`xorShare`（默认）或 `flt`（费马小定理）。
+     *
+     * 非法值按 `xorShare` 处理——默认必须是便宜的、已验证的那个。
+     */
+    val predicateTier: String = "xorShare",
     val excludeMethods: List<Regex> = emptyList(),
     /**
      * dex 层基本块平坦化开关。
@@ -192,7 +199,9 @@ internal object DexControlFlow {
         // 先预估：平移会不会让 4 位寄存器编码的指令越界。会就完全不 widen——否则原本
         // 合法的方法会变成非法 dex，而 DexPool 写单方法时并不校验寄存器范围
         // （序列化验证接不住，实测过）。
-        val widened = if (hasNarrowRegisterOverflow(mmi, FltPredicate.REGISTERS_NEEDED)) {
+        // 档位不是 flt 时**不做任何扩容**——直接走旧谓词。默认必须是便宜的、已验证的那个。
+        val useFlt = config.predicateTier == "flt"
+        val widened = if (!useFlt || hasNarrowRegisterOverflow(mmi, FltPredicate.REGISTERS_NEEDED)) {
             null
         } else {
             DexRegisterRemapper.widen(mmi, FltPredicate.REGISTERS_NEEDED)
@@ -212,6 +221,14 @@ internal object DexControlFlow {
                     result = widened
                     l1Sites = sites
                 }
+            }
+        }
+        if (widened == null) {
+            // 档位是 xorShare，或者 FLT 不可用（寄存器会越界）——两种情况都用旧谓词。
+            val sites = insertOpaquePredicates(mmi, config, random)
+            if (sites > 0) {
+                result = mmi
+                l1Sites = sites
             }
         }
         if (l1Sites == 0 && l2Sites == 0) return MethodOutcome(method, 0, 0)

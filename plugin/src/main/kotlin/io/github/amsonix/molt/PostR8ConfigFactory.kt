@@ -38,6 +38,7 @@ internal data class PostR8ConfigInputs(
     val dexPerturbIntensity: Property<String>,
     val controlFlowEnabled: Property<Boolean>,
     val controlFlowIntensity: Property<String>,
+    val controlFlowPredicateTier: Property<String>,
     val controlFlowExcludeMethods: ListProperty<String>,
     val assetsEncryptEnabled: Property<Boolean>,
     val assetsEncryptFilePatterns: ListProperty<String>,
@@ -111,6 +112,7 @@ internal object PostR8ConfigFactory {
             seed = seed,
             intensity = inputs.controlFlowIntensity.get(),
             excludeMethods = inputs.controlFlowExcludeMethods.get().map(::Regex),
+            predicateTier = inputs.controlFlowPredicateTier.get(),
         )
     }
 
