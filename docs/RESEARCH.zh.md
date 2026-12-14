@@ -291,6 +291,34 @@ molt 目前只验证"能序列化成 dex"，粒度偏粗。dex 层改写（尤�
 
 ---
 
+## 6.2 一次失败的排查：二分实验被配置文件覆盖
+
+FLT 谓词接进 `DexControlFlow` 的 L1 之后，sample 的 release 构建报
+`Invalid register: v24. Must be between v0 and v15`。我做了四次二分，方向全错：
+
+| 尝试 | 结果 |
+|---|---|
+| 怀疑 L2 的 `not-int` 越界 → 加检查 | 无效 |
+| 怀疑 `35c`（方法调用）也限 4 位 → 扩大检查 | 无效 |
+| 怀疑 `widen` 本身 → 检查前移 | 无效 |
+| 关掉 `dexControlFlow.enabled` → 仍失败 | **结论错误** |
+
+**真相**：`sample/app/build.gradle` 第 114 行本来就有
+
+```groovy
+dexControlFlow.enabled.set(!project.hasProperty('noControlFlow'))   // 默认 true
+```
+
+它在我临时加的那行**之后**，直接覆盖。所以我"关掉开关"从未生效，探针的
+`rewriteClass was called` 是**正常现象**，不是 bug。
+
+**教训**：在别人的工程里做二分时，先确认开关的**最终生效值**，而不是假设自己那行有效。
+三行 `grep` 就能发现的事，我花了四轮构建。
+
+**当前状态**：接线已回退；`v24` 确实来自 FLT 路径，但具体是哪条指令越界仍未定位
+（`has12xOverflow` 的守卫没能拦住）。要重做接线，第一步是在插入后立刻序列化验证，
+而不是等 dexlib2 在写整个 dex 时才报错。
+
 ## 7. 待定项与解阻条件
 
 | 待定项 | 解阻条件 |
