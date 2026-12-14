@@ -57,6 +57,13 @@ public class MainActivity extends Activity {
         long fogNs = System.nanoTime() - fogStart;
         android.util.Log.i(TAG, "fogbench=" + (fogNs / 20000) + "ns acc=" + fogAcc);
 
+        // flatten 语义等价性：固定输入 → 固定期望（CffProbe 这几个方法会被 dex 层平坦化）。
+        int f1 = CffProbe.compute(3);      // 2*3 = 6
+        int f2 = CffProbe.compute(-2);     // -(-2) = 2
+        int f3 = CffProbe.sum(5);          // 0-1+2-3+4 = 2
+        android.util.Log.i(TAG, "flatsem=" + (f1 == 6 && f2 == 2 && f3 == 2
+                ? "ok" : "bad:" + f1 + "," + f2 + "," + f3));
+
         // 运行时按名查找：资源名被混淆改写后 getIdentifier 会返回 0（1.5.0 真实工程就是这样崩的）。
         // 扫描器应把这些常量名保留原名；这里探针断言 id != 0。
         int lookupId = getResources().getIdentifier("app_name", "string", getPackageName());

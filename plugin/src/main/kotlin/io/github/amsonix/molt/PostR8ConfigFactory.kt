@@ -36,6 +36,7 @@ internal data class PostR8ConfigInputs(
     val controlFlowEnabled: Property<Boolean>,
     val controlFlowIntensity: Property<String>,
     val controlFlowPredicateTier: Property<String>,
+    val controlFlowFlattenEnabled: Property<Boolean>,
     val controlFlowExcludeMethods: ListProperty<String>,
     val assetsEncryptEnabled: Property<Boolean>,
     val assetsEncryptFilePatterns: ListProperty<String>,
@@ -110,6 +111,7 @@ internal object PostR8ConfigFactory {
             intensity = inputs.controlFlowIntensity.get(),
             excludeMethods = inputs.controlFlowExcludeMethods.get().map(::Regex),
             predicateTier = inputs.controlFlowPredicateTier.get(),
+            flattenEnabled = inputs.controlFlowFlattenEnabled.get(),
         )
     }
 

@@ -138,6 +138,7 @@ final class DexBinaryPatchWriter {
         int rawCallSites = 0;
         int controlFlowL1 = 0;
         int controlFlowL2 = 0;
+        int controlFlowFlatten = 0;
         int rawTwoArg = 0;
         java.util.LinkedHashSet<String> metadataResidual = new java.util.LinkedHashSet<>();
         for (ClassDef classDef : dexFile.getClasses()) {
@@ -165,6 +166,7 @@ final class DexBinaryPatchWriter {
                 rewritten = controlFlowOutcome.getClassDef();
                 controlFlowL1 += controlFlowOutcome.getL1Sites();
                 controlFlowL2 += controlFlowOutcome.getL2Sites();
+                controlFlowFlatten += controlFlowOutcome.getFlattenedMethods();
             }
             if (assetsEncrypt != null && assetsEncrypt.getRawAssetsHelper() != null) {
                 RawResourceOpenRewriter.Outcome rawOutcome = RawResourceOpenRewriter.INSTANCE
@@ -193,8 +195,9 @@ final class DexBinaryPatchWriter {
                 log.warn("molt: " + rawTwoArg + " 处 openRawResource(int, TypedValue) 无法同形替换，"
                         + "这些调用仍读原始文件——相应条目请保持明文");
             }
-            if (controlFlowL1 > 0 || controlFlowL2 > 0) {
-                log.info("molt: 控制流混淆 L1=" + controlFlowL1 + " 处 L2=" + controlFlowL2 + " 处");
+            if (controlFlowL1 > 0 || controlFlowL2 > 0 || controlFlowFlatten > 0) {
+                log.info("molt: 控制流混淆 L1=" + controlFlowL1 + " 处 L2=" + controlFlowL2
+                        + " 处 平坦化=" + controlFlowFlatten + " 个方法");
             }
             if (metadataRewritten > 0) {
                 log.info("molt: kotlin.Metadata 同步改名 " + metadataRewritten + " 处");

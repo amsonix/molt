@@ -152,6 +152,16 @@ internal object DexControlFlow {
         val flattened: Boolean = false,
     )
 
+    /**
+     * 插件自己生成的辅助类不参与平坦化：它们不是混淆目标，而且方法里有循环/数组，
+     * 平坦化后 ART 会拒绝验证——真机实测 `Fog` 的 ChaCha20 helper 报
+     * "register v11 has type Conflict but expected Integer"（ks0..ks3），启动即崩。
+     */
+    private fun isFlattenExcluded(classType: String): Boolean =
+        classType.contains("/shell/fog/") ||
+            classType.contains("/shell/fogassets/") ||
+            classType.contains("/shell/junk/")
+
     private fun rewriteMethod(method: Method, config: DexControlFlowConfig): MethodOutcome {
         val implementation = method.implementation ?: return MethodOutcome(method, 0, 0)
         if (method.name == "<init>" || method.name == "<clinit>") return MethodOutcome(method, 0, 0)
@@ -159,7 +169,7 @@ internal object DexControlFlow {
             return MethodOutcome(method, 0, 0)
         }
         // 平坦化与 L1/L2 互斥：平坦化已经重写了整个控制流，再插谓词只会互相破坏。
-        if (config.flattenEnabled) {
+        if (config.flattenEnabled && !isFlattenExcluded(method.definingClass)) {
             val flattenerConfig = DexControlFlowFlattener.Config(
                 maxBlocks = config.flattenMaxBlocks,
                 maxInstructions = config.flattenMaxInstructions,

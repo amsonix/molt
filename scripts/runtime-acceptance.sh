@@ -173,6 +173,13 @@ else
     *spi=FAILED*) diagnostic; fail "ServiceLoader 找不到实现（META-INF/services 里的名字被改或实现被删）" ;;
     *) diagnostic; fail "没有 SPI 的日志" ;;
   esac
+  # dex 层平坦化：固定输入 → 固定期望，语义必须与未平坦化一致。
+  case "$log" in
+    *flatsem=ok*) ok "dex 平坦化后语义不变（flatsem=ok）" ;;
+    *flatsem=bad*) diagnostic; fail "dex 平坦化改变了语义（flatsem=bad）" ;;
+    *) diagnostic; fail "没有 flatsem 探针日志" ;;
+  esac
+
   # 运行时按名查找的资源：getIdentifier("app_name") 必须找得到（资源名没被改掉）。
   case "$log" in
     *lookup=ok*) ok "getIdentifier 常量资源名被保留（lookup=ok）" ;;

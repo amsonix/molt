@@ -207,6 +207,10 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
     @get:Input
     abstract val controlFlowPredicateTier: Property<String>
 
+    /** dex 层基本块平坦化（默认关闭；与 L1/L2 互斥）。 */
+    @get:Input
+    abstract val controlFlowFlattenEnabled: Property<Boolean>
+
     @get:Input
     abstract val controlFlowExcludeMethods: org.gradle.api.provider.ListProperty<String>
 
@@ -384,6 +388,7 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
         controlFlowEnabled = controlFlowEnabled,
         controlFlowIntensity = controlFlowIntensity,
         controlFlowPredicateTier = controlFlowPredicateTier,
+        controlFlowFlattenEnabled = controlFlowFlattenEnabled,
         controlFlowExcludeMethods = controlFlowExcludeMethods,
         assetsEncryptEnabled = assetsEncryptEnabled,
         assetsEncryptFilePatterns = assetsEncryptFilePatterns,
@@ -617,6 +622,10 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
 
     @get:Input
     abstract val controlFlowPredicateTier: Property<String>
+
+    /** dex 层基本块平坦化（默认关闭；与 L1/L2 互斥）。 */
+    @get:Input
+    abstract val controlFlowFlattenEnabled: Property<Boolean>
 
     @get:Input
     abstract val controlFlowExcludeMethods: org.gradle.api.provider.ListProperty<String>
@@ -968,6 +977,7 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
         controlFlowEnabled = controlFlowEnabled,
         controlFlowIntensity = controlFlowIntensity,
         controlFlowPredicateTier = controlFlowPredicateTier,
+        controlFlowFlattenEnabled = controlFlowFlattenEnabled,
         controlFlowExcludeMethods = controlFlowExcludeMethods,
         assetsEncryptEnabled = assetsEncryptEnabled,
         assetsEncryptFilePatterns = assetsEncryptFilePatterns,

@@ -532,6 +532,10 @@ internal object MoltObfuscateVariantWiring {
                 controlFlowEnabled.set(extension.dexControlFlow.enabled)
                 controlFlowIntensity.set(extension.dexControlFlow.intensity)
                 controlFlowPredicateTier.set(extension.dexControlFlow.predicateTier)
+                controlFlowFlattenEnabled.set(
+                    project.providers.gradleProperty("molt.dexControlFlow.flatten")
+                        .map { it.toBoolean() }.orElse(false),
+                )
                 controlFlowExcludeMethods.set(extension.dexControlFlow.excludeMethods)
                 obfuscateAttrNames.set(extension.obfuscateAttrNames)
                 expectedCertificateSha256.set(extension.expectedCertificateSha256)
@@ -650,6 +654,10 @@ internal object MoltObfuscateVariantWiring {
                 controlFlowEnabled.set(extension.dexControlFlow.enabled)
                 controlFlowIntensity.set(extension.dexControlFlow.intensity)
                 controlFlowPredicateTier.set(extension.dexControlFlow.predicateTier)
+                controlFlowFlattenEnabled.set(
+                    project.providers.gradleProperty("molt.dexControlFlow.flatten")
+                        .map { it.toBoolean() }.orElse(false),
+                )
                 controlFlowExcludeMethods.set(extension.dexControlFlow.excludeMethods)
                 obfuscateAttrNames.set(extension.obfuscateAttrNames)
                 expectedCertificateSha256.set(extension.expectedCertificateSha256)

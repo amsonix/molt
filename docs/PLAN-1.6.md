@@ -212,7 +212,15 @@ A：2–3 天；B：0.5 天。
 > （平坦化已重写整个控制流，再插谓词只会互相破坏）；`Outcome` 增加 `flattenedMethods` 计数。
 > DSL **暂不暴露**——未验证的功能不该给用户打开。
 >
-> 未完成：语义等价性验证（dex 不能在本机 JVM 执行，必须走真机/ART）。验证通过后才暴露 DSL。
+> **12-15 真机验收（第一次）：失败。** 打开 flatten 后 sample 启动即崩：
+> `VerifyError: Fog.ks0(byte[],int,int,int,int,int) ... register v11 has type Conflict but expected Integer`。
+> 平坦化作用到了插件自己生成的 helper 类（ChaCha20 的 `ks0..ks3`）。
+> 加了排除（`/shell/fog/`、`/shell/fogassets/`、`/shell/junk/` 不参与平坦化）后不再崩，
+> 但 sample 上 **平坦化=0 个方法**——之前那 148 个全部落在这几个生成包里。
+> 也就是说：它目前还没在任何业务方法上跑通过。DSL 未暴露；开关只认内部
+> Gradle 属性 `molt.dexControlFlow.flatten`（默认关）。**仍然不能给用户打开。**
+> 下一步：查 `flattenCore` 的类型合并（跨块 label 的寄存器类型在 ART 上是
+> Conflict）与业务方法的跳过原因。
 >
 > 7 例单测：6 例锁定"不该动的方法一个都不动"，1 例验证 `goto` 改写后指令结构合法且能序列化成 dex。
 当前 `dexControlFlow` 只有 L1/L2 两类**局部**变换，不改变整体 CFG 结构。dex 层缺少的是与 CFF 等价的**全局平坦化**：CFG 切块 → 状态变量 → `packed-switch`/`sparse-switch` dispatch。
@@ -426,7 +434,7 @@ ROADMAP §8 明确列的缺口：JNI-heavy / Compose / 动态特性 / KMP。
 | **第 4 批** | ✅ P0-2 发布产物敏感信息门禁 | 0.5–1 天 | 已完成（注入词实测 FAILED / 不存在词 clean / 本地发布不受影响） |
 | **第 5 批** | P0-1 资源名混淆兼容（APK 通道已接，AAB 待接） | 0.5–3 天 | 扫描器 + 5 例单测完成；端到端待真实工程 |
 | **第 6 批** | ✅ P0-4 第二步：密钥三段拆分（第三步 ChaCha20 未做） | 1–2 天 | 已完成（单测 385/0，密文不变） |
-| **第 7 批** | ⏳ `dexControlFlow` 的 `flatten` 档（P0-3B） | 1–2 周 | 骨架+安全网完成（6 例单测），核心变换未实现、未接入 |
+| **第 7 批** | ⏳ `dexControlFlow` 的 `flatten` 档（P0-3B） | 1–2 周 | 12-15 真机验收失败（Fog helper VerifyError）；排除生成类后 sample 平坦化=0，业务方法尚未跑通；DSL 未暴露 |
 | **第 8 批** | ✅ P0-4 第三步：ChaCha20 + 流式扩散 | 1–2 天 | 已完成（单测 434/0；真机 fogbench=2570ns/次；入口分布与启动开销见 RESEARCH §6.7） |
 | **第 8 批** | CI 稳定性：仅完成"失败可诊断"，根因待日志 | 1–2 天 | 现况：429 已修，F06 本地不复现 |
 | **第 9 批** | 第三个真实工程（Compose） | 约 1 周 | 验收性质，最后做 |
