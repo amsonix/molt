@@ -241,6 +241,9 @@ ${fogDecryptMethodSource(key, seed, variants)}
     }
 
     fun shouldEncrypt(string: String, config: StringEncryptionConfig): Boolean {
+        // 插件自己生成的固定字面量（媒体扩展名表、junk 文案、FogAssets 错误文案）不加密：
+        // 没有保密收益，只会污染残留指标、给生成类的 <clinit> 加几十次解密。
+        if (GeneratedLiterals.contains(string)) return false
         if (string.isEmpty() || string.length < config.minLength) return false
         if (config.keepStrings.any { it.containsMatchIn(string) }) return false
         if (CLASS_NAME.matches(string) || DESCRIPTOR.matches(string)) return false

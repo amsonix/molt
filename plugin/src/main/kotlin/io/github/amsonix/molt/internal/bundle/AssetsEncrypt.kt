@@ -37,6 +37,9 @@ internal data class AssetsEncryptConfig(
 /** FogAssets 解密 + ContentProvider 初始化源码生成（与 Fog 同密钥体系）。 */
 internal object FogAssetsSource {
 
+    /** 生成类里的固定文案（不加密，见 GeneratedLiterals）。 */
+    const val NOT_INITIALIZED = "FogAssets not initialized"
+
     fun fogAssetsPackagePrefix(applicationId: String): String = "$applicationId.shell.fogassets"
 
     /** 解密类名由 seed 派生（每次构建不同）——防"grep 固定类名"的自动化提取。 */
@@ -102,7 +105,7 @@ internal object FogAssetsSource {
 
                 public static java.io.InputStream open(String path) throws java.io.IOException {
                     if (context == null) {
-                        throw new IllegalStateException("FogAssets not initialized");
+                        throw new IllegalStateException("$NOT_INITIALIZED");
                     }
                     if (!isEncrypted(path)) {
                         return context.getAssets().open(path);

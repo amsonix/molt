@@ -38,6 +38,21 @@ class StringEncryptorTest {
         keepStrings = listOf(Regex("""^KEEP_""")),
     )
 
+    /**
+     * 插件自己生成的固定字面量不加密。
+     *
+     * 它们没有保密收益，却会污染残留指标（sample 上 39 条残留全是这些）并给生成类的
+     * `<clinit>` 加几十次解密。媒体扩展名大小写都跳过。
+     */
+    @Test
+    fun generatedLiteralsAreNotEncrypted() {
+        assertFalse(StringEncryptor.shouldEncrypt(".jpg", config))
+        assertFalse(StringEncryptor.shouldEncrypt(".JPG", config))
+        assertFalse(StringEncryptor.shouldEncrypt("Time travelling, woo hoo!", config))
+        assertFalse(StringEncryptor.shouldEncrypt("FogAssets not initialized", config))
+        assertTrue("业务字符串仍应加密", StringEncryptor.shouldEncrypt("user token 12345", config))
+    }
+
     @Test
     fun encrypt_fogDecrypt_roundTrip_andDeduplicating_andPerPlaintextKey() {
         val plain = "user_token_12345"

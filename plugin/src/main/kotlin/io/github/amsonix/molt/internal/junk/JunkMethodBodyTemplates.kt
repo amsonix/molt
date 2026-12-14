@@ -5,6 +5,12 @@ import java.util.Random
 /** Junk 方法体模板，借鉴 AndroidJunkCode 多样性但不引入 JavaPoet。 */
 internal object JunkMethodBodyTemplates {
 
+    /** 时间分支模板里的固定文案（生成器常量，见 [GeneratedLiterals]）。 */
+    private const val TIME_TRAVELLING = "Time travelling, woo hoo!"
+    private const val TIME_STOOD_STILL = "Time stood still!"
+    private const val TIME_STILL_MOVING = "Ok, time still moving forward"
+    val DECOY_MESSAGES = setOf(TIME_TRAVELLING, TIME_STOOD_STILL, TIME_STILL_MOVING)
+
     fun appendUtilityMethod(
         out: StringBuilder,
         indent: String,
@@ -91,11 +97,11 @@ internal object JunkMethodBodyTemplates {
         val body = indent + "    "
         out.appendLine("${body}long now = System.currentTimeMillis();")
         out.appendLine("${body}if (System.currentTimeMillis() < now) {")
-        out.appendLine("${body}    System.out.println(\"Time travelling, woo hoo!\");")
+        out.appendLine("${body}    System.out.println(\"$TIME_TRAVELLING\");")
         out.appendLine("${body}} else if (System.currentTimeMillis() == now) {")
-        out.appendLine("${body}    System.out.println(\"Time stood still!\");")
+        out.appendLine("${body}    System.out.println(\"$TIME_STOOD_STILL\");")
         out.appendLine("${body}} else {")
-        out.appendLine("${body}    System.out.println(\"Ok, time still moving forward\");")
+        out.appendLine("${body}    System.out.println(\"$TIME_STILL_MOVING\");")
         out.appendLine("${body}}")
         if (returnType == "int") {
             out.appendLine("${body}return (int) (now & 0xFF);")
