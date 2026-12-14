@@ -1,6 +1,7 @@
 package io.github.amsonix.molt.internal.bundle
 
 import io.github.amsonix.molt.internal.util.SeedRandom
+import org.jf.dexlib2.AccessFlags
 import org.jf.dexlib2.Opcode
 import org.jf.dexlib2.builder.MutableMethodImplementation
 import org.jf.dexlib2.builder.instruction.BuilderInstruction10t
@@ -183,9 +184,38 @@ internal object DexControlFlow {
             "dex-control-flow-${method.definingClass}->${method.name}(${method.parameters.size})",
         )
         val l2Sites = rewriteArithmetic(mmi, config, random)
-        val l1Sites = insertOpaquePredicates(mmi, config, random)
+
+        // L1 换成费马小定理谓词：要 9 个寄存器（long 各占两个），不够就整体平移。
+        // 平移会让原本合法的 4 位寄存器指令（12x/35c）越界——这正是序列化验证要接住的。
+        var result = mmi
+        var l1Sites = 0
+        // 先预估：平移会不会让 4 位寄存器编码的指令越界。会就完全不 widen——否则原本
+        // 合法的方法会变成非法 dex，而 DexPool 写单方法时并不校验寄存器范围
+        // （序列化验证接不住，实测过）。
+        val widened = if (hasNarrowRegisterOverflow(mmi, FltPredicate.REGISTERS_NEEDED)) {
+            null
+        } else {
+            DexRegisterRemapper.widen(mmi, FltPredicate.REGISTERS_NEEDED)
+        }
+        if (widened != null) {
+            val base = firstIntParameterRegister(method, widened.registerCount)
+            if (base != null) {
+                val sites = insertFltPredicates(widened, config, random, base)
+                if (sites > 0) {
+                    result = widened
+                    l1Sites = sites
+                }
+            } else {
+                // 没有 int 参数就没有符号值可用，退回旧谓词（弱，但至少不是什么都不插）。
+                val sites = insertOpaquePredicates(widened, config, random)
+                if (sites > 0) {
+                    result = widened
+                    l1Sites = sites
+                }
+            }
+        }
         if (l1Sites == 0 && l2Sites == 0) return MethodOutcome(method, 0, 0)
-        return MethodOutcome(ImmutableMethod(
+        val rewritten = ImmutableMethod(
             method.definingClass,
             method.name,
             method.parameters,
@@ -193,8 +223,122 @@ internal object DexControlFlow {
             method.accessFlags,
             method.annotations,
             method.hiddenApiRestrictions,
-            mmi,
-        ), l1Sites, l2Sites)
+            result,
+        )
+        // 改写后立刻单独序列化一次。等 dexlib2 在写整个 APK 时才报
+        // "Invalid register: v24" 的话，连是哪个方法都看不出——这个验证把失败点
+        // 收敛到单个方法，失败就回退，绝不污染产物。
+        if (!isSerializable(rewritten)) {
+            return MethodOutcome(method, 0, 0)
+        }
+        return MethodOutcome(rewritten, l1Sites, l2Sites)
+    }
+
+    /**
+     * 把单个方法包成最小 class 写一遍 dex。
+     *
+     * 只验证结构合法性（寄存器范围、指令格式），不验证语义——目的就是把
+     * "整包写 dex 时才炸"收敛成"这个方法写不出来"，失败即可精确回退。
+     */
+    private fun isSerializable(method: Method): Boolean = try {
+        val classDef = org.jf.dexlib2.immutable.ImmutableClassDef(
+            method.definingClass,
+            AccessFlags.PUBLIC.value,
+            "Ljava/lang/Object;",
+            emptyList(),
+            null,
+            emptySet(),
+            emptyList(),
+            listOf(method),
+        )
+        val pool = org.jf.dexlib2.writer.pool.DexPool(org.jf.dexlib2.Opcodes.getDefault())
+        pool.internClass(classDef)
+        val store = org.jf.dexlib2.writer.io.MemoryDataStore()
+        pool.writeTo(store)
+        store.data.isNotEmpty()
+    } catch (t: Throwable) {
+        false
+    }
+
+    /**
+     * 找第一个 int 参数在**扩容后**的位置。
+     *
+     * FLT 的 base 必须是符号值——实测取常量时 0.0003 s 就被解掉。参数是最现成的符号源，
+     * 而参数贴着最高位，扩容后整体右移，所以用新的 registerCount 反推。
+     */
+    /**
+     * 平移 [extra] 之后，是否会有 4 位寄存器编码的指令越界。
+     *
+     * 只有 12x、35c、11n 三种格式把寄存器编码成 4 位（v0–v15）；其余至少 8 位。
+     */
+    private fun hasNarrowRegisterOverflow(
+        mmi: MutableMethodImplementation,
+        extra: Int,
+    ): Boolean {
+        val limit = 15 - extra
+        if (limit < 0) return true
+        return mmi.instructions.any { instruction ->
+            when (instruction.opcode.format) {
+                org.jf.dexlib2.Format.Format12x, org.jf.dexlib2.Format.Format11n ->
+                    instruction is TwoRegisterInstruction &&
+                        (instruction.registerA > limit || instruction.registerB > limit)
+                org.jf.dexlib2.Format.Format35c -> {
+                    val invoke = instruction as org.jf.dexlib2.iface.instruction.formats.Instruction35c
+                    val regs = intArrayOf(
+                        invoke.registerC, invoke.registerD, invoke.registerE,
+                        invoke.registerF, invoke.registerG,
+                    )
+                    (0 until invoke.registerCount).any { regs[it] > limit }
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun firstIntParameterRegister(method: Method, registerCount: Int): Int? {
+        val isStatic = method.accessFlags and AccessFlags.STATIC.value != 0
+        var slots = if (isStatic) 0 else 1
+        for (parameter in method.parameters) {
+            slots += if (parameter.type == "J" || parameter.type == "D") 2 else 1
+        }
+        var register = registerCount - slots
+        if (!isStatic) register++ // 跳过 this
+        for (parameter in method.parameters) {
+            if (parameter.type == "I") return register
+            register += if (parameter.type == "J" || parameter.type == "D") 2 else 1
+        }
+        return null
+    }
+
+    /** 在锚点前插入 FLT 谓词；返回站点数。 */
+    private fun insertFltPredicates(
+        mmi: MutableMethodImplementation,
+        config: DexControlFlowConfig,
+        random: java.util.Random,
+        baseRegister: Int,
+    ): Int {
+        var inserted = 0
+        var index = 0
+        val scratch = IntArray(FltPredicate.REGISTERS_NEEDED) { it }
+        while (index < mmi.instructions.size && inserted < config.maxSitesPerMethod) {
+            val instruction = mmi.instructions[index]
+            if (instruction.opcode !in L1_ANCHORS || instruction !is OneRegisterInstruction) {
+                index++
+                continue
+            }
+            if (!config.l1Selected(random)) {
+                index++
+                continue
+            }
+            // label 指向原 index 处的指令：序列插在它前面，label 会跟着它后移。
+            val live = mmi.newLabelForIndex(index)
+            val prime = FltPredicate.PRIMES[random.nextInt(FltPredicate.PRIMES.size)]
+            val seq = FltPredicate.build(baseRegister, scratch, prime, live) ?: break
+            seq.forEach { mmi.addInstruction(index, it) }
+            inserted++
+            index += seq.size + 1
+        }
+        return inserted
     }
 
     private fun signatureOf(method: Method): String =
