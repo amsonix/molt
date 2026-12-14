@@ -254,7 +254,7 @@ ${fogDecryptMethodSource(key, seed, variants)}
     fun rewriteClassStrings(classDef: ClassDef, config: StringEncryptionConfig): ClassDef {
         val direct = classDef.directMethods.map { rewriteMethod(it, config) }
         val virtual = classDef.virtualMethods.map { rewriteMethod(it, config) }
-        return ImmutableClassDef(
+        val withStrings = ImmutableClassDef(
             classDef.type,
             classDef.accessFlags,
             classDef.superclass,
@@ -266,6 +266,9 @@ ${fogDecryptMethodSource(key, seed, variants)}
             direct,
             virtual,
         )
+        // 第二条通道：`static final String` 的 ConstantValue 存在 static_values 里，
+        // 不在指令流中，上面的 const-string 扫描碰不到它。
+        return StaticStringValueEncryptor.rewrite(withStrings, config) ?: withStrings
     }
 
     private fun rewriteMethod(method: Method, config: StringEncryptionConfig): Method {

@@ -26,6 +26,7 @@ public class MainActivity extends Activity {
         android.util.Log.i(TAG, "cff=" + CffProbe.compute((int) (System.nanoTime() & 7)));
         android.util.Log.i(TAG, "cffsum=" + CffProbe.sum((int) (System.nanoTime() & 7) + 1));
         android.util.Log.i(TAG, "flt=" + CffProbe.fltProbe((int) (System.nanoTime() & 0xFF)));
+        android.util.Log.i(TAG, "secret=" + CffProbe.readSecret().length());
         android.util.Log.i(TAG, "cffmath=" + CffMath.clamp((int) (System.nanoTime() & 15) - 8, -5, 5)
                 + ":" + CffMath.sign((int) (System.nanoTime() & 7) - 3));
         long cffStart = System.nanoTime();

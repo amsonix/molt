@@ -37,4 +37,14 @@ public final class CffProbe {
         return d + (a & 0xFF);
     }
 
+    /**
+     * D4 探针：static final String 的 ConstantValue 存在于 static_values 里，
+     * 不在指令流中，字符串加密的 const-string 扫描碰不到它。用来验证 A 方案是否生效。
+     */
+    public static final String SECRET_CONSTANT = "a static final secret 12345";
+
+    public static String readSecret() {
+        return SECRET_CONSTANT;
+    }
+
 }
