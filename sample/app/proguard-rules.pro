@@ -9,3 +9,8 @@
 
 # 让 release 崩溃堆栈能还原到源码行（AGP 默认配置不含这两项）。
 -keepattributes SourceFile,LineNumberTable
+
+# 归因探针：保住无调用点的 static final String，让它只能靠 static_values 通道处理。
+-keep,allowobfuscation class com.example.shell.sample.CffProbe {
+    public static final java.lang.String ORPHAN_CONSTANT;
+}

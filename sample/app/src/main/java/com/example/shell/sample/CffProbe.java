@@ -47,4 +47,12 @@ public final class CffProbe {
         return SECRET_CONSTANT;
     }
 
+    /**
+     * 归因探针：**没有任何调用点**，靠 proguard 的 -keep 保住。
+     *
+     * 这样 R8 不会把它内联到调用点，明文只可能存在于 static_values 里——
+     * 于是"dex 里还有没有这个明文"就能单独证明 ConstantValue 通道是否生效。
+     */
+    public static final String ORPHAN_CONSTANT = "orphan static value 98765";
+
 }
