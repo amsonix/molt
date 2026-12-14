@@ -24,4 +24,17 @@ public final class CffProbe {
         }
         return total;
     }
+    /**
+     * FLT 探针：有 int 参数（符号值来源）、多个 const 锚点、无方法调用——
+     * 正好命中 dexControlFlow 的 L1 插入条件。用来确认费马谓词是否真的插进去了。
+     */
+    public static int fltProbe(int x) {
+        int mask = 0x5A5A;
+        int a = x ^ mask;
+        int b = a + 12345;
+        int c = b * 3;
+        int d = c ^ 0x1234;
+        return d + (a & 0xFF);
+    }
+
 }
