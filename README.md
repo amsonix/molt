@@ -200,6 +200,7 @@ molt {
 |---|---|---|
 | `cffEnabled` | `true` | `includeClasses` uses internal names (`com/example/Foo`); empty = no classes flattened |
 | `stringEncryptEnabled` | `false` | A pure-Java `molt.jvm.StringFog` helper is compiled into the jar; needs a JDK at build time |
+| `decryptVariants` | `4` | Number of decrypt entry points (`d0..dN-1`), call sites assigned by ciphertext hash; hooking one entry yields only its share |
 | `projectPackagePrefixes` | empty | Only classes under these packages get string encryption |
 | `renameClasses` | `false` | ASM remap of explicitly mapped classes; all classes are re-written so references stay in sync |
 | `classMapping` | empty | `internal name -> internal name`; not auto-generated |

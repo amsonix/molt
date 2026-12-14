@@ -36,6 +36,8 @@ internal object JarClassObfuscator {
         val maxBlocks: Int = 12,
         val skipLoops: Boolean = true,
         val stringEncryptEnabled: Boolean = false,
+        /** 解密入口数量；默认 1 保持直调 Config 的老行为，任务侧默认 4。 */
+        val decryptVariants: Int = 1,
         val seed: Int = 0,
         val projectPackagePrefixes: List<String> = emptyList(),
         val renameClasses: Boolean = false,
@@ -70,9 +72,12 @@ internal object JarClassObfuscator {
             projectPackagePrefixes = config.projectPackagePrefixes,
             excludeClassPatterns = emptyList(),
             keepStrings = emptyList(),
+            decryptVariants = config.decryptVariants,
         ) else null
 
-        val helperBytes = if (config.stringEncryptEnabled) JarStringFog.compile(fogKey, config.seed, 1) else null
+        val helperBytes = if (config.stringEncryptEnabled) {
+            JarStringFog.compile(fogKey, config.seed, config.decryptVariants)
+        } else null
 
         var classCount = 0
         var transformed = 0

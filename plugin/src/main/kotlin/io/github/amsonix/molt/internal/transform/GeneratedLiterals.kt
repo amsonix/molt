@@ -19,6 +19,9 @@ internal object GeneratedLiterals {
         addAll(ZipAssetEncryptor.AAPT_NO_COMPRESS_EXTENSIONS)
         addAll(JunkMethodBodyTemplates.DECOY_MESSAGES)
         add(FogAssetsSource.NOT_INITIALIZED)
+        // Fog 的 key 派生用 MessageDigest.getInstance("SHA-256")：算法名会出现在生成的 Fog 类里，
+        // 库模块的 Fog 不在 app 的加密范围内，加密它只会制造一条假残留。
+        add("SHA-256")
     }
 
     fun contains(value: String): Boolean = value in values || value.lowercase() in values

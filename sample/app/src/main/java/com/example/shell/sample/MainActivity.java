@@ -47,6 +47,16 @@ public class MainActivity extends Activity {
         }
         long sumMs = (System.nanoTime() - sumStart) / 1_000_000L;
         android.util.Log.i(TAG, "cffsums=" + sumMs + "ms acc=" + sumAcc);
+        // 单次解密成本基准：ChaCha20 改造后必须知道每次 d() 的代价（PLAN-1.6 §6.3 第三步）。
+        // 循环调用一个含加密常量的方法：每次 = LDC(密文) + d() 解密。
+        long fogStart = System.nanoTime();
+        int fogAcc = 0;
+        for (int i = 0; i < 20000; i++) {
+            fogAcc += fogBench().length();
+        }
+        long fogNs = System.nanoTime() - fogStart;
+        android.util.Log.i(TAG, "fogbench=" + (fogNs / 20000) + "ns acc=" + fogAcc);
+
         // ConstantValue 通道真机探针：字段初值被加密 + <clinit> 还原，反射读必须是明文。
         // 直接写 ConstantProbe.VALUE 会被 javac 内联成 LDC，测到的是另一条通道。
         try {
@@ -80,5 +90,10 @@ public class MainActivity extends Activity {
         } catch (Throwable error) {
             android.util.Log.i(TAG, "raw=error:" + error.getClass().getSimpleName());
         }
+    }
+
+    /** 基准用：返回一个会被加密的字符串常量。 */
+    private static String fogBench() {
+        return "molt acceptance bench constant";
     }
 }

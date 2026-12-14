@@ -175,6 +175,11 @@ else
   esac
   # ConstantValue 通道：static final String 的初值在构建期被换成密文，<clinit> 里还原。
   # 反射读回来必须是明文——这是唯一能证明"ART 上真的解开了"的断言。
+  # ChaCha20 解密成本：每次 d() 的 ns。没有阈值断言（设备差异），只要求报出来。
+  case "$log" in
+    *fogbench=*) ok "解密单次成本已测（$(printf '%s' "$log" | grep -o 'fogbench=[0-9]*ns' | tail -1)）" ;;
+    *) diagnostic; fail "没有解密成本基准日志（fogbench=）" ;;
+  esac
   case "$log" in
     *const=ok:constant-field-value-24680*) ok "static final String 初值在真机解回明文（const=ok）" ;;
     *const=bad:*) diagnostic; fail "字段读到了但内容不对——<clinit> 还原没生效（const=bad）" ;;

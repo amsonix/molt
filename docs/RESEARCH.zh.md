@@ -414,6 +414,29 @@ junk 文案、FogAssets 错误文案），`shouldEncrypt` 默认跳过它们。s
 - **代价**：dex 100120 → 103644 字节（+3.5%，3 个额外方法体），APK 大小不变（仍在 42474）。
 - **边界**：JVM（jar）通道仍是单入口 `d`，没有跟着改。
 
+## 6.7 P0-4 第三步：ChaCha20 + 流式扩散（已实施）
+
+原来的逐字节 XOR：`c[i] = p[i] ^ ks[i]`，keystream 只由 key/nonce/位置派生，逐字节独立。
+已知一对明密文即可恢复该长度的 keystream；改一个密文字节只错一个字节。
+
+改成 **ChaCha20 流 + 扩散**：明文 UTF-16 拆 2 字节，`c[i] = p[i] ^ ks[i] ^ c[i-1]`，
+再拼回 char（总长度不变）。生成端 Kotlin 与解密端生成的 Java 实现同一份算法（逐位），
+key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密入口自带一套
+`qr/cb/ks` helper（不共用；共用等于让 hook 一处看到全部入口）。
+
+验证：
+- 单测 434 全绿（新增篡改断言：改一个密文字节解不回原文；`buildFogSource` 断言 ChaCha20 常量与独立 helper）
+- 真机 Pixel_4：`const=ok`、`raw=ok`、无 FATAL；`fogbench=2570ns`（单次 LDC + d()，4 万次循环稳态）
+- sample `encrypted distinct=27`、自检残留 0、入口分布调用点 5/25/11/5（最大 54%）/ 去重明文 5/10/11/4（最大 36%）
+- JVM：`java -cp` 两条明文照常打印（两通道同一算法）
+
+**启动开销**（D4 遗留的"未测"项，现在有数）：Fog 的 `<clinit>` 多了 1 次 SHA-256；
+每个 ConstantValue 字段在类初始化时 1 次 d()，sample 上 4 个字段 ≈ 4 × 2.6µs ≈ 10µs，
+相对冷启动可忽略（这是量级估计，不是冷启动基准）。
+
+**新引入的字面量**：`MessageDigest.getInstance("SHA-256")` 的算法名出现在每个 Fog 类里，
+会与 app 里同名明文组成一条假残留——已加入 `GeneratedLiterals` 跳过名单。
+
 ## 7. 待定项与解阻条件
 
 | 待定项 | 解阻条件 |

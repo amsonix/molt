@@ -48,6 +48,7 @@ class MoltJarPlugin : Plugin<Project> {
             maxBlocks.set(ext.maxBlocks)
             skipLoops.set(ext.skipLoops)
             stringEncryptEnabled.set(ext.stringEncryptEnabled)
+            decryptVariants.set(ext.decryptVariants)
             seed.set(ext.seed)
             projectPackagePrefixes.set(ext.projectPackagePrefixes)
             renameClasses.set(ext.renameClasses)
@@ -86,6 +87,13 @@ abstract class MoltJarExtension @Inject constructor(project: Project) {
     /** 字符串加密（opt-in）：LDC 密文化，StringFog helper 打进 jar。 */
     val stringEncryptEnabled: Property<Boolean> =
         project.objects.property(Boolean::class.java).convention(false)
+
+    /**
+     * 解密入口数量（与 Android `stringEncrypt.decryptVariants` 同默认 4）：生成 `d0..dN-1`，
+     * 调用点按密文哈希分配——hook 单个入口只拿到它覆盖的那部分明文。
+     */
+    val decryptVariants: Property<Int> =
+        project.objects.property(Int::class.java).convention(4)
 
     /** 混淆 seed：决定密文 key；同一 seed 可复现。 */
     val seed: Property<Int> = project.objects.property(Int::class.java).convention(7)

@@ -807,6 +807,7 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
                 .readManifest(stringEncryptManifest.orNull?.asFile),
             logger = logger,
             failOnConstantValueLeak = failOnConstantValueLeak.get(),
+            stringEncryptEnabled = stringEncryptEnabled.get(),
         )
         logger.lifecycle("$name: apk=$outputApk")
     }
@@ -1041,8 +1042,22 @@ internal fun warnIfStringEncryptionLeaks(
     manifest: io.github.amsonix.molt.internal.bundle.StringEncryptionLeakCheck.Manifest,
     logger: org.gradle.api.logging.Logger,
     failOnConstantValueLeak: Boolean = false,
+    stringEncryptEnabled: Boolean = false,
 ) {
-    if (manifest.isEmpty) return
+    if (manifest.isEmpty) {
+        // 盲区：门禁比的正是这份清单。任务没跑、或包前缀一个类都没匹配上时，清单为空，
+        // 门禁无从判断——却是"字符串加密开着但什么都没发生"最典型的样子。
+        if (stringEncryptEnabled) {
+            val message = "molt: 字符串加密已启用，但自检清单为空——加密任务可能没执行，" +
+                "或 projectPackagePrefixes 没匹配到任何类。\n" +
+                "      这种状态下门禁无从判断（它比对的是清单里的明文摘要），构建不会报错。\n" +
+                "      排查：确认构建输出里有 moltObfuscateStringEncrypt* 任务的 " +
+                "visited/encrypted 日志且 encrypted 非 0；确认 projectPackagePrefixes 覆盖你的包名。"
+            if (failOnConstantValueLeak) throw org.gradle.api.GradleException(message)
+            logger.warn(message)
+        }
+        return
+    }
     val result = io.github.amsonix.molt.internal.bundle.StringEncryptionLeakCheck.inspect(apk, manifest)
     if (result.isClean) {
         logger.lifecycle(

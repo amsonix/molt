@@ -47,6 +47,10 @@ abstract class MoltObfuscateJarTask : DefaultTask() {
     @get:Input
     abstract val stringEncryptEnabled: Property<Boolean>
 
+    /** 解密入口数；Fog 源码与调用点必须同值。 */
+    @get:Input
+    abstract val decryptVariants: Property<Int>
+
     @get:Input
     abstract val renameClasses: Property<Boolean>
 
@@ -70,6 +74,7 @@ abstract class MoltObfuscateJarTask : DefaultTask() {
             maxBlocks = maxBlocks.get(),
             skipLoops = skipLoops.get(),
             stringEncryptEnabled = stringEncryptEnabled.get(),
+            decryptVariants = decryptVariants.get().coerceIn(1, 64),
             seed = seed.get(),
             projectPackagePrefixes = projectPackagePrefixes.get(),
             renameClasses = renameClasses.get(),

@@ -304,27 +304,8 @@ class AarClassTransformVisitorsTest {
     }
 
     /** 与 Fog.d 相同的解密逻辑，用于验证密文格式兼容。 */
-    private fun fogDecrypt(input: String): String {
-        if (input.length < 4) return input
-        val chars = input.toCharArray()
-        // 前 4 个 char 是 nonce；密钥取与加密相同的 key（deriveKey(7)）。
-        val key = StringEncryptor.deriveKey(7)
-        val n = intArrayOf(
-            chars[0].code and 0xFF,
-            chars[1].code and 0xFF,
-            chars[2].code and 0xFF,
-            chars[3].code and 0xFF,
-        )
-        val salt = (chars.size - 4) and 0xFF
-        val out = CharArray(chars.size - 4)
-        for (i in 4 until chars.size) {
-            val plainIndex = i - 4
-            val kb = (key[plainIndex and 3] ushr (((plainIndex shr 2) and 3) shl 3)) and 0xFF
-            out[plainIndex] =
-                (chars[i].code xor kb xor n[plainIndex and 3] xor salt xor (plainIndex and 0xFF)).toChar()
-        }
-        return String(out)
-    }
+    private fun fogDecrypt(input: String): String =
+        StringEncryptor.decrypt(input, StringEncryptor.deriveKey(7))
 
     private companion object {
         // 不能是纯标识符（molt 的 shouldEncrypt 会跳过），带空格与感叹号

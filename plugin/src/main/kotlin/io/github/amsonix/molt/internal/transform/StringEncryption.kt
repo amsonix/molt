@@ -132,62 +132,129 @@ internal object StringEncryptor {
     fun decryptMethodName(cipher: String, variants: Int): String =
         if (variants <= 1) "d" else "d" + ((cipher.hashCode() and 0x7fffffff) % variants)
 
-    /** 密钥数组声明（所有解密入口共用一份）。 */
+    /** 密钥数组声明（所有解密入口共用一份）+ 由 K 导出的 32 字节 ChaCha20 key。 */
     private fun fogKeyArraysSource(key: IntArray, seed: Int): String {
         val (a, b, c) = splitKey(key, seed)
         return """
             private static final int[] A = {${a.joinToString()}};
             private static final int[] B = {${b.joinToString()}};
             private static final byte[] C = {${c.joinToString()}};
-        """.trimIndent()
-    }
+            private static final byte[] KEY = key256();
 
-    private fun fogDecryptMethodSource(methodName: String): String = """
-            public static String $methodName(String s) {
-                if (s == null) {
-                    return null;
-                }
-                char[] chars = s.toCharArray();
-                if (chars.length < 4) {
-                    return s;
-                }
-                // 密钥在调用时才组合出来，常量池里没有直接可用的 key。
-                int[] K = {
+            private static byte[] key256() {
+                int[] k = {
                     Integer.rotateLeft(A[0] ^ B[0], C[0] & 31),
                     Integer.rotateLeft(A[1] ^ B[1], C[1] & 31),
                     Integer.rotateLeft(A[2] ^ B[2], C[2] & 31),
                     Integer.rotateLeft(A[3] ^ B[3], C[3] & 31),
                 };
-                // 前 4 个 char 是 nonce（公开参数），不是密钥。
-                int n0 = chars[0] & 0xFF;
-                int n1 = chars[1] & 0xFF;
-                int n2 = chars[2] & 0xFF;
-                int n3 = chars[3] & 0xFF;
-                int salt = (chars.length - 4) & 0xFF;
-                // 位置项必须用明文索引 (i - 4)：encrypt 按明文位置派生。
-                for (int i = 4; i < chars.length; i++) {
-                    int p = i - 4;
-                    int kb = (K[p & 3] >>> (((p >> 2) & 3) << 3)) & 0xFF;
-                    int n = p % 4 == 0 ? n0 : p % 4 == 1 ? n1 : p % 4 == 2 ? n2 : n3;
-                    chars[i] ^= (char) (kb ^ n ^ salt ^ (p & 0xFF));
+                byte[] raw = new byte[16];
+                for (int i = 0; i < 4; i++) {
+                    raw[i * 4] = (byte) k[i];
+                    raw[i * 4 + 1] = (byte) (k[i] >>> 8);
+                    raw[i * 4 + 2] = (byte) (k[i] >>> 16);
+                    raw[i * 4 + 3] = (byte) (k[i] >>> 24);
                 }
-                return new String(chars, 4, chars.length - 4);
+                try {
+                    return java.security.MessageDigest.getInstance("SHA-256").digest(raw);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            }
+        """.trimIndent()
+    }
+
+    /**
+     * 一个解密入口的完整实现：ChaCha20 流 + 流式扩散。
+     *
+     * 每个入口带自己的 helper（`qr<后缀>` / `cb<后缀>` / `ks<后缀>`）——共用 helper 会让
+     * "hook 一个入口只拿到 1/N" 失效：hook 共用 block 就能看到所有入口的密文流。
+     *
+     * 密文仍是 `[4-char nonce][chars]`，总长度不变：明文 char 拆成 2 字节，加密后再拼回 char。
+     * 扩散：`c[i] = p[i] ^ ks[i] ^ c[i-1]`（c[-1]=0）——改一个密文字节，后面全崩。
+     */
+    private fun fogDecryptMethodSource(methodName: String, suffix: String): String = """
+            private static void qr$suffix(int[] x, int a, int b, int c, int d) {
+                x[a] += x[b]; x[d] = Integer.rotateLeft(x[d] ^ x[a], 16);
+                x[c] += x[d]; x[b] = Integer.rotateLeft(x[b] ^ x[c], 12);
+                x[a] += x[b]; x[d] = Integer.rotateLeft(x[d] ^ x[a], 8);
+                x[c] += x[d]; x[b] = Integer.rotateLeft(x[b] ^ x[c], 7);
+            }
+
+            private static int[] cb$suffix(int[] state) {
+                int[] x = state.clone();
+                for (int i = 0; i < 10; i++) {
+                    qr$suffix(x, 0, 4, 8, 12); qr$suffix(x, 1, 5, 9, 13);
+                    qr$suffix(x, 2, 6, 10, 14); qr$suffix(x, 3, 7, 11, 15);
+                    qr$suffix(x, 0, 5, 10, 15); qr$suffix(x, 1, 6, 11, 12);
+                    qr$suffix(x, 2, 7, 8, 13); qr$suffix(x, 3, 4, 9, 14);
+                }
+                for (int i = 0; i < 16; i++) x[i] += state[i];
+                return x;
+            }
+
+            private static byte[] ks$suffix(byte[] key, int n0, int n1, int n2, int n3, int len) {
+                int[] state = new int[16];
+                state[0] = 0x61707865; state[1] = 0x3320646e;
+                state[2] = 0x79622d32; state[3] = 0x6b206574;
+                for (int i = 0; i < 8; i++) {
+                    state[4 + i] = (key[i * 4] & 0xFF) | ((key[i * 4 + 1] & 0xFF) << 8)
+                        | ((key[i * 4 + 2] & 0xFF) << 16) | ((key[i * 4 + 3] & 0xFF) << 24);
+                }
+                state[14] = n0 | (n1 << 8) | (n2 << 16) | (n3 << 24);
+                byte[] out = new byte[len];
+                long counter = 1L;
+                int off = 0;
+                while (off < len) {
+                    state[12] = (int) counter;
+                    state[13] = (int) (counter >>> 32);
+                    int[] block = cb$suffix(state);
+                    int n = Math.min(64, len - off);
+                    for (int i = 0; i < n; i++) out[off + i] = (byte) (block[i / 4] >>> ((i % 4) * 8));
+                    off += 64;
+                    counter++;
+                }
+                return out;
+            }
+
+            public static String $methodName(String s) {
+                if (s == null) return null;
+                if (s.length() < 4) return s;
+                int len = s.length() - 4;
+                byte[] in = new byte[len * 2];
+                for (int i = 0; i < len; i++) {
+                    char c = s.charAt(4 + i);
+                    in[i * 2] = (byte) c;
+                    in[i * 2 + 1] = (byte) (c >>> 8);
+                }
+                byte[] stream = ks$suffix(KEY, s.charAt(0) & 0xFF, s.charAt(1) & 0xFF,
+                        s.charAt(2) & 0xFF, s.charAt(3) & 0xFF, in.length);
+                byte[] plain = new byte[in.length];
+                int prev = 0;
+                for (int i = 0; i < in.length; i++) {
+                    int c = in[i] & 0xFF;
+                    plain[i] = (byte) (c ^ (stream[i] & 0xFF) ^ prev);
+                    prev = c;
+                }
+                char[] chars = new char[len];
+                for (int i = 0; i < len; i++) {
+                    chars[i] = (char) ((plain[i * 2] & 0xFF) | ((plain[i * 2 + 1] & 0xFF) << 8));
+                }
+                return new String(chars);
             }
     """.trimIndent()
 
     /**
-     * 生成解密类源码片段：数组声明 + N 个解密入口。
-     *
-     * N=1 时只生成 `d`（与旧行为一致）；N>1 时生成 `d0..dN-1`，方法体相同、名字不同——
-     * 这挡住的是"hook 一个方法 dump 全部明文"，不是静态分析。
+     * 生成解密类源码片段：数组 + KEY + N 个解密入口（每个入口自带 ChaCha20 helper）。
      */
     fun fogDecryptMethodSource(key: IntArray, seed: Int, variants: Int = 1): String {
         val names = if (variants <= 1) listOf("d") else (0 until variants).map { "d$it" }
         return buildString {
             appendLine(fogKeyArraysSource(key, seed))
             appendLine()
-            names.forEach { name ->
-                appendLine(fogDecryptMethodSource(name))
+            names.forEachIndexed { index, name ->
+                val suffix = if (variants <= 1) "" else index.toString()
+                appendLine(fogDecryptMethodSource(name, suffix))
                 appendLine()
             }
         }.trimEnd()
@@ -201,19 +268,80 @@ ${fogDecryptMethodSource(key, seed, variants)}
         }
     """.trimIndent()
 
+    /** ChaCha20 quarter round（与生成端 Java 逐位一致）。 */
+    private fun qr(x: IntArray, a: Int, b: Int, c: Int, d: Int) {
+        x[a] += x[b]; x[d] = Integer.rotateLeft(x[d] xor x[a], 16)
+        x[c] += x[d]; x[b] = Integer.rotateLeft(x[b] xor x[c], 12)
+        x[a] += x[b]; x[d] = Integer.rotateLeft(x[d] xor x[a], 8)
+        x[c] += x[d]; x[b] = Integer.rotateLeft(x[b] xor x[c], 7)
+    }
+
+    private fun chachaBlock(state: IntArray): IntArray {
+        val x = state.copyOf()
+        repeat(10) {
+            qr(x, 0, 4, 8, 12); qr(x, 1, 5, 9, 13); qr(x, 2, 6, 10, 14); qr(x, 3, 7, 11, 15)
+            qr(x, 0, 5, 10, 15); qr(x, 1, 6, 11, 12); qr(x, 2, 7, 8, 13); qr(x, 3, 4, 9, 14)
+        }
+        for (i in 0 until 16) x[i] += state[i]
+        return x
+    }
+
+    /** 32 字节密钥：K（4 个 16-bit）→ 16 字节 → SHA-256。生成端 Java 用同一算式。 */
+    private fun expandKey(key: IntArray): ByteArray {
+        val raw = ByteArray(16)
+        for (i in 0..3) {
+            raw[i * 4] = (key[i] and 0xFF).toByte()
+            raw[i * 4 + 1] = ((key[i] ushr 8) and 0xFF).toByte()
+            raw[i * 4 + 2] = ((key[i] ushr 16) and 0xFF).toByte()
+            raw[i * 4 + 3] = ((key[i] ushr 24) and 0xFF).toByte()
+        }
+        return java.security.MessageDigest.getInstance("SHA-256").digest(raw)
+    }
+
+    private fun chachaKeystream(
+        key32: ByteArray,
+        n0: Int,
+        n1: Int,
+        n2: Int,
+        n3: Int,
+        length: Int,
+    ): ByteArray {
+        val state = IntArray(16)
+        state[0] = 0x61707865; state[1] = 0x3320646e
+        state[2] = 0x79622d32; state[3] = 0x6b206574
+        for (i in 0 until 8) {
+            state[4 + i] = (key32[i * 4].toInt() and 0xFF) or
+                ((key32[i * 4 + 1].toInt() and 0xFF) shl 8) or
+                ((key32[i * 4 + 2].toInt() and 0xFF) shl 16) or
+                ((key32[i * 4 + 3].toInt() and 0xFF) shl 24)
+        }
+        state[14] = n0 or (n1 shl 8) or (n2 shl 16) or (n3 shl 24)
+        val out = ByteArray(length)
+        var counter = 1L
+        var off = 0
+        while (off < length) {
+            state[12] = counter.toInt()
+            state[13] = (counter ushr 32).toInt()
+            val block = chachaBlock(state)
+            val n = minOf(64, length - off)
+            for (i in 0 until n) {
+                out[off + i] = (block[i / 4] ushr ((i % 4) * 8)).toByte()
+            }
+            off += 64
+            counter++
+        }
+        return out
+    }
+
     /**
-     * 密文格式 `[4-char nonce][cipher]`，与 [fogDecryptMethodSource] 严格互逆。
+     * 密文格式 `[4-char nonce][密文 char]`，与 [fogDecryptMethodSource] 严格互逆。
      *
-     * nonce 由 (seed 派生密钥, 明文 hash) 派生：相同明文 → 相同 nonce → 相同密文，
-     * 因此保留 dex 字符串池去重。密钥本身**不出现在密文里**，只存在于生成的
-     * `K` 数组，所以仅凭密文无法解密（改造前每明文 key 就是密文前 4 个 char）。
-     */
-    /**
-     * [domain] 把**同一明文在不同通道**的密文分开：字段初值用 [CONSTANT_VALUE_DOMAIN]，
-     * 指令流用空串（历史行为）。nonce 从密文前缀读回，解密方法与 domain 无关，所以不影响运行时。
+     * 第三步（PLAN-1.6 §6.3）：ChaCha20 流 + 流式扩散 `c[i] = p[i] ^ ks[i] ^ c[i-1]`。
+     * - 已知一对明密文不再能"同长度照抄"——keystream 由 key+nonce 生成，不随明文走；
+     * - 改任一密文字节，后面全崩（扩散），不再逐字节独立。
      *
-     * 为什么值得：内容寻址的密文让"同一明文 → 同一密文"，产物里看到密文也分不出它来自
-     * 字段初值还是代码里的 LDC——就没法判断 R8 有没有把 ConstantValue 传播到读取点。
+     * nonce 仍由 (seed 派生密钥, 明文 hash, [domain]) 派生，所以相同明文 → 相同密文，
+     * dex 字符串池去重保留。
      */
     fun encrypt(plain: String, key: IntArray, domain: String = ""): String {
         val perStringRandom = SeedRandom.create(
@@ -224,20 +352,62 @@ ${fogDecryptMethodSource(key, seed, variants)}
         val n1 = perStringRandom.nextInt() and 0xFF
         val n2 = perStringRandom.nextInt() and 0xFF
         val n3 = perStringRandom.nextInt() and 0xFF
-        val salt = plain.length and 0xFF
-        val prefix = charArrayOf(n0.toChar(), n1.toChar(), n2.toChar(), n3.toChar())
-        val chars = plain.toCharArray()
-        for (i in chars.indices) {
-            val kb = (key[i and 3] ushr (((i shr 2) and 3) shl 3)) and 0xFF
-            val n = when (i and 3) {
-                0 -> n0
-                1 -> n1
-                2 -> n2
-                else -> n3
-            }
-            chars[i] = (chars[i].code xor kb xor n xor salt xor (i and 0xFF)).toChar()
+        // UTF-16 code unit -> 2 字节（小端），加密后拼回 char：总长度不变。
+        val bytes = ByteArray(plain.length * 2)
+        for (i in plain.indices) {
+            val c = plain[i].code
+            bytes[i * 2] = (c and 0xFF).toByte()
+            bytes[i * 2 + 1] = (c ushr 8).toByte()
         }
+        val stream = chachaKeystream(expandKey(key), n0, n1, n2, n3, bytes.size)
+        val out = ByteArray(bytes.size)
+        var prev = 0
+        for (i in bytes.indices) {
+            val c = (bytes[i].toInt() and 0xFF) xor (stream[i].toInt() and 0xFF) xor prev
+            out[i] = c.toByte()
+            prev = c
+        }
+        val chars = CharArray(plain.length)
+        for (i in plain.indices) {
+            chars[i] = ((out[i * 2].toInt() and 0xFF) or ((out[i * 2 + 1].toInt() and 0xFF) shl 8)).toChar()
+        }
+        val prefix = charArrayOf(n0.toChar(), n1.toChar(), n2.toChar(), n3.toChar())
         return String(prefix) + String(chars)
+    }
+
+    /**
+     * 参考解密（与生成端 Java 逐位一致）：测试与对称性校验用。
+     * 运行时真正的解密在生成的 Fog 类里，并不依赖这段代码。
+     */
+    fun decrypt(cipher: String, key: IntArray): String {
+        if (cipher.length < 4) return cipher
+        val len = cipher.length - 4
+        val bytes = ByteArray(len * 2)
+        for (i in 0 until len) {
+            val c = cipher[4 + i].code
+            bytes[i * 2] = (c and 0xFF).toByte()
+            bytes[i * 2 + 1] = (c ushr 8).toByte()
+        }
+        val stream = chachaKeystream(
+            expandKey(key),
+            cipher[0].code and 0xFF,
+            cipher[1].code and 0xFF,
+            cipher[2].code and 0xFF,
+            cipher[3].code and 0xFF,
+            bytes.size,
+        )
+        val out = ByteArray(bytes.size)
+        var prev = 0
+        for (i in bytes.indices) {
+            val c = bytes[i].toInt() and 0xFF
+            out[i] = (c xor (stream[i].toInt() and 0xFF) xor prev).toByte()
+            prev = c
+        }
+        val chars = CharArray(len)
+        for (i in 0 until len) {
+            chars[i] = ((out[i * 2].toInt() and 0xFF) or ((out[i * 2 + 1].toInt() and 0xFF) shl 8)).toChar()
+        }
+        return String(chars)
     }
 
     fun shouldEncrypt(string: String, config: StringEncryptionConfig): Boolean {

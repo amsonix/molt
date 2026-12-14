@@ -74,43 +74,20 @@ class StringEncryptorTest {
         )
     }
 
+    /** 第三步：ChaCha20 + 流式扩散；每个入口自带 helper（共用会让"hook 一个入口"失效）。 */
     @Test
-    fun buildFogSource_decryptLoopAlignsToPlaintextIndex() {
+    fun buildFogSource_usesChaCha20WithPerVariantHelpers() {
         val key = intArrayOf(0x1234, 0x5678, 0x9ABC, 0xDEF0)
-        val source = StringEncryptor.buildFogSource("com.example.app", key, 42)
-        assertTrue(
-            "解密循环必须从明文索引 p = i - 4 派生位置项",
-            source.contains("int p = i - 4") && source.contains("(p & 0xFF)"),
-        )
-        assertFalse(
-            "不得直接使用密文索引 i 的位置项（i & 0xFF 会错位 4）",
-            Regex("""\^ salt \^ \(i & 0xFF\)""").containsMatchIn(source),
-        )
+        val source = StringEncryptor.buildFogSource("com.example.app", key, 42, variants = 4)
+        assertTrue("应生成 ChaCha20 常量", source.contains("0x61707865"))
+        assertTrue("每个入口要有自己的 ChaCha helper", source.contains("cb0") && source.contains("cb1"))
+        assertTrue(source.contains("public static String d0(String s)"))
     }
 
     /** 镜像 Fog.d：前 4 个 char 是 nonce，密钥取 config.key（与 encrypt 对称）。 */
     private val KEY = config.key
 
-    private fun fogDecrypt(cipher: String): String {
-        if (cipher.length < 4) return cipher
-        val chars = cipher.toCharArray()
-        // 前 4 个 char 是 nonce（去重标识），密钥来自 K 数组＝config.key。
-        val n = intArrayOf(
-            chars[0].code and 0xFF,
-            chars[1].code and 0xFF,
-            chars[2].code and 0xFF,
-            chars[3].code and 0xFF,
-        )
-        val salt = (chars.size - 4) and 0xFF
-        val out = CharArray(chars.size - 4)
-        for (i in 4 until chars.size) {
-            val plainIndex = i - 4
-            val kb = (KEY[plainIndex and 3] ushr (((plainIndex shr 2) and 3) shl 3)) and 0xFF
-            out[plainIndex] =
-                (chars[i].code xor kb xor n[plainIndex and 3] xor salt xor (plainIndex and 0xFF)).toChar()
-        }
-        return String(out)
-    }
+    private fun fogDecrypt(cipher: String): String = StringEncryptor.decrypt(cipher, KEY)
 
     @Test
     fun shouldEncrypt_skipsClassNamesDescriptorsIdentifiersPathsAndKeepList() {

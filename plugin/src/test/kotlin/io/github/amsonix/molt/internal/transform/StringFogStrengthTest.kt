@@ -91,6 +91,23 @@ class StringFogStrengthTest {
         assertEquals("正确密钥应能还原", plain, correct(cipher))
     }
 
+    /**
+     * 流式扩散：密文里改一个字节，解出来的就不是原文了。
+     *
+     * 旧方案逐字节独立，改一位只错一位；新方案 `c[i] = p[i] ^ ks[i] ^ c[i-1]`，
+     * 这一位之后全崩。
+     */
+    @Test
+    fun tamperingOneCiphertextByteBreaksDecryption() {
+        val d = compileDecryptor()
+        val plain = "molt-acceptance-string-0123456789"
+        val cipher = StringEncryptor.encrypt(plain, key)
+        val chars = cipher.toCharArray()
+        chars[6] = (chars[6].code xor 0x01).toChar()
+
+        assertFalse("改一个密文字节不应还能解出原文", d(String(chars)) == plain)
+    }
+
     /** 去重保留：相同明文 → 相同密文（这是用确定性 nonce 而非随机 IV 的原因）。 */
     @Test
     fun samePlaintextYieldsIdenticalCiphertext() {
