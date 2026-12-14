@@ -339,6 +339,36 @@ dexControlFlow.enabled.set(!project.hasProperty('noControlFlow'))   // 默认 tr
 可能的解释是 R8 之后 dex 压缩、或者部分指令被复用/优化。这个差值没有细查——如果要
 精确评估体积，得按方法粒度统计而不是看总量。
 
+## 6.4 D4 的演进：从"不加密"到补上 ConstantValue 通道
+
+**原来的结论（已撤回）**：`static final String` 不加密，理由是"javac/R8 会把它内联到
+调用点，改字段初值没用"。
+
+**撤回理由**：查竞品后发现这个判断只对了一半——
+- DexGuard 的 `-encryptstrings` 明确支持字段模式，**加密 final String 常量**；
+- Codename One 把 "ConstantValue attribute of static final String fields" 列为必须
+  处理的**第二条通道**；
+- St3ix-Obfuscator 把它当 bug 报（issue #40）。
+
+它们不是"绕过内联"，而是**同时处理两条通道**：字段初值（`static_values`）+ 调用点
+（`const-string`）。我们只做了后者。
+
+**现在的实现**：字段初值换成密文，`<clinit>` 末尾插入 `字段 = d("<密文>")`，
+类没有 `<clinit>` 就新建。
+
+**仍然存在的局限（必须让用户知道）**：
+
+| 项 | 状态 |
+|---|---|
+| 字段初值通道 | ✅ 已实现，6 例单测 |
+| 调用点通道 | ✅ 原有实现 |
+| **单独归因** | ❌ 两条通道混在一起，无法证明哪条生效 |
+| 启动开销 | ❌ `<clinit>` 里多了 N 次解密调用，未测 |
+| 真机 | ❌ 未验 |
+
+**单独归因怎么补**：需要一个"字段存在、但没有任何调用点"的样本——这样 R8 不会内联，
+只能靠 `static_values` 通道处理。这个夹具还没加。
+
 ## 7. 待定项与解阻条件
 
 | 待定项 | 解阻条件 |
