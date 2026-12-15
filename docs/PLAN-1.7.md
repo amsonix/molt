@@ -1,29 +1,89 @@
 # molt 1.7.0 规划（草案）
 
-> 状态：建议稿，待确认优先级与排期；主题是**把 1.6 的能力收敛成可交付的 L2 工程套件**。  
-> 定位不变：开放、构建期、可验证的 Android L2 混淆；不追 DexGuard/国内加固的 L3 运行时防护。  
-> 基础：1.6.0 tag 已推送；Maven Central/Portal 发布流程仍需完成。1.7.0 不新增 VMP、native、RASP、白盒加密或代码虚拟化。
+> 状态：建议稿，待确认优先级与排期。
+> **1.7.0 的主线是 DEX 层 `dexControlFlow.flatten` 生产化**；其他工作围绕它做安全验证和工程收敛。
+> 定位不变：开放、构建期、可验证的 Android L2 混淆；不追 DexGuard/国内加固的 L3 运行时防护。
+> 基础：1.6.0 tag 已推送；Maven Central/Portal 发布流程仍需完成。
 > 外部定位依据：[竞品刷新（2026-12-16）](COMPETITIVE-REFRESH-2026-12-16.zh-CN.md)。
 
-## 1. 1.6.0 留给 1.7.0 的证据
+## 1. 1.6.0 留下的证据
 
 2026-12-16 真实工程全功能验证（APK + AAB，Pixel 4 / Android 13 与 OnePlus / Android 16）：
 
 | 观测 | 数值 | 对 1.7.0 的含义 |
 |---|---|---|
-| CFF | 500 个方法（候选 5043，达到默认上限）；28 个含循环方法 | 需要明确覆盖预算/选取策略，而不是让默认上限静默截断 |
-| per-site | 9 个调用点 | per-site 已有生产路径，但不应默认全开 |
+| CFF（class 层） | 500 个方法（候选 5043，达到默认上限）；28 个含循环方法 | class CFF 的覆盖预算需要明确；**5043 是 class CFF 候选，不是 DEX flatten 的候选数** |
+| DEX flatten | 内部开关 `molt.dexControlFlow.flatten` 默认关；真实工程尚未测；sample `flatprobe=ok`/`flatsem=ok` | 1.7.0 重启并作为主线，先建立自己的覆盖/跳过基线 |
+| per-site | 9 个调用点 | 已有生产路径，但不默认全开 |
 | attr | 2231 个改名 | 属性改名需要真实业务页面回归 |
 | Junk Activity | 5 个 | 功能有效；需要全功能夹具防止空 Manifest 假通过 |
 | 动态 `getIdentifier` | 扫描 57，保留 36，21 个无法反查类型 | 动态查找仍是真实工程兼容性边界 |
-| `getIdentifier` 之外 | 1 个 `openRawResource(int, TypedValue)` 未改写；1 个 raw 文件被加密 | 需要支持或明确阻断这一类读取 |
+| typed raw | 1 处 `openRawResource(int, TypedValue)` 未改写；1 个 raw 文件被加密 | 需要支持或明确阻断这一类读取 |
 | 字符串自检 | 6499 条已加密明文；141 条残留；3 条 ConstantValue 仍在 `static_values`；默认 `warn` | `fail` 门禁尚不能直接作为默认真相；要分类、修复三处通道失效 |
-| R4 字符串重复 | 6499 distinct / 14964 次出现 / 8465 个重复条目；全部随机化约 +751–1102 KB | **不建议**下一版把 per-site/per-replica 全量默认化 |
+| R4 字符串重复 | 6499 distinct / 14964 次出现 / 8465 个重复条目；全部随机化约 +751–1102 KB | 不建议把 per-site/per-replica 全量默认化 |
 | R8 / AGP | 18 行 AGP 矩阵中尚有 R6 未闭合 | `-applymapping × repackageclasses`、optimized resource shrinking × 资源改名需要实测 |
 
 1.6.0 基线：454 单测 / 0 失败、73/0 回归、18 行 AGP 矩阵（6 probes）、全功能真实工程 APK/AAB 通过；这些数字只作为回归基线，不作为 1.7.0 已完成。
 
-## 2. P0：1.7.0 必须先收敛的四件事
+## 2. 1.7.0 主轴：DEX 层 flatten
+
+详细设计见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)。
+
+### 2.1 当前状态
+
+- `DexControlFlowFlattener` 已能切块、改写 `goto`/条件跳转、追加共享 dispatcher，并在 sample 的 `FlattenProbe` 上通过 `flatprobe=ok`/`flatsem=ok`。
+- 但它还是原型：
+  - 只通过内部 Gradle 属性 `molt.dexControlFlow.flatten` 开启，DSL 未暴露；
+  - 跳过 try/catch、switch、throw、monitor、fill-array-data、构造器等形态；
+  - 用“寄存器在整个方法里只允许一种种类”的粗守卫规避 ART 类型合并；大量本可平坦化的方法可能被跳过；
+  - dispatch 是 if 链而不是 packed-sparse switch；
+  - 真实工程没有开过这一档，覆盖率和性能都没有数据；
+  - `DexControlFlowFlattenerTest` 更多是“不能乱动”的安全网，语义/形态覆盖不足。
+- 已知根因：共享 dispatcher 使所有块互为可能前驱，ART verifier 会在 label 处合并寄存器类型；narrow/wide/ref 甚至不同引用类型合并成 Conflict 后即 `VerifyError`。首次真机失败就是生成的 ChaCha helper 上这个形态。
+
+### 2.2 1.7.0 的目标
+
+把 DEX 层 flatten 从“实验开关”做成**可开启、可解释、可验证的正式能力**：
+
+1. 以 ART/Dalvik verifier 的类型规则为中心做安全判定，不再只靠 narrow/wide/ref 粗分类；只有安全的方法才改，失败必须逐方法回退。
+2. 在安全前提下提高覆盖：
+   - 用精确类型/活跃性分析替代全局 `mixed-register-kinds` 粗守卫；
+   - 评估并支持 try/catch、switch、throw、fill-array-data 中仍有价值且可控的形态；
+   - 让寄存器分配、扩容和 dispatch 选择有明确算法与日志。
+3. 改造 dispatcher：
+   - 使用 packed/sparse switch，而不是逐块 if 链；
+   - 明确状态编号、寄存器、行号、try/catch 边界和异常路径的规则；
+   - 后续再评估状态编码/双 XOR share，不把强度改造放在正确性之前。
+4. 真实工程验证：
+   - 在真实工程的 full-feature 构建里启用 flatten，记录候选数、成功数、跳过原因、构建时间、DEX 体积、启动时间；
+   - Pixel 4 / Android 13 与 OnePlus / Android 16 真机零 `VerifyError`/FATAL；
+   - 与 class 层 CFF 对比增量收益（覆盖的 R8 内联/合成形态、CFG/反编译成本）。
+5. 产品化：DSL 暴露 `flatten` 选项，默认仍 opt-in；1.7.0 至少做到安全可用的实验/生产候选档，是否默认开启由真实工程数据决定。
+
+### 2.3 技术路线（详见设计文档）
+
+| 阶段 | 内容 | 产物 |
+|---|---|---|
+| P0 | 类型/活跃性分析引擎：ART verifier 类型格、DEX 指令传输、分支/汇合、类层次、失败原因 | `DexVerifierTypes` 与冲突报告；替换粗守卫 |
+| P1 | 覆盖率：try/catch、switch、throw、fill-array-data、寄存器分析/扩容、最大块/指令预算 | 可解释的覆盖/跳过统计 |
+| P2 | dispatcher：packed/sparse switch、状态编号、行号与异常表、类型安全；强度增强后置 | 新的 flatten 输出与差分语义测试 |
+| P3 | 验证：stress corpus、ART/真机矩阵、real-project full-feature、性能/CFG 指标、文档/DSL | 1.7.0 验收记录 |
+
+安全原则：
+
+- 任何一步不能证明 safe → 原方法不动；严禁产出半成品。
+- 类型分析与变换都必须有失败用例；ART 真机是最终裁判。
+- 先正确性，后覆盖，再做强度优化；不以“反编译看起来更乱”替代可验证语义。
+
+### 2.4 验收指标
+
+- **语义/安全**：生成 corpus 中每个支持形态都有语义差分测试；全部 flat 方法在 ART 上无 `VerifyError`；真实工程 full-feature（APK/AAB）启动无回归。
+- **覆盖**：先测真实工程的 DEX flatten 自己的候选/成功/跳过基线，再给出目标；不把 class CFF 的 5043 当作 DEX flatten 的指标口号。
+- **可解释**：每次构建输出 flattened/skipped 按原因分类；不得因默认小上限静默截断。
+- **性能/体积**：量化构建时间、DEX 增量、启动时间和每个 dispatch 站点开销；设定回归阈值后再考虑默认开启。
+- **强度**：用 jadx/CFG 指标记录相对 class CFF 的增量；不承诺“不可还原”。
+
+## 3. 其余 P0：工程收敛
 
 ### P0-1 字符串门禁变成可执行的严格门禁
 
@@ -54,13 +114,13 @@
 - 没有“已加密 raw + 未改写 typed 读取”的组合；真机业务路径验证 raw 读取。
 - 新增 regression fixture 覆盖 `getIdentifier` 和 `TypedValue` 两种调用形态。
 
-### P0-3 CFF 在真实工程上的覆盖预算
+### P0-3 CFF（class 层）覆盖预算
 
 目标：
 
 - 记录并解释 `maxFlattenedMethods` 的截断；优先处理业务类，避免先到先得（或至少让截断可预期、可配置）。
 - 基准真实工程的构建时间、DEX 体积、启动时间和 28 个含循环方法；再决定默认上限是否从 500 调整。
-- 不重启 DEX 层 flatten；不承诺全量 5043 个方法。
+- 本项只度量 class 层 CFF；DEX 层 flatten 是独立 P0 主轴，不拿 5043 当作 DEX 目标。
 
 验收：
 
@@ -81,13 +141,13 @@
 - R6 两个组合有可重复的 probe 结果并进 gate。
 - 真实工程或等价大 fixture 在 AGP 9.x 下 release 构建、启动无回归。
 
-## 3. P1：工程化与验证
+## 4. P1：工程化与验证
 
 ### P1-1 全功能集成夹具进入 CI
 
 把“所有 opt-in 开关同时打开”的构建从临时真实工程手工验证变成可重复的 CI 夹具：
 
-- 断言 CFF、per-site、attr、raw、junk Activity、Junk Manifest、图片校验、Baseline sync、Crashlytics mapping hook 同时存在；
+- 断言 CFF、DEX flatten、per-site、attr、raw、junk Activity、Junk Manifest、图片校验、Baseline sync、Crashlytics mapping hook 同时存在；
 - 明确断言 Junk Manifest 非空且含 `<activity>`（防止 F04 的空 Manifest 再次被误判通过）；
 - 提供 APK/AAB 两个产物，并至少做启动/结构检查。
 
@@ -112,39 +172,42 @@
 - 1.6.0 已明确标为 legacy；1.7.0 移除 DSL 与实现，保留迁移说明。
 - 这是 1.7.0 的 breaking change，需要写入升级注意和 CHANGELOG。
 
-## 4. P2 / 明确不做
+## 5. P2 / 明确不做
 
 - **不默认化** per-site/per-replica：R4 数据表明全量随机化约增加 0.75–1.1 MB；保留 per-class 默认、per-site 显式 opt-in。
 - **Full L2 substitution**：需活跃变量分析；不在 1.7.0。
-- **DEX 层 flatten**：继续 shelved；共享 dispatcher 的 ART 类型/生命周期风险未解。
 - **3SAT 不透明常量**、**PNG lossless 压缩**：低收益/高风险，不占 1.7.0 主线。
 - **VMP / native / RASP / 白盒**：产品边界外；不作为 1.7.0 承诺。
 - **新产物通道**：四通道已足够，1.7.0 优先提高现有通道可信度。
 
-## 5. 退出标准与建议排期
+> DEX 层 flatten 不再是“不重启”；它是 1.7.0 的 P0 主轴，见 §2。
+
+## 6. 退出标准与建议排期
 
 退出标准：
 
-1. 四个 P0 全部有可失败的反向断言和 CI/回归覆盖；
-2. 真实工程 full-feature APK/AAB 在 `leakGate=fail` 下通过，剩余边界有明确报告；
-3. R6 两个组合有 gate 结果；
-4. 第三个工程（若取得）完成准入验证；
-5. 单测/回归/AGP 矩阵无已知回归，1.7.0 文档/版本/发布记录同步。
+1. DEX flatten 的 verifier 安全模型、支持形态、覆盖/跳过统计、真机与真实工程验证完成；
+2. 其余 P0 全部有可失败的反向断言和 CI/回归覆盖；
+3. 真实工程 full-feature APK/AAB 在 `leakGate=fail` 下通过，剩余边界有明确报告；
+4. R6 两个组合有 gate 结果；
+5. 第三个工程（若取得）完成准入验证；
+6. 单测/回归/AGP 矩阵无已知回归，1.7.0 文档/版本/发布记录同步。
 
-建议按 4–5 周单人排期（不是承诺日期）：
+建议按 6–8 周单人排期（不是承诺日期；DEX flatten 占最大块）：
 
 | 阶段 | 内容 |
 |---|---|
-| 第 1 周 | 收集 21 个资源名/3 条 ConstantValue/typed raw 的复现材料；确定 strict gate 口径；R6 两个 probe |
-| 第 2 周 | 字符串门禁 + 动态/raw 修复；全功能 CI fixture |
-| 第 3 周 | CFF 预算/性能测试；R6 与 AGP 矩阵接入 |
-| 第 4 周 | 第三个工程；CI 稳定性；移除 dexPerturb |
-| 第 5 周 | 文档、验收、RC、1.7.0 发布准备 |
+| 第 1 周 | DEX flatten 基线（sample + 真实工程）、类型/跳过统计、corpus；3 条 ConstantValue/typed raw 复现材料 |
+| 第 2–3 周 | verifier 类型引擎；替换粗守卫；语义测试 |
+| 第 4 周 | 覆盖扩展（try/catch/switch/throw 等按基线取舍）；dispatcher 重做 |
+| 第 5 周 | ART/真机/真实工程性能与强度验证；CFF/R6 与 gate |
+| 第 6 周 | 第三个工程、CI 稳定性、移除 dexPerturb、文档/RC |
+| 第 7–8 周 | 剩余收口、验收与 1.7.0 发布准备 |
 
-## 6. 需要确认的决策
+## 7. 需要确认的决策
 
-1. **`leakGate` 默认**：1.7.0 仍保持 `warn` 默认，只把 `fail` 做成真实工程可用路径；还是改为默认 `fail`？
-2. **CFF 默认上限**：维持 500 并把选取策略做对，还是提高上限（以真实工程基准决定）？
-3. **第三个工程**：是否有可用的 Compose/JNI-heavy 工程？没有的话是否以现有真实工程的 Compose 页面子集代替？
-4. **移除 `dexPerturb`**：确认在 1.7.0 移除（1.6.0 已给一个版本的迁移期）？
+1. **DEX flatten 默认**：1.7.0 先 opt-in 但作为 release blocker，还是直接在严格档/默认档开启？
+2. **DEX flatten 覆盖目标**：接受“先测候选数再定数字”，还是要求某个明确数值（如某真实工程至少 N 个方法）？
+3. **try/catch/switch 范围**：1.7.0 必须深入支持到哪一档？建议先按真实工程跳过原因排序，优先 try/catch，再做 switch。
+4. **移出 `dexPerturb`**：确认 1.7.0 删除？
 5. **M6/发布**：1.6.0 的中央仓库 Portal 发布何时由人工完成？它是否作为 1.7.0 启动的前置？

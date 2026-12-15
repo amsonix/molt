@@ -866,7 +866,7 @@ The 1.3.0 lesson was "sample stayed green for months; the first real project exp
 | 3 | 1.3.0~1.5.0 | Capability boundaries of the three control-flow features inconsistent with the documentation | Capability/docs | P0-3: CFF defaults corrected; `dexPerturb` legacy; flatten paused |
 | 4 | 1.3.0~1.5.0 | String encryption embedded the key in the ciphertext, actual strength 0 | Security | P0-4 fixed (key model + ChaCha20 + ConstantValue + per-site + self-check) |
 
-### 12.2 DEX-level flatten investigation and pause (shelved)
+### 12.2 DEX-level flatten investigation and 1.7.0 restart
 
 - The implementation is wired behind the internal switch `molt.dexControlFlow.flatten` (off by default), not exposed in the DSL; both `goto` and conditional jumps can be rewritten,
   with per-method fallback and 7 skip counters.
@@ -877,10 +877,11 @@ The 1.3.0 lesson was "sample stayed green for months; the first real project exp
 - Root cause confirmed: a shared dispatcher makes all blocks predecessors of each other; ART merges register types at the label —
   mixing narrow and wide produces Conflict. Added the `mixed-register-kinds` guard, and changed `invoke-*` to determine argument kinds by signature
   (J/D take two slots, L/[ are references) and added `move-exception`. After the guard, real-device re-verification is all green.
-- **Still paused**: the remaining risk is that class-hierarchy merging of reference types is not covered (String vs Integer merged and then used as a concrete type);
+- **1.6.0 paused state (historical)**: the remaining risk is that class-hierarchy merging of reference types is not covered (String vs Integer merged and then used as a concrete type);
   continuing requires verifier-level type/lifetime analysis or a different design (register spilling / primitives-only methods).
-  Restart conditions: evidence that R8 breaks/bypasses class-level CFF, or users explicitly need post-R8 flattening.
 - The value side has no supporting data either: class-level CFF already provides flattening and has been verified on a real device; the incremental benefit of DEX-level flatten is unmeasured.
+- **Decision 2026-12-16: restart in 1.7.0 as a P0 mainline item.** The request is to make DEX-level flatten thorough;
+  see [PLAN-1.7.md](PLAN-1.7.md) and [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md).
 
 ### 12.3 CI stability (P1-1)
 

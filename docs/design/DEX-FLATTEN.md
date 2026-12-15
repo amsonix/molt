@@ -1,0 +1,203 @@
+# DEX 层控制流平坦化设计（1.7.0）
+
+> 状态：设计草案，对应 [1.7.0 规划](../PLAN-1.7.md) 的 P0 主轴。
+> 目标不是“把现有内部开关放出来”，而是把 post-R8 的 DEX flatten 做成**可证明安全、可解释覆盖、可验证收益**的能力。
+> 安全原则：不能证明 safe 的方法保持原样；任何一步异常或不支持都逐方法回退，不产出半成品。
+
+## 1. 目标和边界
+
+目标：
+
+1. 在 R8 之后对真实 DEX 方法做 class 层 CFF 看不到的平坦化（内联展开、合成方法、R8 后才成形的控制流）。
+2. 用 ART/Dalvik verifier 的寄存器类型规则做前置安全判定，替换当前 narrow/wide/ref 三分类粗守卫。
+3. 让 flatten 的候选、成功、跳过原因、块数和 dispatch 形态可观察；失败不影响其他方法。
+4. 用真实工程和真机验证，量化它与 class 层 CFF 的增量关系和性能代价。
+
+非目标：
+
+- 不承诺“每个 DEX 方法都平坦化”。方法大小、寄存器、try/catch、verifier 类型、ART 版本都会限制可安全平坦化的集合。
+- 不改变 `dexPerturb`/`dexControlFlow` 的 L1/L2 语义；不在本设计里做控制流加密、VMP、native、RASP。
+- 不以“反编译后看起来更乱”代替语义验证；强度指标必须和语义/真机验证分开记录。
+
+## 2. 当前实现审计（1.6.0）
+
+`DexControlFlowFlattener` 已能：
+
+- 以跳转目标和 fallthrough 切块；
+- 改写无条件 `goto` 与条件跳转（taken/fall 两条 state 赋值）；
+- 追加共享 if 链 dispatcher；
+- 用“从未被引用”的寄存器或整体平移 2 个寄存器作为 state 寄存器；
+- 支持遍历循环形态（`FlattenProbe`），并在 sample 上通过 `flatprobe=ok`/`flatsem=ok`。
+
+关键限制（也是 1.7.0 的工作面）：
+
+| 限制 | 当前行为 | 影响 |
+|---|---|---|
+| 寄存器类型 | 只按 narrow/wide/ref 分类，任何混用即跳过 | 过度跳过；仍不是 ART verifier 的完整类型格 |
+| 共享 dispatcher | 所有块都能从所有块进入，label 处合并所有路径的寄存器类型 | 引用类型层次、int/float、wide 低半等都可能 Conflict |
+| try/catch | 不碰 | 真实方法中 try/catch 比例高，覆盖率受损 |
+| switch | 不碰 | 有状态分派的方法被跳过 |
+| throw / fill-array-data / monitor | 不碰 | 保守但限制覆盖 |
+| 构造器 / `<clinit>` | 不碰 | 合理，未初始化 `this`/static 类型不宜处理 |
+| dispatcher | if 链 | 每块 O(块数) 条比较/跳转，代码和运行开销都高；注释中的“packed-switch”尚未兑现 |
+| state 寄存器 | 只用完全未被引用的寄存器；最多扩 2 个 | 真实方法常没有空闲寄存器；需要证明扩容后的编码合法 |
+| 预算 | maxBlocks=24 / maxInstructions=400 | 真实方法容易被静默跳过；没有按收益排序 |
+| 入口 | 只有内部 Gradle 属性 `molt.dexControlFlow.flatten` | DSL 未暴露、不可发现、不能明确配置 |
+| 测试 | 多为“危险形态不能动”的安全网 + 少量形态断言 | 语义/组合形态覆盖不足；测试注释也落后于实现 |
+
+已知真机失败：共享 dispatcher 让生成 ChaCha helper 的 `v11` 在不同块中同时作为 int 和 wide 低半，ART 在 label 处合并成 Conflict 后抛 `VerifyError`；加生成包排除后只成功覆盖简单 `FlattenProbe`。
+
+## 3. 核心风险模型
+
+### 3.1 共享 dispatcher 的类型合并
+
+当前 `goto dispatch` 和条件跳转让所有块都经过 dispatcher 再进入目标 label。ART verifier 在 label 上对所有前驱的寄存器类型做合并：
+
+- narrow（int/float/boolean/byte/char/short）与 wide（long/double 两格）不能混用；
+- 引用类型按类层次合并；不兼容的类可能变 Conflict；
+- 合并后作为更具体类型使用，没有合法 `check-cast` 就是 VerifyError；
+- 异常边、未初始化对象、数组 component type 都会影响类型。
+
+因此，“当前方法里某寄存器曾以两种类型使用”不等于“合并后一定不安全”，但“全局只允许一种种类”又太保守。需要真正的 verifier 级别分析，而不是在块内做粗略标记。
+
+### 3.2 当前寄存器的“空闲”定义
+
+现在只使用完全未被任何指令引用的寄存器。真实方法常把寄存器用满，虽然 `DexRegisterRemapper` 可以整体平移，但：
+
+- 平移会让原本合法的 4 位寄存器指令越界；
+- 需要保证参数寄存器、宽寄存器对、range/invoke 指令、异常 handler、debug info 都一致；
+- state 需要两个同类型 narrow 寄存器；扩容后还需重新进行指令合法性检查。
+
+### 3.3 覆盖/强度的混淆
+
+- 块数、指令数、try/catch、switch、寄存器限制会把大多数真实方法挡在门外；
+- 如果把强度只定义为“方法数”，可能选择容易但无业务价值的生成代码；
+- 必须先收集真实工程的候选/跳过分布，再决定增加哪类支持，不以一个总数掩盖形态差异。
+
+## 4. 建议架构
+
+### 4.1 分阶段管线
+
+```
+DEX method
+  → DexVerifierAnalyzer（前置类型/活跃性分析）
+  → eligibility（安全 + 预算 + 形态）
+  → block split + state/dispatcher rewrite
+  → 结构/类型再校验
+  → 成功（逐方法替换）或原样回退
+```
+
+任何阶段失败都返回原方法，并记录原因；不得让失败方法半改。
+
+### 4.2 Verifier 级别类型分析
+
+需要为 flatten 使用的最小实现：
+
+- 类型域：undefined/conflict、int 类、float、long-low/long-high、double-low/double-high、reference（类、数组、null、未初始化对象）；
+- merge：按 ART/Dalvik verifier 规则求 join；引用按类层次求共同父类/接口；无法解析则保守 conflict；
+- 传输：对 `move-*`、`const-*`、字段读写、数组读写、`invoke-*`（参数/返回值）、`new-instance`、`new-array`、`filled-new-array`、`check-cast`、`instance-of`、`array-length`、`throw`/`move-exception`、`fill-array-data` 等按指令语义传播；
+- 控制流：分支/fallthrough，try/catch 的异常边在支持 try/catch 前先不作为可平坦化候选；
+- 类层次：从全部 dex class 读取，至少区分 final/接口/数组；不能解析时不猜具体类型；
+- 入口：方法参数类型 + `this` 类型；未知/未初始化状态宁可跳过。
+
+用途：
+
+1. 判断 flatten 后的 label 是否会出现类型 Conflict；
+2. 找出真正的“死寄存器”，而不是只找“从未引用”的寄存器；
+3. 决定何时需要 `check-cast`/保守跳过；
+4. 给日志提供可审计的 reason。
+
+实现建议：先写独立 `DexVerifierAnalyzer`，用合成 dex 增量和 ART 真机验证；不直接把分析逻辑塞进 flattener。分析器必须能返回每个失败点的寄存器、块、前驱类型，便于定位。
+
+### 4.3 覆盖率工程
+
+按真实工程的跳过分布排序，不要平均用力：
+
+1. **精确类型/活跃性**：替换全局 `mixed-register-kinds`；增加活跃寄存器分析，允许更合理地分配 state 寄存器。
+2. **预算**：测量 maxBlocks/maxInstructions 的真实分布；缺省预算只在有证据后调整，并明确日志。
+3. **try/catch**：影响最大，但语义/异常边最复杂。先评估“异常 handler 作为单独入口”的可行性；不能证明时继续跳过，并在报告中展示损失。
+4. **switch**：需要把 switch 的分支显式转成状态转移；优先级排在 try/catch 之后。
+5. **throw/fill-array-data**：先确认是否能作为终端块/数据块安全保留；不要为了数字强行改。
+6. **构造器/`<clinit>`/monitor**：当前不碰，除非有 verifier 级别分析和专门语义证明。
+7. **寄存器扩容**：评估 remapper 对大方法、宽类型对、参数和异常表的完整性；不满足就不改。
+
+### 4.4 Dispatcher 设计
+
+短期（1.7.0 最先）：
+
+- 用 **packed/sparse switch** 替换 if 链；状态编号连续时用 packed，离散时用 sparse；
+- 状态编号可由 seed 确定性生成；是否加 XOR share/随机化放到正确性和覆盖稳定之后；
+- 保持标签和行号；对每个 block label 的行号规则单独测试；
+- dispatcher 的 state 寄存器类型固定为 int；state 之外只使用经 verifier 分析证明安全的寄存器。
+
+中期研究（只有基线显示全局类型合并仍是主要瓶颈时才做）：
+
+- **分区/嵌套 dispatcher**：按块集合限制可进入的前驱，减少全局 join；需要证明不会给反编译器更简单的路径；
+- **typed spill**：把混合类型 live 值落入类型化存储再恢复；DEX 没有栈，实现代价和性能风险高，不优先；
+- **不做** 未知的“激进重排”/字节码粉饰。
+
+### 4.5 输出校验
+
+- 每个方法变换后用 `MutableMethodImplementation` 重新写回 DEX，做结构/编码合法性检查；
+- 生产构建先做类型分析，再变换；不要在 R8/ART 阶段才第一次发现 VerifyError；
+- sample/真机阶段对齐 ART verifier 与 dex serialization 的错误报告（不能只依赖 JVM 单测）。
+
+## 5. 验证计划
+
+### 5.1 方法 corpus
+
+建立独立 DEX/Java fixture，覆盖：
+
+- 纯 int 分支/循环/多返回；
+- int+float 混合、long/double 宽寄存器、窄/宽边界；
+- 引用参数、字段、数组、`check-cast`、`instance-of`、`new-instance`、`new-array`；
+- invoke 的参数/返回值（含 J/D/L/[）、`move-result*`、`filled-new-array`；
+- `switch`（packed/sparse）、`throw`、`fill-array-data`、try/catch；
+- try/catch 中抛异常的类型、多个 handler、handler 作为 join 点；
+- 大方法（块数/指令数/寄存器数上界）和极端寄存器压力。
+
+每个方法都要有“未 flatten / flatten”语义对比；拒绝形态要断言原样返回。测试不能只断言“有变化”。
+
+### 5.2 真机/ART
+
+- Pixel 4（Android 13/API 33）与 OnePlus（Android 16/API 36）至少两台；如果条件允许，加 API 24/30 模拟器或真机；
+- sample 的 `FlattenProbe` 和扩展的 stress fixture 全部运行，检查 `flatprobe`/`flatsem` 与业务语义；
+- 真实工程 full-feature APK/AAB 开启 flatten，冷启动、日志检查；安装/强制 verifier 路径；
+- 若出现 `VerifyError`/`FATAL`，必须回退到最后一个安全版本并保留 DEX/方法/寄存器现场。
+
+### 5.3 性能/强度指标
+
+- 构建：flatten 方法数/块数/调度指令数、构建耗时变化；
+- 运行：冷启动中位数、相关方法执行时间、DEX 体积；
+- 反编译：jadx CFG/`if` 计数（用既有 G29 记录方式），和 class CFF 的增量；
+- 重要原则：先测 class CFF 与 DEX flatten 的增量，不把两者数字混在一起。
+
+## 6. API 和发布策略
+
+- 1.7.0 暴露 DSL：`dexControlFlow.flatten`（建议默认 **false**），并保留内部属性兼容或提供弃用提示；
+- `enabled=false` 时 flatten 不运行；`enabled=true, flatten=true` 时先尝试 flatten，失败/不适用再按既有 L1/L2 路径处理；
+- 构建日志至少输出：flattened 方法数、失败/跳过原因、块/指令上限、state 寄存器扩容次数；
+- 1.7.0 发布前由真实工程数据和真机结果决定是否将 flatten 设为默认；没有数据不默认开启；
+- 文档新增 `CONFIG` 项、性能数字、已知不支持和真实工程剩余边界；
+- 需要回归测试保证 flatten 与 L1/L2 的互斥、打包流程顺序和 `dexControlFlow.enabled` 的语义不变。
+
+## 7. 里程碑（建议）
+
+| 阶段 | 目标 | 退出条件 |
+|---|---|---|
+| D0 基线 | 打开内部 flatten；sample + 真实工程统计候选/跳过/耗时 | 得到独立于 class CFF 的 DEX flatten 基线数据 |
+| D1 类型引擎 | verifier 类型/活跃性分析、冲突定位、替换粗守卫 | corpus 语义通过；已知危险方法被安全跳过 |
+| D2 覆盖 | 按真实跳过分布支持 try/catch/switch/throw 等 | 覆盖率提升有数据；失败回退无半成品 |
+| D3 dispatcher | packed/sparse switch、state 编码、行号/异常表规则 | 真机全绿；构建/运行基线可接受 |
+| D4 验收 | stress corpus、两台真机、真实工程 full-feature、性能/强度指标 | 1.7.0 发布门槛通过 |
+| D5 发布 | DSL、文档、版本、CI | 1.7.0 可回滚发布 |
+
+预计 D0–D4 约 5–7 周（单人），这是 1.7.0 的主线投入；其他工程项可并行但不得挤掉 D0–D4 的安全门槛。
+
+## 8. 待确认
+
+1. 1.7.0 的 DEX flatten 是否保持 opt-in，还是通过数据后直接默认？
+2. try/catch/switch 在 1.7.0 必须支持到哪一档？建议先用真实工程跳过分布决定。
+3. 覆盖率的验收目标用哪个原始工程、哪类方法作为基线？
+4. 是否接受“类型冲突的方法跳过”作为长期策略，而不为了覆盖率牺牲安全性？
+5. 是否要为 DEX flatten 单独建立公开的 stress fixture（而非只扩展 sample）？

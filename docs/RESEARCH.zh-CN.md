@@ -869,7 +869,7 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
 | 3 | 1.3.0~1.5.0 | 控制流三功能的能力边界与文档描述不一致 | 能力/文档 | P0-3：CFF 默认值修正；`dexPerturb` legacy；flatten 暂停 |
 | 4 | 1.3.0~1.5.0 | 字符串加密把 key 嵌在密文里，强度实际为 0 | 安全 | P0-4 已修（密钥模型 + ChaCha20 + ConstantValue + per-site + 自检） |
 
-### 12.2 DEX 层 flatten 调查与暂停（shelved）
+### 12.2 DEX 层 flatten 调查与 1.7.0 重启
 
 - 实现已接入内部开关 `molt.dexControlFlow.flatten`（默认关），DSL 未暴露；`goto` 与条件跳转均可改写，
   有逐方法回退与 7 类 skip 计数。
@@ -880,10 +880,12 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
 - 根因确认：共享 dispatcher 让所有块互为前驱，ART 在 label 处合并寄存器类型——
   narrow 与 wide 混用会 Conflict。已加 `mixed-register-kinds` 守卫，并把 `invoke-*` 改为按签名判参数种类
   （J/D 占两格、L/[ 为引用）加 `move-exception`。守卫后真机复验全绿。
-- **仍暂停**：剩余风险是引用类型的类层次合并未覆盖（String vs Integer 合并后当具体类型用），
-  要继续需要 verifier 级类型/生命周期分析或换设计（寄存器溢出 / 仅原语方法）。
-  重启条件：有证据表明 R8 会破坏/绕过 class 层 CFF，或用户明确需要 R8 之后的平坦化。
+- **1.6.0 暂停状态（历史）**：剩余风险是引用类型的类层次合并未覆盖（String vs Integer 合并后当具体类型用），
+  重启需要 verifier 级类型/生命周期分析或换设计（寄存器溢出 / 仅原语方法）。
 - 价值侧也无数据支撑: class 层 CFF 已提供平坦化能力且真机验过，DEX 层 flatten 的增量收益未测。
+- **2026-12-16 决策：1.7.0 重启并作为 P0 主轴**。用户明确要求把 DEX 层 flatten 深入做；
+  设计、类型分析路线、覆盖和真机验收见 [PLAN-1.7.md](PLAN-1.7.md) 与
+  [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)。
 
 ### 12.3 CI 稳定性（P1-1）
 
