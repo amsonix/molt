@@ -265,11 +265,11 @@ jobs:
           # 每条命令必须是单行、自包含；某行非零退出时 runner 会直接终止。
           # 顺序：F19 探针 → 三通道构建/回归（含 G22–G24/G27）→ AAR 真机 → sample app 真机（R11/R12）。
           script: |
-            MOLT_FEATURE_PROBE=F19-runtime-smoke RUN_SHELL_TRANSFORM_E2E=1 ./gradlew :plugin:moltObfuscateFeatureProbeTest --no-daemon
+            MOLT_FEATURE_PROBE=F19-runtime-smoke RUN_SHELL_TRANSFORM_E2E=1 ./gradlew :plugin:moltObfuscateFeatureProbeTest --no-daemon > /tmp/runtime-probe.log 2>&1 || (tail -60 /tmp/runtime-probe.log; exit 1)
             ./scripts/regression.sh --consumer > /tmp/consumer-build.log 2>&1 || (tail -60 /tmp/consumer-build.log; exit 1)
-            ./scripts/runtime-acceptance.sh
-            ./scripts/runtime-acceptance.sh --app --keep
-            ./scripts/verify-aab.sh
+            ./scripts/runtime-acceptance.sh > /tmp/runtime-aar.log 2>&1 || (tail -60 /tmp/runtime-aar.log; exit 1)
+            ./scripts/runtime-acceptance.sh --app --keep > /tmp/runtime-app.log 2>&1 || (tail -60 /tmp/runtime-app.log; exit 1)
+            ./scripts/verify-aab.sh > /tmp/verify-aab.log 2>&1 || (tail -60 /tmp/verify-aab.log; exit 1)
 
       - name: Runtime smoke diagnostics
         if: always() && steps.probe.outcome == 'failure'
@@ -277,6 +277,20 @@ jobs:
           echo "::group::Runtime smoke test results XML"
           cat plugin/build/test-results/moltObfuscateFeatureProbeTest/TEST-*.xml || true
           echo "::endgroup::"
+          mkdir -p plugin/build/runtime-smoke-logs
+          for log in /tmp/runtime-probe.log /tmp/consumer-build.log /tmp/runtime-aar.log /tmp/runtime-app.log /tmp/verify-aab.log; do
+            [ -f "$log" ] || continue
+            base=$(basename "$log")
+            cp "$log" "plugin/build/runtime-smoke-logs/$base"
+            echo "::group::tail $log"
+            tail -80 "$log" || true
+            echo "::endgroup::"
+            # 日志在 GitHub UI 会被截断；把尾行写成 annotation，API 可直接读到失败命令。
+            line=$(tail -12 "$log" | tr '\n' ' ' | cut -c1-1500)
+            if [ -n "$line" ]; then
+              echo "::error title=runtime-smoke $(basename "$log")::$line"
+            fi
+          done
 
       - name: Upload runtime smoke results on failure
         if: always() && steps.probe.outcome == 'failure'
@@ -287,6 +301,7 @@ jobs:
             plugin/build/test-results/moltObfuscateFeatureProbeTest/
             plugin/build/reports/tests/moltObfuscateFeatureProbeTest/
             plugin/build/probe-*.log
+            plugin/build/runtime-smoke-logs/
           if-no-files-found: ignore
 
   # 构建期补充检查（需要 Android SDK，不需要设备）：
