@@ -100,6 +100,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **R14** | ConstantValue 真机解密（1.6） | 日志 `const=ok:constant-field-value-24680` | **A 类·自动**（设备） | 同上 |
 | **R15** | 解密成本基准（1.6，信息项） | 日志 `fogbench=<n>ns`（sample 约 3.1µs；只记录、不设阈值） | **A 类·自动**（设备，信息项） | 同上 |
 | **R16** | per-site key 真机（1.6） | 日志 `perseite=ok`（同一明文的三处站点各自解密一致） | **A 类·自动**（设备） | `runtime-acceptance.sh --app` |
+| **R17** | AAB 还原 APK 运行时（1.6） | `verify-aab.sh` 在有设备时安装 bundletool 还原的 universal APK，`lookup=ok`/`const=ok`/`perseite=ok`/`fogbench=` 通过；无设备跳过 | **A 类·自动**（设备） | `verify-aab.sh` |
 
 **真机执行记录**：2026-11-29，两台设备 R1–R10 全部通过——Pixel 4（Android 13 / API 33，原生）与 OnePlus（Android 16 / API 36，非原生 ROM）。首次执行发现并修复了整包 AAR 的 `VerifyError`（详见 §6）。
 
@@ -234,9 +235,19 @@ cat app/build/molt/retrace/googleRelease/retraced.txt
 
 # 6. 通道补充断言（大多已进 regression；可单独跑）
 ./scripts/regression.sh --fast        # key 未设置告警 / leakGate warn|off / retrace / AAR 反射
-./scripts/verify-aab.sh               # AAB 报告 + ConstantValue/per-site 明文消失
+./scripts/verify-aab.sh               # AAB 报告 + ConstantValue/per-site 明文消失；有设备时还原 APK 跑运行时
 ./scripts/regression.sh --agp-matrix  # 4 档 AGP；每档含 1.6 字符串门禁 smoke
+# 18 行 AGP 矩阵（6 probes）：AGP_COMPAT_MATRIX=... ./tools/agp-compat.sh
+
+# 7. Feature probe 的 1.6 断言（F16/F17 构建期；F19 需设备）
+RUN_SHELL_TRANSFORM_E2E=1 MOLT_FEATURE_PROBE=F16-string-fog-assets \
+  ./gradlew :plugin:moltObfuscateFeatureProbeTest -PmoltFeature=F16-string-fog-assets
+RUN_SHELL_TRANSFORM_E2E=1 MOLT_FEATURE_PROBE=F19-runtime-smoke \
+  ./gradlew :plugin:moltObfuscateFeatureProbeTest -PmoltFeature=F19-runtime-smoke
 ```
+F16/F17 现在断言 `feature-probe-constant-24680` 与 `feature-per-site-probe-value` 不在 APK/AAB 的 dex；
+F19 真机断言 `const=ok`、`perseite=ok`。`verify-aab.sh` 在有设备时把 AAB 还原的 universal APK
+安装并跑 1.6 运行时探针（R17），无设备时明确跳过。
 
 G39 的检查是**半自动**：看 sample 构建日志与生成的 `Fog.java`（应无 A/B/C/KEY），并配合
 `StringFogStrengthTest` 的 `generatedSourceDoesNotContainAnyKey` / `perClassKeysAreCompartmentalized`。
@@ -251,7 +262,7 @@ sample 显式固定了 `stringEncrypt.key`（G9/G22 的可复现依赖它；未�
 
 | 编号 | 验收点 | 判定标准 | 方式 | 执行入口 |
 |---|---|---|---|---|
-| **V1** | AGP 兼容矩阵 | 四档（8.0.2 / 8.5.1 / 8.13.2 / 9.3.1）各跑：整包合并 + library/app 装配 + arsc 改名边界 + **single 模式跨模块拦截** + CFF + 1.6 字符串门禁 smoke（固定 key/per-site/报告/DEX 校验） | **自动**（本地/定时/发版 tag） | `regression.sh --agp-matrix` |
+| **V1** | AGP 兼容矩阵 | CI 四档（8.0.2 / 8.5.1 / 8.13.2 / 9.3.1）各跑：整包合并 + library/app 装配 + arsc 改名边界 + **single 模式跨模块拦截** + CFF + 1.6 字符串门禁 smoke（固定 key/per-site/报告/DEX 校验）；`tools/agp-compat.sh` 18 行矩阵也已加第 6 个 probe（本轮未重跑 18 行） | **自动**（本地/定时/发版 tag） | `regression.sh --agp-matrix` / `tools/agp-compat.sh` |
 | **V2** | 发版闸门 | `release-gate` 绿（unit + feature-probe-gate + runtime-smoke + mutation-check + extra-checks + agp-matrix）；runtime-smoke 自 12-15 起也在 push/PR 跑（api 36 单档） | **自动**（CI） | 打 `v*` tag |
 | **V3** | 打包版本号 | `moltVersion` / sample 插件版本 / CHANGELOG 三处一致 | **S 类·半自动**（三处 grep，脚本未做） | `grep moltVersion gradle.properties` |
 
@@ -270,7 +281,7 @@ sample 显式固定了 `stringEncrypt.key`（G9/G22 的可复现依赖它；未�
 
 **1.4.0 分布**：A 类 = G1–G31（其中 R1–R12 需设备）；S 类 = G28、V3、G32；B 类 = M1–M8（M7/M8 已完成；M6 待打 tag / Portal release（前置已就绪））。G22–G25/G27/G29–G32 已进 `regression.sh`（CI `runtime-smoke` / `extra-checks`），R11/R12 已进 `runtime-smoke`。
 
-**1.6.0 追加**：A 类 = G34–G38、G40–G42；S 类 = G39；R13–R16 需设备（`runtime-acceptance.sh --app`）。
+**1.6.0 追加**：A 类 = G34–G38、G40–G42；S 类 = G39；R13–R17 需设备（`runtime-acceptance.sh --app` / `verify-aab.sh`）。
 
 ---
 

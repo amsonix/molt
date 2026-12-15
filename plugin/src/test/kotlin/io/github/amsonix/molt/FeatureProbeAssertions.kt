@@ -38,6 +38,7 @@ object FeatureProbeAssertions {
         when (row.preset) {
             "keep-verify" -> assertKeepVerifyAab(root, agpVersion)
             "assets-encrypt" -> assertAssetsEncryptAab(root)
+            "string-fog-assets" -> assertStringFogAssetsAab(root)
         }
     }
 
@@ -191,6 +192,37 @@ object FeatureProbeAssertions {
         assertTrue("AAB should exist for keep-verify probe", aab != null)
     }
 
+    private fun assertStringFogAssetsAab(root: File) {
+        val aab = File(root, "app/build/outputs/bundle").walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".aab") }
+            .maxByOrNull { it.lastModified() }
+        assertTrue("AAB should exist for string-fog-assets probe", aab != null)
+        ZipFile(aab!!).use { zf ->
+            val dexBytes = java.io.ByteArrayOutputStream().apply {
+                zf.entries().asSequence()
+                    .filter { it.name.startsWith("base/dex/classes") && it.name.endsWith(".dex") }
+                    .forEach { entry -> zf.getInputStream(entry).use { write(it.readBytes()) } }
+            }.toByteArray()
+            assertFalse(
+                "AAB plaintext marker must be encrypted out of DEX",
+                dexBytes.containsBytes("molt fog probe marker".encodeToByteArray()),
+            )
+            assertFalse(
+                "AAB ConstantValue probe plaintext must be encrypted (1.6)",
+                dexBytes.containsBytes("feature-probe-constant-24680".encodeToByteArray()),
+            )
+            assertFalse(
+                "AAB per-site probe plaintext must be encrypted (1.6)",
+                dexBytes.containsBytes("feature-per-site-probe-value".encodeToByteArray()),
+            )
+            val fogDescriptor = StringEncryptor.fogDescriptor("fixture.app", 7)
+            assertTrue(
+                "AAB Fog decryption class must be present ($fogDescriptor)",
+                dexBytes.containsBytes(fogDescriptor.encodeToByteArray()),
+            )
+        }
+    }
+
     private fun assertStringFogAssets(root: File) {
         val apk = File(root, "app/build").walkTopDown()
             .filter { it.isFile && it.name.endsWith(".apk") && !it.name.startsWith("mapping-rewrite-") }
@@ -205,6 +237,14 @@ object FeatureProbeAssertions {
             assertFalse(
                 "plaintext marker must be encrypted out of DEX",
                 dexBytes.containsBytes("molt fog probe marker".encodeToByteArray()),
+            )
+            assertFalse(
+                "ConstantValue probe plaintext must be encrypted out of DEX (1.6)",
+                dexBytes.containsBytes("feature-probe-constant-24680".encodeToByteArray()),
+            )
+            assertFalse(
+                "per-site probe plaintext must be encrypted out of DEX (1.6)",
+                dexBytes.containsBytes("feature-per-site-probe-value".encodeToByteArray()),
             )
             val fogDescriptor =
                 io.github.amsonix.molt.internal.transform.StringEncryptor.fogDescriptor("fixture.app", 7)

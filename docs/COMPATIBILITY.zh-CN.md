@@ -69,3 +69,5 @@ org.gradle.configuration-cache=true
 ```
 
 AGP 矩阵探针尚未单独 gate CC；Gradle 8.5+ 宿主建议在本地验证。
+
+> 1.6.0 起 `tools/agp-compat.sh` 每行新增第 6 个 probe（1.6 字符串加密 smoke）；上面 90/90 是旧 5-probe 基线。

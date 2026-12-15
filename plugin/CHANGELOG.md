@@ -109,11 +109,14 @@
   `build/molt/retrace/<variant>/stacktrace.txt` (or `-Pmolt.stacktrace=<file>`); output is
   `retraced.txt`.
 
-- **1.6 coverage across AGP/AAB/AAR/JAR matrices.** The AGP matrix now runs
+- **1.6 coverage across AGP/AAB/AAR/JAR and feature-probe matrices.** The AGP matrix now runs
   `smoke_1_6StringEncryptionAgainstConfiguredAgp` on every AGP row (per-site, gate report,
-  DEX verifier). `verify-aab.sh` asserts the AAB gate report and that the app's ConstantValue /
-  per-site plaintexts are gone. The sample AAR has a `LibraryEncryptProbe` read back by JVM
-  reflection; the JAR channel supports and tests `perSitePatterns`.
+  DEX verifier), and the 18-row `tools/agp-compat.sh` matrix has a 6th probe for it.
+  `verify-aab.sh` asserts the AAB gate report and that the app's ConstantValue / per-site
+  plaintexts are gone; with a device it installs the bundletool-restored APK and runs the 1.6
+  runtime probes. The sample AAR has a `LibraryEncryptProbe` read back by JVM reflection; the JAR
+  channel supports and tests `perSitePatterns`. Feature probes F16/F17/F19 now carry 1.6
+  ConstantValue/per-site assertions (F19 on a device).
 
 - **runtime-smoke is now a regular gate.** It runs on push/PR (API 36 only) as well as tags and
   nightly (API 30+36), with the sample assertions `const=ok` / `lookup=ok` / `fogbench=` /

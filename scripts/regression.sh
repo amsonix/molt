@@ -228,6 +228,11 @@ else
       else
         bad "G27 AAB 控制流计数缺失（见 /tmp/molt-1.4-cf-aab.log）"
       fi
+      if grep -aq "DEX 结构校验通过" /tmp/molt-1.4-cf-aab.log; then
+        ok "G40 AAB DEX 结构校验日志出现"
+      else
+        bad "G40 AAB DEX 结构校验日志缺失"
+      fi
     else
       bad "G27 AAB transform 失败 → /tmp/molt-1.4-cf-aab.log"
     fi

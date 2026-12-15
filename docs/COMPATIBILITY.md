@@ -121,3 +121,5 @@ org.gradle.configuration-cache=true
 ```
 
 If a build fails with configuration-cache errors after enabling, run once with `--no-configuration-cache` and report the stack trace. AGP matrix probes do not explicitly gate CC yet; host projects on Gradle 8.5+ are encouraged to validate locally.
+
+> Since 1.6.0 the `tools/agp-compat.sh` matrix has a 6th probe per row (1.6 string-encryption smoke); the 90/90 above is the older 5-probe baseline.

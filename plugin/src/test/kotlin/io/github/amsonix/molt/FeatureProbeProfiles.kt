@@ -250,16 +250,86 @@ object FeatureProbeProfiles {
             }
             """.trimIndent(),
         )
+        AgpTestFixture.write(
+            root,
+            "app/src/main/java/fixture/app/ProbeConstant.java",
+            """
+            package fixture.app;
+            public final class ProbeConstant {
+                private ProbeConstant() {
+                }
+                public static final String VALUE = "feature-probe-constant-24680";
+                public static String read() {
+                    for (java.lang.reflect.Field field : ProbeConstant.class.getDeclaredFields()) {
+                        if (field.getType() == String.class
+                                && java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
+                            try {
+                                field.setAccessible(true);
+                                return (String) field.get(null);
+                            } catch (Exception e) {
+                                return "ERR:" + e;
+                            }
+                        }
+                    }
+                    return null;
+                }
+            }
+            """.trimIndent(),
+        )
+        AgpTestFixture.write(
+            root,
+            "app/src/main/java/fixture/app/ProbePerSite.java",
+            """
+            package fixture.app;
+            public final class ProbePerSite {
+                private ProbePerSite() {
+                }
+                public static String first() {
+                    return "feature-per-site-probe-value";
+                }
+                public static String second() {
+                    return "feature-per-site-probe-value";
+                }
+            }
+            """.trimIndent(),
+        )
+        val mainActivity = File(root, "app/src/main/java/fixture/app/MainActivity.java")
+        mainActivity.writeText(
+            mainActivity.readText().replace(
+                """android.util.Log.i("MoltProbe", marker());""",
+                """
+                android.util.Log.i("MoltProbe", marker());
+                android.util.Log.i("MoltProbe", "const=" + ("feature-probe-constant-24680".equals(ProbeConstant.read()) ? "ok" : "bad"));
+                android.util.Log.i("MoltProbe", "perseite=" + ("feature-per-site-probe-value".equals(ProbePerSite.first())
+                        && "feature-per-site-probe-value".equals(ProbePerSite.second()) ? "ok" : "bad"));
+                """.trimIndent(),
+            ),
+        )
         // 打开 assets 加密，让 probe_secret.txt 在 APK 里是密文、运行时由生成的解密器读出。
         appendMoltBlock(
             root,
             """
             assetsEncrypt.enabled.set(true)
             assetsEncrypt.filePatterns.set(["probe_secret.txt"])
+            stringEncrypt.key.set("6a09e667f3bcc908b2fb1366ea957d3e")
+            stringEncrypt.perSitePatterns.set(["feature-per-site-probe"])
             """.trimIndent(),
         )
         // 反射 / ServiceLoader 素材直接复用 sample 里的那一份，避免两套实现各自漂移。
         copySampleProbeMaterial(root)
+        val probeRules = File(root, "app/proguard-rules.pro")
+        probeRules.writeText(
+            (if (probeRules.isFile) probeRules.readText() else "") + """
+            -keep,allowobfuscation class fixture.app.ProbeConstant {
+                public static final java.lang.String VALUE;
+                public static java.lang.String read();
+            }
+            -keep class fixture.app.ProbePerSite {
+                public static java.lang.String first();
+                public static java.lang.String second();
+            }
+            """.trimIndent(),
+        )
         // 只按名字访问，所以必须保名（与 sample 的 app/proguard-rules.pro 保持一致）
         val appProguard = File(root, "app/proguard-rules.pro")
         appProguard.parentFile?.mkdirs()

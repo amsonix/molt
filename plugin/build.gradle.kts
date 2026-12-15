@@ -419,6 +419,7 @@ private val moltPluginTaskNames = setOf(
     "moltObfuscateAgpCompatBundleE2eTest",
     "moltObfuscateAgpCompatRenameApkE2eTest",
     "moltObfuscateAgpCompatRenameAabE2eTest",
+    "moltObfuscateAgpCompat16Test",
     "moltObfuscateAgpCompatMatrix",
     "moltObfuscateFeatureProbeTest",
     "moltObfuscateFeatureProbeMatrix",
@@ -482,6 +483,12 @@ registerAgpCompatTest(
     description = "AGP probe E2E: bundle + AAB transform with rename (-PtestAgp -PtestGradle)",
     testMethod = "smoke_bundleReleaseAabTransformWithRenameAgainstConfiguredAgp",
     requireE2e = true,
+)
+
+registerAgpCompatTest(
+    name = "moltObfuscateAgpCompat16Test",
+    description = "AGP matrix smoke: 1.6 string encryption key/per-site/gate/DEX verification (-PtestAgp -PtestGradle)",
+    testMethod = "smoke_1_6StringEncryptionAgainstConfiguredAgp",
 )
 
 tasks.register<Exec>("moltObfuscateAgpCompatMatrix") {

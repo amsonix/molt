@@ -230,7 +230,8 @@ class FeatureProbeTest {
             for (attempt in 1..15) {
                 Thread.sleep(1000)
                 logcat = exec(adb, "logcat", "-d")
-                if (logcat.contains("MoltProbe") && logcat.contains("molt fog probe marker")) break
+                if (logcat.contains("MoltProbe") && logcat.contains("molt fog probe marker")
+                    && logcat.contains("const=") && logcat.contains("perseite=")) break
             }
             val crash = exec(adb, "logcat", "-d", "-b", "crash")
             val pidof = exec(adb, "shell", "pidof", pkg).trim()
@@ -244,6 +245,14 @@ class FeatureProbeTest {
             assertTrue(
                 "Fog.decrypt must print plaintext marker at runtime (string encryption round-trip).\n$diagnostic",
                 logcat.contains("molt fog probe marker"),
+            )
+            assertTrue(
+                "ConstantValue probe must decrypt on device (1.6).\n$diagnostic",
+                logcat.contains("const=ok"),
+            )
+            assertTrue(
+                "per-site probe must decrypt on device (1.6).\n$diagnostic",
+                logcat.contains("perseite=ok"),
             )
             assertTrue("no FATAL crash on ${row.featureId}", !crash.contains("FATAL"))
             assertTrue("app process must stay alive (pidof=$pidof)", pidof.isNotEmpty())

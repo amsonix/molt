@@ -269,6 +269,7 @@ jobs:
             ./scripts/regression.sh --consumer > /tmp/consumer-build.log 2>&1 || (tail -60 /tmp/consumer-build.log; exit 1)
             ./scripts/runtime-acceptance.sh
             ./scripts/runtime-acceptance.sh --app --keep
+            ./scripts/verify-aab.sh
 
       - name: Runtime smoke diagnostics
         if: always() && steps.probe.outcome == 'failure'

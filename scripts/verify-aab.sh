@@ -138,4 +138,25 @@ if [ -n "$APK_IN_APKS" ]; then
   ok "还原出的 APK 里 res/raw 密文条目：${raw_encrypted} 个"
 fi
 
+# 可选 AAB 运行时：有设备时用 bundletool 还原出的 universal APK 安装并跑 1.6 探针；
+# CI 的 extra-checks 没有模拟器会跳过（跳过不等于通过，但 AAB 运行时仍由
+# runtime-smoke 的 APK 通道 + 这里的构建期断言兜底）。
+ADB="${SDK_HOME}/platform-tools/adb"
+if [ ! -x "$ADB" ]; then ADB=$(command -v adb 2>/dev/null || true); fi
+ONLINE=""
+if [ -n "$ADB" ] && [ -x "$ADB" ]; then
+  ONLINE=$("$ADB" devices | awk -F'\t' '$2 == "device" {print $1}' | head -1)
+fi
+if [ -n "$ONLINE" ] && [ -n "$APK_IN_APKS" ]; then
+  echo "  设备 $ONLINE 可用：AAB 还原 APK 运行时验收 …"
+  if "$ROOT/scripts/runtime-acceptance.sh" --app --apk "$APK_IN_APKS" --keep > "$WORK/runtime.log" 2>&1; then
+    ok "AAB 还原 APK 运行时探针通过（const/lookup/perseite/fogbench）"
+  else
+    tail -20 "$WORK/runtime.log" | sed 's/^/    /'
+    fail "AAB 还原 APK 运行时探针失败"
+  fi
+else
+  echo "  （无设备：跳过 AAB 运行时验收）"
+fi
+
 echo "  通过"

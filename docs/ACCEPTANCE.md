@@ -96,6 +96,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **R14** | ConstantValue decryption on device (1.6) | log shows `const=ok:constant-field-value-24680` | **A · auto** (device) | same |
 | **R15** | Decryption cost baseline (1.6, informational) | log shows `fogbench=<n>ns` (sample ~3.1µs; recorded, no threshold) | **A · auto** (device, informational) | same |
 | **R16** | per-site keys on device (1.6) | log shows `perseite=ok` (three sites of the same plaintext each decrypt consistently) | **A · auto** (device) | `runtime-acceptance.sh --app` |
+| **R17** | AAB-restored APK runtime (1.6) | `verify-aab.sh` installs the bundletool universal APK when a device is present and checks `lookup=ok`/`const=ok`/`perseite=ok`/`fogbench=`; skipped without a device | **A · auto** (device) | `verify-aab.sh` |
 
 **Device runs**: 2026-11-29, R1–R10 passed on two devices — Pixel 4 (Android 13 / API 33, stock) and
 OnePlus (Android 16 / API 36, non-stock ROM). The first run exposed and fixed a `VerifyError`
@@ -220,9 +221,19 @@ cat app/build/molt/retrace/googleRelease/retraced.txt
 
 # 6. Channel assertions (mostly already in regression; can run standalone)
 ./scripts/regression.sh --fast        # key-unset warning / leakGate warn|off / retrace / AAR reflection
-./scripts/verify-aab.sh               # AAB report + ConstantValue/per-site plaintext gone
+./scripts/verify-aab.sh               # AAB report + ConstantValue/per-site plaintext gone; runtime when a device is present
 ./scripts/regression.sh --agp-matrix  # 4 AGP rows; each includes the 1.6 string-gate smoke
+# 18-row AGP matrix (6 probes): AGP_COMPAT_MATRIX=... ./tools/agp-compat.sh
+
+# 7. Feature-probe 1.6 assertions (F16/F17 at build time; F19 needs a device)
+RUN_SHELL_TRANSFORM_E2E=1 MOLT_FEATURE_PROBE=F16-string-fog-assets \
+  ./gradlew :plugin:moltObfuscateFeatureProbeTest -PmoltFeature=F16-string-fog-assets
+RUN_SHELL_TRANSFORM_E2E=1 MOLT_FEATURE_PROBE=F19-runtime-smoke \
+  ./gradlew :plugin:moltObfuscateFeatureProbeTest -PmoltFeature=F19-runtime-smoke
 ```
+F16/F17 now assert that `feature-probe-constant-24680` and `feature-per-site-probe-value` are absent from the
+APK/AAB dex; F19 asserts `const=ok` / `perseite=ok` on a device. When a device is present, `verify-aab.sh`
+installs the bundletool-restored universal APK and runs the 1.6 runtime probes (R17); without a device it skips.
 
 G39 is **semi-automatic**: inspect the sample build log and the generated `Fog.java` (it must have no
 A/B/C/KEY), together with `StringFogStrengthTest`'s `generatedSourceDoesNotContainAnyKey` /
@@ -258,7 +269,7 @@ the sample/jvm fixture; AAB by `verify-aab.sh`'s plaintext-gone and report asser
 
 **1.4.0 split**: A = G1–G31 (R1–R12 need a device); S = G28, V3, G32; B = M1–M8 (M7/M8 done; M6 blocked externally). G22–G25/G27/G29 now run in `regression.sh` (CI `runtime-smoke` / `extra-checks`), and R11/R12 run in `runtime-smoke`.
 
-**1.6.0 addendum**: A = G34–G38, G40–G42; S = G39; R13–R16 need a device (`runtime-acceptance.sh --app`).
+**1.6.0 addendum**: A = G34–G38, G40–G42; S = G39; R13–R17 need a device (`runtime-acceptance.sh --app` / `verify-aab.sh`).
 
 ---
 
@@ -289,7 +300,9 @@ the sample/jvm fixture; AAB by `verify-aab.sh`'s plaintext-gone and report asser
 | G34/G37/G38/G40/G42 1.6 build assertions | sample build logs/reports; `./gradlew :plugin:test`; AGP matrix; `verify-aab.sh`; AAR/JAR regression | `runtime-smoke` / `extra-checks` |
 | G35 publish scan | `./gradlew :plugin:verifyPublishArtifacts` | prerequisite of `publish` |
 | G36/G39/G41 1.6 unit/task | `./gradlew :plugin:test`; `./gradlew :app:retrace<Variant>DexStackTrace` | `unit` / local |
-| R13–R15 1.6 device | `./scripts/runtime-acceptance.sh --app --keep` | `runtime-smoke` (push/PR api36; tag/nightly 30+36) |
+| R13–R17 1.6 device | `./scripts/runtime-acceptance.sh --app --keep` / `./scripts/verify-aab.sh` | `runtime-smoke` (push/PR api36; tag/nightly 30+36) |
+| F16/F17/F19 1.6 assertions | `MOLT_FEATURE_PROBE=... ./gradlew :plugin:moltObfuscateFeatureProbeTest -PmoltFeature=...` | `feature-probe-gate` / `runtime-smoke` |
+| R17 AAB runtime | `./scripts/verify-aab.sh` (with a device) | `runtime-smoke` |
 
 ---
 

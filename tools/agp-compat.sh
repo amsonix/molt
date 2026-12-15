@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Full AGP probe: smoke + APK/AAB transform + rename (5 probes per matrix row).
+# Full AGP probe: smoke + APK/AAB transform + rename + 1.6 string-encryption smoke (6 probes per matrix row).
 # Matrix: tools/agp-compat-matrix.txt
 # Report: build/reports/agp-compat/report.md
 set -uo pipefail
@@ -131,7 +131,7 @@ run_probe() {
 }
 
 probe_rows=() probe_gradle=() probe_required=()
-probe_smoke=() probe_apk=() probe_aab=() probe_apk_rename=() probe_aab_rename=()
+probe_smoke=() probe_apk=() probe_aab=() probe_apk_rename=() probe_aab_rename=() probe_16=()
 
 while IFS= read -r line || [[ -n "$line" ]]; do
   line="${line%%#*}"
@@ -152,11 +152,12 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   sleep 2
 
   if [[ "$smoke" != "PASS" ]]; then
-    apk=SKIP aab=SKIP apk_rename=SKIP aab_rename=SKIP
+    apk=SKIP aab=SKIP apk_rename=SKIP aab_rename=SKIP probe16=SKIP
     echo "  apk e2e:      SKIP"
     echo "  aab e2e:      SKIP"
     echo "  apk rename:   SKIP"
     echo "  aab rename:   SKIP"
+    echo "  1.6 smoke:    SKIP"
   else
     apk=$(run_probe ":plugin:moltObfuscateAgpCompatE2eTest" "$agp" "$gradle")
     echo "  apk e2e:      $apk"
@@ -169,6 +170,9 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     sleep 2
     aab_rename=$(run_probe ":plugin:moltObfuscateAgpCompatRenameAabE2eTest" "$agp" "$gradle")
     echo "  aab rename:   $aab_rename"
+    sleep 2
+    probe16=$(run_probe ":plugin:moltObfuscateAgpCompat16Test" "$agp" "$gradle")
+    echo "  1.6 smoke:    $probe16"
   fi
 
   probe_smoke+=("$smoke")
@@ -176,6 +180,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   probe_aab+=("$aab")
   probe_apk_rename+=("$apk_rename")
   probe_aab_rename+=("$aab_rename")
+  probe_16+=("$probe16")
   sleep 2
 done < "$MATRIX_FILE"
 
@@ -184,11 +189,11 @@ done < "$MATRIX_FILE"
   echo
   echo "Generated: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
   echo
-  echo "| AGP | Gradle | Req | Smoke | APK | AAB | APK rename | AAB rename | Pass |"
-  echo "|-----|--------|-----|-------|-----|-----|------------|------------|------|"
+  echo "| AGP | Gradle | Req | Smoke | APK | AAB | APK rename | AAB rename | 1.6 | Pass |"
+  echo "|-----|--------|-----|-------|-----|-----|------------|------------|-----|------|"
 } > "$REPORT_MD"
 
-echo -e "agp\tgradle\trequired\tsmoke\tapk\taab\tapk_rename\taab_rename\tpass" > "$REPORT_TSV"
+echo -e "agp\tgradle\trequired\tsmoke\tapk\taab\tapk_rename\taab_rename\t16\tpass" > "$REPORT_TSV"
 
 pass_agps=()
 required_failures=0
@@ -202,14 +207,15 @@ for i in "${!probe_rows[@]}"; do
   aab="${probe_aab[$i]}"
   apk_rename="${probe_apk_rename[$i]}"
   aab_rename="${probe_aab_rename[$i]}"
+  probe16="${probe_16[$i]}"
 
-  pass=$([[ "$smoke" == "PASS" && "$apk" == "PASS" && "$aab" == "PASS" && "$apk_rename" == "PASS" && "$aab_rename" == "PASS" ]] && echo PASS || echo FAIL)
+  pass=$([[ "$smoke" == "PASS" && "$apk" == "PASS" && "$aab" == "PASS" && "$apk_rename" == "PASS" && "$aab_rename" == "PASS" && "$probe16" == "PASS" ]] && echo PASS || echo FAIL)
 
   [[ "$pass" == "PASS" ]] && pass_agps+=("$agp")
 
   req_label=$([[ "$required" == "1" ]] && echo yes || echo no)
-  echo "| $agp | $gradle | $req_label | $smoke | $apk | $aab | $apk_rename | $aab_rename | $pass |" >> "$REPORT_MD"
-  echo -e "$agp\t$gradle\t$required\t$smoke\t$apk\t$aab\t$apk_rename\t$aab_rename\t$pass" >> "$REPORT_TSV"
+  echo "| $agp | $gradle | $req_label | $smoke | $apk | $aab | $apk_rename | $aab_rename | $probe16 | $pass |" >> "$REPORT_MD"
+  echo -e "$agp\t$gradle\t$required\t$smoke\t$apk\t$aab\t$apk_rename\t$aab_rename\t$probe16\t$pass" >> "$REPORT_TSV"
 
   if [[ "$required" == "1" && "$pass" != "PASS" ]]; then
     required_failures=$((required_failures + 1))
@@ -221,7 +227,7 @@ done
   echo "## Inferred range (matrix subset only)"
   echo
   if [[ "${#pass_agps[@]}" -eq 0 ]]; then
-    echo "- **Full pipeline pass (5 probes):** none"
+    echo "- **Full pipeline pass (6 probes):** none"
   else
     echo "- **Full pipeline pass:** ${pass_agps[*]} → \`${pass_agps[0]}\` – \`${pass_agps[${#pass_agps[@]}-1]}\`"
   fi
@@ -235,6 +241,7 @@ done
   echo "| AAB E2E | \`moltObfuscateAgpCompatBundleE2eTest\` | bundle + AAB transform |"
   echo "| APK rename | \`moltObfuscateAgpCompatRenameApkE2eTest\` | assemble + transform + merge mapping |"
   echo "| AAB rename | \`moltObfuscateAgpCompatRenameAabE2eTest\` | bundle + transform + merge mapping |"
+  echo "| 1.6 smoke | \`moltObfuscateAgpCompat16Test\` | fixed key + per-site + string gate report + DEX structure verification |"
 } >> "$REPORT_MD"
 
 echo ""
