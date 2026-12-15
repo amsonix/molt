@@ -27,7 +27,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 
 | 编号 | 验收点 | 判定标准 | 方式 | 执行入口 |
 |---|---|---|---|---|
-| **G1** | 单元测试 | 356 条全绿、0 失败 | **自动** | `./gradlew :plugin:test` |
+| **G1** | 单元测试 | 445 条全绿、0 失败（14 skipped） | **自动** | `./gradlew :plugin:test` |
 | **G2** | AGP E2E 探针 | APK / AAB 变换 + AAR 合并 8 条全过 | **自动** | `regression.sh`（`--fast` 会跳过） |
 | **G3** | app 通道产物 | APK 与 AAB 都能构建出来 | **自动** | `regression.sh` |
 | **G4** | APK 资源名混淆 | 原资源名 `color_2E79B8` 在 arsc 里消失 | **自动** | `regression.sh` |
@@ -58,9 +58,18 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **G29** | 反混淆成本（CFG） | 开控制流后 DEX 基本块数必须增加（sample 1,651→3,443，+108.5%） | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `scripts/bench-control-flow.sh` |
 | **G30** | so 明文扫描 | APK/AAB 生成 `native-scan.txt`；命中 URL/key/token 时构建期 warn | **A 类·自动**（transform 内置） | 报告 + `regression.sh` |
 | **G31** | 构建期完整性 | 生成 `integrity-report.txt`，含签名证书 SHA-256；可用 `expectedCertificateSha256` 钉死 | **A 类·自动**（transform 内置） | 报告 + `regression.sh` |
-| **G32** | ASM CFF（opt-in 稳定） | 默认 `skipLoops=true` 时候选 6、实平坦化 5、跳过循环 1（CffProbe.sum）；日志区分不支持/指令超限/块超限/分析失败/其他；DEX 基本块 3,453→3,480（+27）；keep-only 基线 top2 11/7 块→CFF 23/20 块；连续两次构建 DEX SHA-256 一致；Pixel 4 微基准：compute+clamp 2M 调用 12ms→23ms（约 1.9×），sum 200k 调用 3ms→14ms（约 4.7×）；AGP 矩阵 4/4 通过；真机 `cff=`/`cffsum=` 正确、无 `VerifyError` | **S 类·半自动**（sample 夹具 + 真机） | 见 §1.3 |
+| **G32** | ASM CFF（opt-in 稳定） | 1.6 起默认 `skipLoops=false`、`maxInstructions=1000`、`maxBlocks=100`、`includeClasses` 可留空（旧默认 `skipLoops=true` 时候选 6、实平坦化 5、跳过循环 1，CffProbe.sum）；日志区分不支持/指令超限/块超限/分析失败/其他；DEX 基本块 3,453→3,480（+27）；keep-only 基线 top2 11/7 块→CFF 23/20 块；连续两次构建 DEX SHA-256 一致；Pixel 4 微基准：compute+clamp 2M 调用 12ms→23ms（约 1.9×），sum 200k 调用 3ms→14ms（约 4.7×）；AGP 矩阵 4/4 通过；真机 `cff=`/`cffsum=` 正确、无 `VerifyError` | **S 类·半自动**（sample 夹具 + 真机） | 见 §1.3 |
 
 | **G33** | JVM/JAR 通道（三项能力全覆盖） | `java-library` 应用统一 id `io.github.amsonix.molt` 自动分流到 `moltObfuscateJar`。CFF 平坦化 ≥1 个方法；字符串加密、`molt/jvm/StringFog.class` 打进 jar、jar 内无明文；类名改名 `SecretFixture`→`Xf3`（旧类名消失、新类名存在、引用同步改写）；`java -cp <jar> com.example.molt.jvm.Main` 仍输出原文明文；发布 POM 零 Android 依赖（无 bundletool/AGP）；连接真机时 Android 宿主（jvm-consumer，不应用 molt）引用混淆 jar 并打出解密后的明文 | **A 类·自动**（`regression.sh` 3c + 真机段 7/7，18 条断言，含进阶 CFF 参数） | `sample/jvm`、`sample/jvm-consumer` |
+| **G34** | 运行时按名查找保留（1.6） | 构建日志出现 `运行时按名查找的资源 N 个（扫描 M 个 dex），已保留原名 K 条`；`getIdentifier` 常量名保留（真机 R13）；AAB 扫 `base/dex` + `base/resources.pb`；单测 `RuntimeLookupResourceScannerTest` 5 例 | **A 类·自动** | sample 构建日志 + `runtime-acceptance.sh --app` |
+| **G35** | 发布产物敏感扫描（1.6） | `./gradlew :plugin:verifyPublishArtifacts` 通过；`-PmoltSensitivePatterns=<jar 中存在的词>` 时 FAILED（退出码语义 0/1/2） | **A 类·自动** | `plugin/build.gradle.kts` / `scripts/scan_publish_artifacts.py` |
+| **G36** | 字符串密文算法（1.6） | ChaCha20 流 + 流式扩散；`StringFogStrengthTest` 断言错误 key 解不出、改任一密文字节即解不回；真机 `fogbench=` 有值（约 3.1µs） | **A 类·自动**（单测）+ 设备 | `:plugin:test`；`runtime-acceptance.sh --app` |
+| **G37** | `static final String` ConstantValue 通道（1.6） | 字段初值换密文 + `<clinit>` 还原；`StaticConstantRuntimeTest`；真机 `const=ok:constant-field-value-24680` | **A 类·自动**（单测）+ 设备 | `:plugin:test`；`runtime-acceptance.sh --app` |
+| **G38** | 字符串自检门禁 `leakGate`（1.6） | `fail\|warn\|off`；报告 `string-gate-report.txt`（AAB 为 `-aab.txt`）含 `status=PASS/PASS_WITH_WARNINGS/FAIL` 与 `evidence`；证据未变跳过重扫；`fail` 下通道级问题让构建失败；单测 `StringLeakGateTest` 4 例 | **A 类·自动** | sample 构建报告 + `:plugin:test` |
+| **G39** | 密钥模型（1.6 P0+P1；per-site 可选） | `stringEncrypt.key` 未设时随机 128-bit 并告警；显式 key 可复现；Fog 源码无 A/B/C/KEY；每类 key = KDF(主密钥, 类名)，主密钥不入 dex；`perSitePatterns` 给站点独立 key（单测） | **S 类·半自动**（日志/源码检查 + 单测） | sample 构建日志 + `StringFogStrengthTest` |
+| **G40** | 输出 DEX 结构重解析校验（1.6） | 构建日志 `DEX 结构校验通过（N 个方法）`；寄存器越界/分支目标/payload/try/handler 结构错误抛异常；`DexStructureVerifierTest` 4 例 | **A 类·自动** | sample 构建日志 + `:plugin:test` |
+| **G41** | 栈还原任务（1.6） | `./gradlew :app:retrace<Variant>DexStackTrace` 产出 `build/molt/retrace/<variant>/retraced.txt`，可还原内联帧 | **S 类·半自动**（需手工准备 stacktrace） | 命令（见 §1.3.1） |
+| **G42** | `dexPerturb` legacy（1.6） | 开启时构建日志有 legacy 告警（nop 不改控制流/不进 IR，建议 `dexControlFlow`）；行为保留一个版本 | **A 类·自动** | sample 构建日志 |
 
 **运行入口（本地一条命令）**：
 
@@ -87,8 +96,14 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **R10** | 宿主 release 运行时 | 装宿主 **release**（开 R8）包，R7–R9 与 debug 一致 | **自动**（需设备） | `regression.sh --runtime`（含 debug + release 两段） |
 | **R11** | 控制流真机 | 装包启动无 `VerifyError`/FATAL，R4/R5 仍 ok | **A 类·自动**（需设备；CI `runtime-smoke` 模拟器） | `runtime-acceptance.sh --app` + `adb logcat` |
 | **R12** | res/raw 运行时 | 日志 `raw=ok:molt-raw-plain:raw-probe-ok` | **A 类·自动**（需设备；CI `runtime-smoke` 模拟器） | 同 R11 |
+| **R13** | 运行时按名查找（1.6 真机） | 日志 `lookup=ok` | **A 类·自动**（设备） | `runtime-acceptance.sh --app` |
+| **R14** | ConstantValue 真机解密（1.6） | 日志 `const=ok:constant-field-value-24680` | **A 类·自动**（设备） | 同上 |
+| **R15** | 解密成本基准（1.6，信息项） | 日志 `fogbench=<n>ns`（sample 约 3.1µs；只记录、不设阈值） | **A 类·自动**（设备，信息项） | 同上 |
 
 **真机执行记录**：2026-11-29，两台设备 R1–R10 全部通过——Pixel 4（Android 13 / API 33，原生）与 OnePlus（Android 16 / API 36，非原生 ROM）。首次执行发现并修复了整包 AAR 的 `VerifyError`（详见 §6）。
+
+**1.6 复验（Pixel 4，`runtime-acceptance.sh --app`）**：`lookup=ok`、`const=ok:constant-field-value-24680`、
+`flatsem=ok`、`flatprobe=ok`、`raw=ok`，`fogbench≈3.1µs`（R13–R15；见 G34/G37）。
 
 **运行入口**：
 
@@ -182,12 +197,52 @@ cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity
 # 期望：native-scan 有 libs/findings；integrity 有 verified=true 与 certificateSha256
 ```
 
+### 1.3.1 1.6.0 专项验收（G34–G42 / R13–R15）
+
+```bash
+# 0. 单测（G36–G40 的自动断言；当前 445 条）
+./gradlew :plugin:test
+
+# 1. 发布产物敏感扫描（G35）：正常通过；注入一个 jar 里存在的词应 FAILED
+./gradlew :plugin:verifyPublishArtifacts
+./gradlew :plugin:verifyPublishArtifacts -PmoltSensitivePatterns=StringEncryptor   # 期望 FAILED
+
+# 2. sample 构建（G34/G38/G40/G42 的日志与报告）
+cd sample
+./gradlew :app:assembleRelease --rerun-tasks
+# 期望日志：运行时按名查找的资源 …；DEX 结构校验通过（N 个方法）；
+#           dexPerturb 已标记为 legacy（sample 开着它）
+# G38 报告：app/build/intermediates/molt-strenc/<variant>/string-gate-report.txt
+# G39：stringEncrypt.key 未设置时出现随机 key 告警；显式设置后消失
+
+# 3. AAB 自检（G38）
+./gradlew :app:bundleGoogleRelease --rerun-tasks
+# 报告：…/string-gate-report-aab.txt
+
+# 4. retrace（G41）
+mkdir -p app/build/molt/retrace/googleRelease
+printf 'java.lang.RuntimeException: boom\n\tat com.example.shell.sample.MainActivity.onCreate(MainActivity.java:23)\n' \
+  > app/build/molt/retrace/googleRelease/stacktrace.txt
+./gradlew :app:retraceGoogleReleaseDexStackTrace
+cat app/build/molt/retrace/googleRelease/retraced.txt
+# 期望：还原出 ShapeFixture.lambda$lambdaAdder$0 / probe / MainActivity.onCreate（含内联帧）
+
+# 5. 真机（G34/G37/R13–R15）
+../scripts/runtime-acceptance.sh --app --keep
+# 断言：lookup=ok / const=ok / fogbench= / flatsem=ok / flatprobe=ok / raw=ok
+```
+
+G39 的检查是**半自动**：看 sample 构建日志与生成的 `Fog.java`（应无 A/B/C/KEY），并配合
+`StringFogStrengthTest` 的 `generatedSourceDoesNotContainAnyKey` / `perClassKeysAreCompartmentalized`。
+per-site key 目前只有单测覆盖（`perSiteKeysAreDistinctAndDeterministic` /
+`perSitePatternGivesEachOccurrenceItsOwnKey`），sample 没有 per-site 夹具。
+
 ### 1.4 跨版本与发布流程
 
 | 编号 | 验收点 | 判定标准 | 方式 | 执行入口 |
 |---|---|---|---|---|
 | **V1** | AGP 兼容矩阵 | 四档（8.0.2 / 8.5.1 / 8.13.2 / 9.3.1）各跑四条：整包合并 + library/app 装配 + arsc 改名边界 + **single 模式跨模块拦截** | **自动**（本地/定时/发版 tag） | `regression.sh --agp-matrix` |
-| **V2** | 发版闸门 | `release-gate` 绿（unit + feature-probe-gate + runtime-smoke + mutation-check） | **自动**（CI） | 打 `v*` tag |
+| **V2** | 发版闸门 | `release-gate` 绿（unit + feature-probe-gate + runtime-smoke + mutation-check + extra-checks + agp-matrix）；runtime-smoke 自 12-15 起也在 push/PR 跑（api 36 单档） | **自动**（CI） | 打 `v*` tag |
 | **V3** | 打包版本号 | `moltVersion` / sample 插件版本 / CHANGELOG 三处一致 | **S 类·半自动**（三处 grep，脚本未做） | `grep moltVersion gradle.properties` |
 
 ### 1.5 自动化覆盖不到（B 类，必须人工）
@@ -204,6 +259,8 @@ cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity
 | **M8** | 真机控制流验证（第二运行环境） | **已完成（2026-12-03）**：Pixel 4（Android 13/API 33）与 OnePlus（Android 16/API 36，非原生 ROM）均复跑通过，无 `VerifyError`/FATAL、`raw=ok` | `runtime-acceptance.sh --app` + `adb logcat` | 两台真机通过 |
 
 **1.4.0 分布**：A 类 = G1–G31（其中 R1–R12 需设备）；S 类 = G28、V3、G32；B 类 = M1–M8（M7/M8 已完成；M6 待打 tag / Portal release（前置已就绪））。G22–G25/G27/G29–G32 已进 `regression.sh`（CI `runtime-smoke` / `extra-checks`），R11/R12 已进 `runtime-smoke`。
+
+**1.6.0 追加**：A 类 = G34–G38、G40、G42；S 类 = G39、G41；R13–R15 需设备（`runtime-acceptance.sh --app`）。
 
 ---
 
@@ -231,6 +288,10 @@ cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity
 | G31 构建期完整性 | APK transform 自动生成 `integrity-report.txt` | `runtime-smoke` / `extra-checks` |
 | G32 ASM CFF | `./gradlew ... -Pcff`；`regression.sh` 断言方法数与单方法基本块 | `runtime-smoke` / `extra-checks` |
 | R11–R12 控制流/raw 真机 | `./scripts/runtime-acceptance.sh --app --keep` | `runtime-smoke`（API 30/36 模拟器） |
+| G34/G37/G38/G40/G42 1.6 构建断言 | sample 构建日志/报告；`./gradlew :plugin:test` | `runtime-smoke` / `extra-checks` |
+| G35 发布敏感扫描 | `./gradlew :plugin:verifyPublishArtifacts` | `publish` 前置 |
+| G36/G39/G41 1.6 单测与任务 | `./gradlew :plugin:test`；`./gradlew :app:retrace<Variant>DexStackTrace` | `unit` / 本地 |
+| R13–R15 1.6 真机 | `./scripts/runtime-acceptance.sh --app --keep` | `runtime-smoke`（push/PR api36；tag/nightly 30+36） |
 
 ---
 

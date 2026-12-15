@@ -5,19 +5,41 @@
 ### Security
 
 - **String-encryption key no longer ships inside the ciphertext.** The 4-char prefix is now a
-  nonce (dedup marker derived from the seed key + plaintext hash) instead of the per-plaintext
+  nonce (dedup marker derived from the class key + plaintext hash) instead of the per-plaintext
   key itself. Previously `d()` read the key straight out of the ciphertext, so any string could
-  be decrypted offline with no other input. The real key now lives only in the generated `K` int
-  array. Ciphertext alone is no longer self-decryptable; identical plaintexts still produce
-  identical ciphertext, so dex string-pool deduplication is preserved. Applies to both the
-  Android (`Fog`) and JAR (`StringFog`) channels.
-- **The key is no longer stored as one array.** It is split into `A` / `B` / `C` and recombined at
-  call time via `Integer.rotateLeft(A[i] ^ B[i], C[i] & 31)`. A static dump now yields three
-  unrelated arrays that still need the recombination logic; ciphertexts are unchanged.
-- Honest scope documented in `CONFIG`: this defeats `strings`/grep, not a determined analyst
-  (a known plaintext still recovers the position key stream).
+  be decrypted offline with no other input.
+- **Key model reworked (P0+P1): 128-bit master key, one key per class.** When
+  `stringEncrypt.key` (or the JAR `key`) is unset, a random 128-bit master key is generated per
+  build with a warning; an explicit key makes builds reproducible. Each class gets
+  `classKey = SHA-256(master ‖ class)` and the master key never enters the dex; decryptor entry
+  points take `(cipher, classKeyHex)`. The earlier single derived `A/B/C` arrays were removed and
+  `seed` no longer determines encryption keys.
+- **Ciphertext is ChaCha20 + chained diffusion.** UTF-16 code units are split into bytes and
+  XORed with a ChaCha20 keystream chained as `c[i] = p[i] ^ ks[i] ^ c[i-1]`, so one flipped byte
+  breaks everything after it; per-entry helper copies keep a single-entry hook at ~1/N. Measured
+  single decrypt ~3.1µs on Pixel 4. Known plaintext/ciphertext pairs no longer recover the
+  keystream.
+- **`static final String` ConstantValue channel.** Field initial values are encrypted and restored
+  in `<clinit>` (creating one when absent). The artifact self-check distinguishes this channel from
+  the LDC channel and reports whether the channel ran or R8 propagated the constant; the
+  pre-existing `molt.failOnConstantValueLeak=true` turns channel-level findings into build failures.
+- **Self-check gate + report + evidence reuse.** `stringEncrypt.leakGate` selects `fail` / `warn`
+  (default) / `off`; the report is written as `string-gate-report.txt` (AAB:
+  `string-gate-report-aab.txt`) with `status=PASS|PASS_WITH_WARNINGS|FAIL`, counts and an
+  `evidence` key derived from the manifest and final `classes*.dex`. Unchanged evidence skips the
+  rescan; a previous FAIL is never reused. The legacy `molt.failOnConstantValueLeak=true` maps to
+  `fail`.
+- **Per-site key option.** `stringEncrypt.perSitePatterns` gives each matching call site its own
+  KDF-derived key (same plaintext → different ciphertexts; dedup lost for those strings). Off by
+  default; recommended for a small set of high-value strings only.
+- Honest scope documented in `CONFIG`: this defeats `strings`/grep and adds per-class isolation,
+  not cryptography against a determined analyst; the per-class key constants still live in the dex.
 
 ### Changed
+- **`dexPerturb` is legacy / deprecated (1.6).** It only injects `nop`; it changes neither control
+  flow nor decompiler IR (jadx output is identical). Enabling it now logs a migration warning
+  pointing at `dexControlFlow`; behaviour is kept for one release.
+
 - **CFF dispatch state is split into two XOR shares.** A single `state` variable is exactly what
   data-flow analysis locks onto to recover a flattened CFG (CaDeCFF). The state is now stored as
   `stateA ^ stateB == blockId`, written as two shares at every transition and merged with `IXOR`
@@ -51,8 +73,8 @@
   caller dies with `Resources$NotFoundException` (a real project's debug panel did exactly that
   in 1.5.0). Before renaming, molt now scans the APK's dex for `getIdentifier` call sites,
   resolves the constant names against `resources.arsc`, and keeps them.
-  Scope: compile-time constants only, APK channel only, and a scan failure logs a warning instead
-  of failing the build.
+  Scope: compile-time constants only, APK and AAB (AAB scans `base/dex` and resolves names via
+  `base/resources.pb`), and a scan failure logs a warning instead of failing the build.
 
 
 - **CFF actually covers real projects now.** Two defaults were silently disabling the feature:
@@ -68,6 +90,21 @@
     time), so R8 may inline part of the state machine.
 
 ### Build
+
+- **Output DEX structural re-parse verification.** After every rewritten dex, molt reparses the
+  result and checks register bounds, branch/switch/fill-array-data targets, payload alignment and
+  switch element targets, try/handler boundaries, and `registers_size` vs parameter registers.
+  Structural failures fail the build; this does **not** replace ART type verification.
+
+- **Retrace task.** Each app variant registers `retrace<Variant>DexStackTrace`: it reads the R8
+  mapping and retraces a stack trace (including inlined frames), reusing the R8 Retrace shipped
+  with AGP at runtime (no extra r8 dependency). Input defaults to
+  `build/molt/retrace/<variant>/stacktrace.txt` (or `-Pmolt.stacktrace=<file>`); output is
+  `retraced.txt`.
+
+- **runtime-smoke is now a regular gate.** It runs on push/PR (API 36 only) as well as tags and
+  nightly (API 30+36), with the sample assertions `const=ok` / `lookup=ok` / `fogbench=` /
+  `raw=ok` / `flatsem=ok` in `runtime-acceptance.sh`.
 
 - **Release gate for sensitive identifiers.** `publish` now depends on `verifyPublishArtifacts`,
   which scans the publishable jars (and optionally git commit messages) before anything reaches a

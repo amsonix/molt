@@ -27,7 +27,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 
 | ID | Item | Pass condition | How | Entry point |
 |---|---|---|---|---|
-| **G1** | Unit tests | 356 tests, 0 failures | **auto** | `./gradlew :plugin:test` |
+| **G1** | Unit tests | 445 tests, 0 failures (14 skipped) | **auto** | `./gradlew :plugin:test` |
 | **G2** | AGP E2E probes | 8 probes (APK/AAB transform + AAR merge) pass | **auto** | `regression.sh` (skipped by `--fast`) |
 | **G3** | app-channel artifacts | APK and AAB both build | **auto** | `regression.sh` |
 | **G4** | APK resource obfuscation | original name `color_2E79B8` gone from arsc | **auto** | `regression.sh` |
@@ -60,6 +60,15 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **G31** | Build-time integrity | `integrity-report.txt` with the signing certificate SHA-256; pin with `expectedCertificateSha256` | **A · auto** (built into transform) | report + `regression.sh` |
 | **G32** | ASM CFF (PoC) | With `-Pcff`, `CffProbe.compute` is a state machine in DEX; device log `cff=` correct, no `VerifyError` | **S · semi-auto** (sample fixture + device) | see §1.3 |
 | **G33** | JVM/JAR channel (all 3 features) | Unified id `io.github.amsonix.molt` on `java-library` dispatches to `moltObfuscateJar`. CFF flattens ≥1 method; strings encrypted with `molt/jvm/StringFog.class` packed and plaintext absent from jar; class rename maps `SecretFixture`→`Xf3` (old gone, new present) with references rewritten; `java -cp <jar> com.example.molt.jvm.Main` still prints the original plaintext; published POM has zero Android deps (no bundletool/AGP); on a connected device an Android host (`jvm-consumer`, no molt applied) references the obfuscated jar and logs the decrypted plaintext | **A · auto** (`regression.sh` 3c + device section 7/7, 18 assertions incl. advanced CFF knobs) | `sample/jvm`, `sample/jvm-consumer` |
+| **G34** | Runtime name lookup keeps resources (1.6) | Build log shows `运行时按名查找的资源 N 个（扫描 M 个 dex），已保留原名 K 条`; `getIdentifier` constants are kept (R13); AAB scans `base/dex` + `base/resources.pb`; `RuntimeLookupResourceScannerTest` (5) | **A · auto** | sample build log + `runtime-acceptance.sh --app` |
+| **G35** | Publish-artifact sensitive scan (1.6) | `./gradlew :plugin:verifyPublishArtifacts` passes; injecting a token that exists in the jar via `-PmoltSensitivePatterns=<word>` FAILS (exit 0/1/2 semantics) | **A · auto** | `plugin/build.gradle.kts` / `scripts/scan_publish_artifacts.py` |
+| **G36** | String cipher algorithm (1.6) | ChaCha20 stream + forward chaining; `StringFogStrengthTest` asserts a wrong key fails and flipping one ciphertext byte breaks decryption; device `fogbench=` measured (~3.1µs) | **A · auto** (unit) + device | `:plugin:test`; `runtime-acceptance.sh --app` |
+| **G37** | `static final String` ConstantValue channel (1.6) | field initial value becomes ciphertext, restored in `<clinit>`; `StaticConstantRuntimeTest`; device `const=ok:constant-field-value-24680` | **A · auto** (unit) + device | `:plugin:test`; `runtime-acceptance.sh --app` |
+| **G38** | String self-check gate `leakGate` (1.6) | `fail\|warn\|off`; report `string-gate-report.txt` (AAB: `-aab.txt`) with `status=PASS/PASS_WITH_WARNINGS/FAIL` and `evidence`; evidence reused when unchanged; channel-level findings fail the build under `fail`; `StringLeakGateTest` (4) | **A · auto** | sample reports + `:plugin:test` |
+| **G39** | Key model (1.6 P0+P1; optional per-site) | `stringEncrypt.key` unset → random 128-bit with warning; explicit key reproducible; Fog source has no A/B/C/KEY; per-class key = KDF(master key, class), master key never in dex; `perSitePatterns` gives each site its own key (unit) | **S · semi-auto** (logs/source inspection + unit) | sample build log + `StringFogStrengthTest` |
+| **G40** | Output DEX structural re-parse verification (1.6) | Build log `DEX 结构校验通过（N 个方法）`; structural errors (registers, branch targets, payload, try/handler) throw; `DexStructureVerifierTest` (4) | **A · auto** | sample build log + `:plugin:test` |
+| **G41** | Retrace task (1.6) | `./gradlew :app:retrace<Variant>DexStackTrace` writes `build/molt/retrace/<variant>/retraced.txt` and resolves inlined frames | **S · semi-auto** (needs a stack trace) | command (see §1.3.1) |
+| **G42** | `dexPerturb` legacy (1.6) | Enabling it logs a legacy warning (nop changes no control flow/IR; use `dexControlFlow`); behavior kept for one release | **A · auto** | sample build log |
 
 ```bash
 ./scripts/regression.sh --consumer --aab    # G1–G19 (~8 min, needs network)
@@ -83,10 +92,16 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **R10** | Host **release** runtime | release (R8 on) host behaves like debug for R7–R9 | **auto** (device) | `regression.sh --runtime` (debug + release passes) |
 | **R11** | Control flow on device | no `VerifyError`/`FATAL`, R4/R5 still pass | **A · auto** (device; CI `runtime-smoke` emulator) | `runtime-acceptance.sh --app` + logcat |
 | **R12** | res/raw at runtime | log shows `raw=ok:molt-raw-plain:raw-probe-ok` | **A · auto** (device; CI `runtime-smoke` emulator) | same as R11 |
+| **R13** | Runtime name lookup (1.6, device) | log shows `lookup=ok` | **A · auto** (device) | `runtime-acceptance.sh --app` |
+| **R14** | ConstantValue decryption on device (1.6) | log shows `const=ok:constant-field-value-24680` | **A · auto** (device) | same |
+| **R15** | Decryption cost baseline (1.6, informational) | log shows `fogbench=<n>ns` (sample ~3.1µs; recorded, no threshold) | **A · auto** (device, informational) | same |
 
 **Device runs**: 2026-11-29, R1–R10 passed on two devices — Pixel 4 (Android 13 / API 33, stock) and
 OnePlus (Android 16 / API 36, non-stock ROM). The first run exposed and fixed a `VerifyError`
 in the merged AAR (see §6).
+
+**1.6 re-check (Pixel 4, `runtime-acceptance.sh --app`)**: `lookup=ok`, `const=ok:constant-field-value-24680`,
+`flatsem=ok`, `flatprobe=ok`, `raw=ok`, `fogbench≈3.1µs` (R13–R15; see G34/G37).
 
 ```bash
 ./scripts/regression.sh --consumer --runtime   # R1–R10 (debug pass + release pass)
@@ -168,12 +183,53 @@ cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity
 # expect: libs/findings; verified=true and certificateSha256
 ```
 
+### 1.3.1 1.6.0-specific checks (G34–G42 / R13–R15)
+
+```bash
+# 0. Unit tests (automatic assertions for G36–G40; currently 445)
+./gradlew :plugin:test
+
+# 1. Publish-artifact sensitive scan (G35): pass normally; injecting a word found in the jar must FAIL
+./gradlew :plugin:verifyPublishArtifacts
+./gradlew :plugin:verifyPublishArtifacts -PmoltSensitivePatterns=StringEncryptor   # expected FAILED
+
+# 2. sample build (logs and reports for G34/G38/G40/G42)
+cd sample
+./gradlew :app:assembleRelease --rerun-tasks
+# expect log lines: 运行时按名查找的资源 …; DEX 结构校验通过（N 个方法）;
+#                   dexPerturb 已标记为 legacy (sample enables it)
+# G38 report: app/build/intermediates/molt-strenc/<variant>/string-gate-report.txt
+# G39: a random-key warning when stringEncrypt.key is unset; gone when set explicitly
+
+# 3. AAB self-check (G38)
+./gradlew :app:bundleGoogleRelease --rerun-tasks
+# report: …/string-gate-report-aab.txt
+
+# 4. retrace (G41)
+mkdir -p app/build/molt/retrace/googleRelease
+printf 'java.lang.RuntimeException: boom\n\tat com.example.shell.sample.MainActivity.onCreate(MainActivity.java:23)\n' \
+  > app/build/molt/retrace/googleRelease/stacktrace.txt
+./gradlew :app:retraceGoogleReleaseDexStackTrace
+cat app/build/molt/retrace/googleRelease/retraced.txt
+# expect: ShapeFixture.lambda$lambdaAdder$0 / probe / MainActivity.onCreate (inlined frames resolved)
+
+# 5. Device (G34/G37/R13–R15)
+../scripts/runtime-acceptance.sh --app --keep
+# assertions: lookup=ok / const=ok / fogbench= / flatsem=ok / flatprobe=ok / raw=ok
+```
+
+G39 is **semi-automatic**: inspect the sample build log and the generated `Fog.java` (it must have no
+A/B/C/KEY), together with `StringFogStrengthTest`'s `generatedSourceDoesNotContainAnyKey` /
+`perClassKeysAreCompartmentalized`. per-site keys currently have unit coverage only
+(`perSiteKeysAreDistinctAndDeterministic` / `perSitePatternGivesEachOccurrenceItsOwnKey`); the sample
+has no per-site fixture.
+
 ### 1.4 Cross-version and release process
 
 | ID | Item | Pass condition | How | Entry point |
 |---|---|---|---|---|
 | **V1** | AGP matrix | per version (8.0.2 / 8.5.1 / 8.13.2 / 9.3.1) four probes: AAR merge + library/app apply + arsc-rename boundary + **single-mode cross-module rejection** | **auto** (local / scheduled / release tags) | `regression.sh --agp-matrix` |
-| **V2** | Release gate | `release-gate` green (unit + feature-probe-gate + runtime-smoke + mutation-check) | **auto** (CI) | push `v*` tag |
+| **V2** | Release gate | `release-gate` green (unit + feature-probe-gate + runtime-smoke + mutation-check + extra-checks + agp-matrix); since 12-15 runtime-smoke also runs on push/PR (api 36 only) | **auto** (CI) | push `v*` tag |
 | **V3** | Version consistency | `moltVersion` / sample plugin version / CHANGELOG agree | **S · semi-auto** (three greps, not scripted) | `grep moltVersion gradle.properties` |
 
 ### 1.5 Not automatable (class B, human required)
@@ -190,6 +246,8 @@ cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity
 | **M8** | Real-device control-flow check (second runtime) | **done (2026-12-03)**: Pixel 4 (Android 13/API 33) and OnePlus (Android 16/API 36, non-stock ROM) both re-ran with no `VerifyError`/FATAL and `raw=ok` | `runtime-acceptance.sh --app` + `adb logcat` | both devices passed |
 
 **1.4.0 split**: A = G1–G31 (R1–R12 need a device); S = G28, V3, G32; B = M1–M8 (M7/M8 done; M6 blocked externally). G22–G25/G27/G29 now run in `regression.sh` (CI `runtime-smoke` / `extra-checks`), and R11/R12 run in `runtime-smoke`.
+
+**1.6.0 addendum**: A = G34–G38, G40, G42; S = G39, G41; R13–R15 need a device (`runtime-acceptance.sh --app`).
 
 ---
 
@@ -217,6 +275,10 @@ cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity
 | G31 build-time integrity | APK transform writes `integrity-report.txt` | `runtime-smoke` / `extra-checks` |
 | G32 ASM CFF | `./gradlew ... -Pcff`; `regression.sh` asserts methods and per-method blocks | `runtime-smoke` / `extra-checks` |
 | R11–R12 control flow / raw on device | `./scripts/runtime-acceptance.sh --app --keep` | `runtime-smoke` (API 30/36 emulator) |
+| G34/G37/G38/G40/G42 1.6 build assertions | sample build logs/reports; `./gradlew :plugin:test` | `runtime-smoke` / `extra-checks` |
+| G35 publish scan | `./gradlew :plugin:verifyPublishArtifacts` | prerequisite of `publish` |
+| G36/G39/G41 1.6 unit/task | `./gradlew :plugin:test`; `./gradlew :app:retrace<Variant>DexStackTrace` | `unit` / local |
+| R13–R15 1.6 device | `./scripts/runtime-acceptance.sh --app --keep` | `runtime-smoke` (push/PR api36; tag/nightly 30+36) |
 
 ---
 

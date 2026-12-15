@@ -180,3 +180,6 @@ flowchart TB
 - Parser/算法纯单测 → **:plugin:test**
 - 真实大 APK DEX 改写 → **dex integration / nightly**
 - 每个 `failOn*` 组合爆炸 → 单测 + 1 行 representational e2e 即可
+- 1.6.0 的密钥模型 / 自检门禁 / DEX 结构校验 / retrace 任务 / 运行时按名查找 / ConstantValue：
+  由单测 + `runtime-acceptance.sh --app`（`const=ok` / `lookup=ok` / `fogbench=`）承担，不新增 F 行；
+  验收条目见 ACCEPTANCE §1.3.1（G34–G42 / R13–R15）
