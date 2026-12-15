@@ -238,6 +238,14 @@ A：2–3 天；B：0.5 天。
 > （J/D 占两格、L/[ 为引用），并补 move-exception。单测加 invokeArgumentKindsAreChecked。
 > 真机（R3CXC0AM45A）复验仍全绿（flatprobe=ok）。
 >
+> **12-15 决定：暂停（shelved）。** 继续深入的代价是补一个 dex 类型验证器——需要
+> 类层次（App/依赖类可从 dex 拿，框架类要 classpath）与逐指令类型规则，或者换设计
+> （寄存器溢出到数组 / 只做原语方法）。现在的 narrow/wide/ref 守卫是启发式，
+> **引用类型的合并没有覆盖**（String vs Integer 合并成公共父类后当具体类型用）。
+> 价值侧也没有支撑：class 层 CFF 已提供平坦化能力且真机验过，dex 层 flatten 的
+> 增量收益没有数据。重启条件：有证据表明 R8 会破坏/绕过 class 层 CFF，或用户明确
+> 需要 R8 之后的平坦化。代码保留在内部开关 `molt.dexControlFlow.flatten` 后面（默认关）。
+>
 > 7 例单测：6 例锁定"不该动的方法一个都不动"，1 例验证 `goto` 改写后指令结构合法且能序列化成 dex。
 当前 `dexControlFlow` 只有 L1/L2 两类**局部**变换，不改变整体 CFG 结构。dex 层缺少的是与 CFF 等价的**全局平坦化**：CFG 切块 → 状态变量 → `packed-switch`/`sparse-switch` dispatch。
 
