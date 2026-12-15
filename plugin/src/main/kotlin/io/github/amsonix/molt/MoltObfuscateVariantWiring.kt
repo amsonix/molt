@@ -531,7 +531,26 @@ internal object MoltObfuscateVariantWiring {
                 if (variantSettings.componentRenameEnabled || variantSettings.viewRenameEnabled) {
                     mergedObfuscationMapping.set(mergeTask.flatMap { merged -> merged.outputMapping })
                 }
+                stringEncryptManifest.set(
+                    project.layout.buildDirectory.file(
+                        "intermediates/molt-strenc/${variant.name}/plaintext-digests.txt",
+                    ),
+                )
                 stringEncryptEnabled.set(variantSettings.stringEncryptEnabled)
+                failOnConstantValueLeak.set(
+                    project.providers.gradleProperty("molt.failOnConstantValueLeak")
+                        .map { it.toBoolean() }
+                        .orElse(false),
+                )
+                stringEncryptGate.set(
+                    if (project.providers.gradleProperty("molt.failOnConstantValueLeak")
+                            .orNull?.toBoolean() == true
+                    ) {
+                        "fail"
+                    } else {
+                        extension.stringEncrypt.leakGate.get()
+                    },
+                )
                 stringEncryptExcludePatterns.set(extension.stringEncrypt.excludePatterns)
                 stringEncryptKeepStrings.set(extension.stringEncrypt.keepStrings)
                 fogDescriptor.set(

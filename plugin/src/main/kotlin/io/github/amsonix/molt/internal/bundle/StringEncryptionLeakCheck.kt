@@ -96,7 +96,8 @@ internal object StringEncryptionLeakCheck {
         try {
             ZipFile(apk).use { zip ->
                 val dexEntries = zip.entries().asSequence()
-                    .filter { it.name.matches(Regex("classes[0-9]*\\.dex")) }
+                    // APK: classes*.dex；AAB: base/dex/classes*.dex（模块前缀任意）。
+                    .filter { it.name.substringAfterLast('/').matches(Regex("classes[0-9]*\\.dex")) }
                     .toList()
                 for (entry in dexEntries) {
                     val bytes = zip.getInputStream(entry).use { it.readBytes() }

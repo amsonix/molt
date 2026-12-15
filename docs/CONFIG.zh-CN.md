@@ -241,8 +241,9 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 每个站点的密文都不同、跨站点/跨类去重消失；建议只给少数高价值串（token、协议字段）用。
 未命中的仍用类 key，保留类内去重。
 
-**门禁与证据。** `leakGate` 控制字符串自检：`fail`（通道级问题让构建失败）、`warn`（默认，只告警）、
-`off`（跳过）。报告写到 manifest 同目录的 `string-gate-report.txt`，含
+**门禁与证据。** `leakGate` 控制字符串自检（APK 与 AAB 都会跑）：`fail`（通道级问题让构建失败）、
+`warn`（默认，只告警）、`off`（跳过）。报告写到 manifest 同目录的 `string-gate-report.txt`
+（AAB 为 `string-gate-report-aab.txt`），含
 `status=PASS|PASS_WITH_WARNINGS|FAIL`、各项计数和 `evidence=<sha256>`；manifest 与最终
 `classes*.dex` 哈希未变时直接复用（跳过重扫）。`molt.failOnConstantValueLeak=true` 等价于 `fail`。
 

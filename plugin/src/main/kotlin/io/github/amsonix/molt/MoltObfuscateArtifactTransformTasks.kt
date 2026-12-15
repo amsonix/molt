@@ -181,6 +181,12 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
     abstract val stringEncryptManifest: RegularFileProperty
 
     @get:Input
+    abstract val failOnConstantValueLeak: Property<Boolean>
+
+    @get:Input
+    abstract val stringEncryptGate: Property<String>
+
+    @get:Input
     abstract val stringEncryptEnabled: Property<Boolean>
 
     @get:Input
@@ -313,6 +319,18 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
         verifyBundleKeepIfEnabled(
             declaredKeepRules = declaredKeepRules,
             inputAab = inputAab,
+        )
+        // AAB 同样跑字符串自检（报告名与 APK 的区分，避免两个任务写同一个文件）。
+        warnIfStringEncryptionLeaks(
+            apk = outputBundle.get().asFile,
+            manifest = io.github.amsonix.molt.internal.bundle.StringEncryptionLeakCheck
+                .readManifest(stringEncryptManifest.orNull?.asFile),
+            logger = logger,
+            failOnConstantValueLeak = failOnConstantValueLeak.get(),
+            stringEncryptEnabled = stringEncryptEnabled.get(),
+            gate = stringEncryptGate.get(),
+            manifestFile = stringEncryptManifest.orNull?.asFile,
+            reportFileName = "string-gate-report-aab.txt",
         )
         if (verifyBundleImageAntiDetect.get()) {
             MoltObfuscateTransformVerify.verifyBundleImageAntiDetect(
@@ -1098,6 +1116,7 @@ internal fun warnIfStringEncryptionLeaks(
     stringEncryptEnabled: Boolean = false,
     gate: String = "warn",
     manifestFile: File? = null,
+    reportFileName: String = "string-gate-report.txt",
 ) {
     val requested = gate.lowercase()
     if (requested == "off") {
@@ -1109,7 +1128,7 @@ internal fun warnIfStringEncryptionLeaks(
     }
     val mode = if (requested == "fail") "fail" else "warn"
     val shouldFail = failOnConstantValueLeak || mode == "fail"
-    val reportFile = manifestFile?.absoluteFile?.parentFile?.resolve("string-gate-report.txt")
+    val reportFile = manifestFile?.absoluteFile?.parentFile?.resolve(reportFileName)
     val evidence = if (manifestFile != null && manifestFile.isFile) {
         stringGateEvidence(apk, manifestFile, shouldFail)
     } else {
@@ -1229,7 +1248,7 @@ private fun stringGateEvidence(apk: File, manifestFile: File, shouldFail: Boolea
     val dexPattern = Regex("""classes[0-9]*\.dex""")
     java.util.zip.ZipFile(apk).use { zip ->
         val names = zip.entries().asSequence()
-            .filter { !it.isDirectory && dexPattern.matches(it.name) }
+            .filter { !it.isDirectory && dexPattern.matches(it.name.substringAfterLast('/')) }
             .map { it.name }
             .sorted()
             .toList()

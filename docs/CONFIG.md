@@ -236,9 +236,9 @@ Class-file-stage string encryption (pre-R8, ASM): an `LDC` string is replaced wi
 (`KDF(class key, site index)`): every site's ciphertext differs, and cross-site/cross-class dedup
 is lost; use only for a few high-value strings. Non-matching strings still use the class key.
 
-**Gate and evidence.** `leakGate` controls the string self-check: `fail` (channel-level findings fail
-the build), `warn` (default, log only), `off` (skip). The report goes to `string-gate-report.txt`
-next to the manifest, with `status=PASS|PASS_WITH_WARNINGS|FAIL`, counts, and `evidence=<sha256>`;
+**Gate and evidence.** `leakGate` controls the string self-check (runs for both APK and AAB): `fail`
+(channel-level findings fail the build), `warn` (default, log only), `off` (skip). The report goes to
+`string-gate-report.txt` next to the manifest (AAB: `string-gate-report-aab.txt`), with `status=PASS|PASS_WITH_WARNINGS|FAIL`, counts, and `evidence=<sha256>`;
 when the manifest and final `classes*.dex` hashes are unchanged the evidence is reused (scan skipped).
 `molt.failOnConstantValueLeak=true` is equivalent to `fail`.
 
