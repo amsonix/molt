@@ -238,10 +238,11 @@ else
   # G32：ASM CFF（-Pcff）——方法数、单方法基本块、DEX 基线
   if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -Pcff \
       --rerun-tasks --no-build-cache --console=plain > /tmp/molt-cff-g32.log 2>&1; then
-    if grep -aq "CFF 平坦化方法数=5" /tmp/molt-cff-g32.log; then
-      ok "G32 CFF 平坦化方法数=5"
+    # 1.6 起 skipLoops 默认 false：sample 的 -Pcff 从"5 方法/跳过 1 循环"变成 6 方法。
+    if grep -aq "CFF 平坦化方法数=6" /tmp/molt-cff-g32.log; then
+      ok "G32 CFF 平坦化方法数=6"
     else
-      bad "G32 CFF 平坦化方法数不是 5"
+      bad "G32 CFF 平坦化方法数不是 6"
     fi
     CFF_APK="$SAMPLE/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk"
     CFF_MAP="$SAMPLE/app/build/outputs/mapping/googleRelease/mapping.txt"
@@ -508,17 +509,19 @@ if "$GRADLEW" -p "$SAMPLE" :jvm:jar --rerun-tasks --console=plain \
     else
       bad "string encryption scope wrong (outside=$OUT_PLAIN inside=$IN_PLAIN)"
     fi
-    # seed determinism: same seed -> same ciphertext hash; different seed -> different
+    # 1.6 key model: same key -> same ciphertext; seed no longer changes it; different key differs.
     run_jvm_probe /tmp/molt-jvm-seed7a.log -PjvmSeed=7
     H7A=$(unzip -p "$JVM_JAR" com/example/molt/jvm/Xf3.class 2>/dev/null | shasum | awk '{print $1}')
     run_jvm_probe /tmp/molt-jvm-seed7b.log -PjvmSeed=7
     H7B=$(unzip -p "$JVM_JAR" com/example/molt/jvm/Xf3.class 2>/dev/null | shasum | awk '{print $1}')
     run_jvm_probe /tmp/molt-jvm-seed99.log -PjvmSeed=99
     H99=$(unzip -p "$JVM_JAR" com/example/molt/jvm/Xf3.class 2>/dev/null | shasum | awk '{print $1}')
-    if [ "$H7A" = "$H7B" ] && [ "$H7A" != "$H99" ]; then
-      ok "seed determinism (same seed identical, different seed differs)"
+    run_jvm_probe /tmp/molt-jvm-key-alt.log -PjvmKey=11111111111111111111111111111111
+    HKEY=$(unzip -p "$JVM_JAR" com/example/molt/jvm/Xf3.class 2>/dev/null | shasum | awk '{print $1}')
+    if [ "$H7A" = "$H7B" ] && [ "$H7A" = "$H99" ] && [ "$H7A" != "$HKEY" ]; then
+      ok "key determinism (same key identical; seed differs but stays identical; different key differs)"
     else
-      bad "seed determinism failed (7a=$H7A 7b=$H7B 99=$H99)"
+      bad "key determinism failed (7a=$H7A 7b=$H7B 99=$H99 key=$HKEY)"
     fi
     run_jvm_probe /tmp/molt-jvm-seed-restore.log
   else
