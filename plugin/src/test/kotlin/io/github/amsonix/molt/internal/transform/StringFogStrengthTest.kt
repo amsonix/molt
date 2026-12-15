@@ -25,7 +25,7 @@ class StringFogStrengthTest {
     // P1：每类一份 key（KDF(主密钥, 类名)）。测试固定同一个类名。
     private val classType = "com/example/Probe"
     private val classKey = StringEncryptor.classKey(key, classType)
-    private val classKeyHex = StringEncryptor.keyToHex(classKey)
+    private val classKeyHex = StringEncryptor.chachaKeyHex(classKey)
 
     /** 编译 buildFogSource 生成的类，返回 d(String) 的调用入口。 */
     private fun compileDecryptor(
@@ -55,7 +55,7 @@ class StringFogStrengthTest {
             return { cipher ->
                 val name = StringEncryptor.decryptMethodName(cipher, variants)
                 clazz.getMethod(name, String::class.java, String::class.java)
-                    .invoke(null, cipher, StringEncryptor.keyToHex(StringEncryptor.classKey(key, keyType))) as String
+                    .invoke(null, cipher, StringEncryptor.chachaKeyHex(StringEncryptor.classKey(key, keyType))) as String
             }
         } finally {
             dir.deleteRecursively()
@@ -147,7 +147,7 @@ class StringFogStrengthTest {
         assertFalse("不应有静态 KEY 字段", source.contains("private static final byte[] KEY ="))
         assertTrue("入口应接受调用点传入的类 key", source.contains("public static String d(String s, String kh)"))
         assertTrue("应把 hex key 展开", source.contains("private static byte[] key256(String kh)"))
-        assertFalse("源码不应包含任何密钥 hex", source.contains(classKeyHex) || source.contains(StringEncryptor.keyToHex(key)))
+        assertFalse("源码不应包含任何密钥 hex", source.contains(classKeyHex) || source.contains(StringEncryptor.chachaKeyHex(key)))
     }
 
     /**
@@ -158,7 +158,7 @@ class StringFogStrengthTest {
         val otherKey = StringEncryptor.classKey(key, "com/example/Other")
         assertEquals(4, otherKey.size)
         assertFalse("不同类应得到不同 key", classKey.contentEquals(otherKey))
-        assertFalse("派生 key 不应等于主密钥", classKeyHex == StringEncryptor.keyToHex(key))
+        assertFalse("派生 key 不应等于主密钥", classKeyHex == StringEncryptor.chachaKeyHex(key))
 
         // 同一个解密器（Fog）只按调用点传入的 key 解；换成别的类的 key 就解不出。
         val cipher = StringEncryptor.encrypt("per-class secret", classKey)

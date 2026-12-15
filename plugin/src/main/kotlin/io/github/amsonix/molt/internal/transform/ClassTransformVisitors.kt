@@ -119,7 +119,7 @@ internal class StringEncryptVisitor(
         // <clinit> 里的 PUTSTATIC 需要本类名。
         ownerInternalName = name
         classKey = StringEncryptor.classKey(masterKey, name)
-        classKeyHex = StringEncryptor.keyToHex(classKey)
+        classKeyHex = StringEncryptor.chachaKeyHex(classKey)
         super.visit(version, access, name, signature, superName, interfaces)
     }
 

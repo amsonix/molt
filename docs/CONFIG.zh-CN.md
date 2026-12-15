@@ -205,7 +205,7 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 
 **密钥模型（12-15 起）。**
 - `stringEncrypt.key` 是 128-bit 主密钥（32 位十六进制）；**未设置时每次构建随机生成**（打 warning，产物不可复现）。以前密钥由 `seed` 派生——`seed` 默认是 `applicationId.hashCode()`（公开），且 `deriveKey` 只有 4×16-bit 熵，等于密钥可由包名算出。
-- 每个类一份 key：`类key = SHA-256(主密钥 ‖ 类名)` 的前 16 字节。dex 里只有类 key（以 32 位十六进制常量出现在调用点），**主密钥不进入 dex**；拿到一个类的 key 推不出另一个类或主密钥。
+- 每个类一份 key：`类key = SHA-256(主密钥 ‖ 类名)` 的前 16 字节，再 SHA-256 展开成 32 字节 ChaCha20 key。调用点传入展开后的 key（64 位 hex 常量），**主密钥不进入 dex**；拿到一个类的 key 推不出另一个类或主密钥。
 - `seed` 仍影响 Fog 类名与其它随机化，但不再决定加密密钥。
 - 代价：同一明文在不同类会得到不同密文，**跨类字符串池去重失效**（类内仍去重）。R4 的测量工具见 `scripts/dedup-cost.py`。
 
@@ -230,7 +230,7 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 | `enabled` | `Boolean` | `true` | 字符串加密开关 | ✓ |
 | `excludePatterns` | `List<String>` | `*.debug.*` | 类 FQCN glob（按 original 名匹配），命中的类整体不加密 | — |
 | `keepStrings` | `List<String>` | 空 | 字符串内容正则白名单，命中的字符串保持明文 | — |
-| `decryptVariants` | `Int` | `4` | 解密入口数量（`d0..dN-1`），调用点按密文哈希分配。hook 单个入口最多拿到最大一档（sample：33 条去重明文的 30%） | — |
+| `decryptVariants` | `Int` | `4` | 解密入口数量（`d0..dN-1`），调用点按密文哈希分配。hook 单个入口最多拿到最大一档（sample 观测：33 条去重明文的 30–36%，随随机 key 变动） | — |
 | `key` | `String` | 未设置 → 每次构建随机 | 128-bit 主密钥（32 位十六进制）。显式设置才能在 CI 复现产物；未设置会打 warning | — |
 
 密钥由 `stringEncrypt.key` 派生（每类一份）；同明文同类同密文、跨类不同密文。**复现产物需显式设置 `stringEncrypt.key`**（未设置时每次构建随机）。`seed` 只影响类名/其它随机化。注意：开启 Crashlytics 时每次构建的 mapping file id 不同，产物不可字节级复现（见 README 注意事项 8）。

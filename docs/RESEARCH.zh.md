@@ -487,3 +487,37 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 - R8 retrace 文档 — https://r8.googlesource.com/r8/+/refs/heads/main/doc/retrace.md
 - 阿里云 RUM 符号表说明 — https://www.alibabacloud.com/help/en/cms/cloudmonitor-2-0/symbole-table-file-overview
 - 白盒 code lifting 专利 — https://patents.google.com/patent/US20150312042A1/en
+
+## 6.8 12-15：P0+P1 密钥模型（主密钥与 seed 解耦、每类一份 key）
+
+**发现（调研 + 读代码）**：`stringEncrypt` 的 key 由 `seed` 派生，而 `seed` 默认是
+`applicationId.hashCode()`（library 是 `namespace.hashCode()`，JVM 通道默认 7）；`deriveKey`
+只产出 4 个 16-bit 值（`SeedRandom(seed)`，共 32-bit 种子熵）。所以默认配置下，密钥可以只凭
+包名推出来，A/B/C 拆分只是障眼法。
+
+**P0（已实施）**
+- 新增 `stringEncrypt.key`（32 位 hex = 128-bit 主密钥）。未设置 → 每次构建随机生成 128-bit
+  并打 warning（产物不可复现）；CI 要复现就显式固定。
+- 四条通道都接：Android class 层加密、GenerateFog、AAR 打包、JVM jar。`seed` 仍决定
+  Fog 类名与其它随机化，但不再决定密钥。
+- Android/JAR 侧未显式设置时的旧行为（从 seed 派生）只在直接构造任务的测试路径保留。
+
+**P1（已实施）**
+- `类key = SHA-256(主密钥 ‖ 类名)` 前 16 字节 → `chachaKeyHex`（再 SHA-256 展开的 32 字节）。
+- Fog 解密入口签名从 `dN(String)` 改成 `dN(String 密文, String keyHex)`；Fog 里不再有
+  A/B/C/KEY。主密钥不进 dex。
+- 代价：同明文跨类密文不同 → 跨类字符串池去重丢失（类内保留）。
+
+**测量（Pixel 4，`fogbench` 4 万次循环）**
+- P1 初版（每次解密做一次 SHA-256，传 16-byte key）：**7837ns**
+- 改传展开后的 32-byte key（Fog 不再 hash）：**5710ns**
+- 再把 `Integer.parseInt(substring)` 换成无分配的 hex 解码：**3105ns**
+  → 与 6.7 的 2570ns 同一量级；剩余差值是 64 位 hex 解析的固定成本。
+
+**验证**
+- `:plugin:test` 435 通过（删掉 3 条 post-R8 死代码测试）
+- 真机 Pixel 4（`[device-id]`）：安装成功，`const=ok`、`lookup=ok`、`flatsem=ok`、
+  `flatprobe=ok`、`raw=ok`、`fogbench=3105ns`、无 FATAL
+- JVM 样例两条明文照常打印
+- 清理：post-R8 的 DexBinaryPatchWriter 字符串加密是死代码（`PostR8ConfigFactory`
+  早已 `stringEncrypt = null`），其单参 `d(String)` 与新签名不兼容；删除实现与相关测试。

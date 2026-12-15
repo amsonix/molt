@@ -97,6 +97,15 @@ internal object StringEncryptor {
         }
     }
 
+    /**
+     * 类 key 展开后的 ChaCha20 key（SHA-256 → 32 字节）的 hex。
+     *
+     * 调用点直接传这个已展开的 key，Fog 每次解密不再做一次 SHA-256（P1 实测 2.6µs→7.8µs
+     * 的回归来自每次调用重算摘要）。安全性不变：类 key 本来就在 dex 里。
+     */
+    fun chachaKeyHex(classKey: IntArray): String =
+        expandKey(classKey).joinToString("") { "%02x".format(it) }
+
     /** 每次构建随机生成一个 128-bit 主密钥（未显式配置 `stringEncrypt.key` 时的默认）。 */
     fun randomKeyHex(): String {
         val bytes = ByteArray(16)
@@ -177,18 +186,18 @@ internal object StringEncryptor {
         return raw
     }
 
-    /** 生成类里的 `key256(String)`：把调用点传进来的 16 字节 key（hex）SHA-256 成 ChaCha20 key。 */
+    /** 生成类里的 `key256(String)`：把调用点传进来的 ChaCha20 key（64 位 hex = 32 字节）直接展开。 */
     private fun fogKeyHelperSource(): String = """
+            private static int hexDigit(char c) {
+                return c <= '9' ? c - '0' : ((c | 32) - 'a' + 10);
+            }
+
             private static byte[] key256(String kh) {
-                byte[] raw = new byte[16];
-                for (int i = 0; i < 16; i++) {
-                    raw[i] = (byte) Integer.parseInt(kh.substring(i * 2, i * 2 + 2), 16);
+                byte[] raw = new byte[32];
+                for (int i = 0; i < 64; i += 2) {
+                    raw[i / 2] = (byte) ((hexDigit(kh.charAt(i)) << 4) | hexDigit(kh.charAt(i + 1)));
                 }
-                try {
-                    return java.security.MessageDigest.getInstance("SHA-256").digest(raw);
-                } catch (Exception e) {
-                    throw new RuntimeException(e);
-                }
+                return raw;
             }
     """.trimIndent()
 

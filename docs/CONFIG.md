@@ -234,7 +234,7 @@ Class-file-stage string encryption (pre-R8, ASM): an `LDC` string is replaced wi
 
 **Key model (since 12-15).**
 - `stringEncrypt.key` is a 128-bit master key (32 hex chars). **When unset, a random key is generated per build** (with a warning; artifacts are not reproducible). Previously the key was derived from `seed`, whose default is `applicationId.hashCode()` (public), and `deriveKey` only had 4×16-bit entropy — the key was computable from the package name.
-- One key per class: `classKey = SHA-256(masterKey ‖ className)` first 16 bytes. Only class keys enter the dex (as 32-hex-char constants at call sites); **the master key never enters the dex**. One class's key does not reveal another's or the master key.
+- One key per class: `classKey = SHA-256(masterKey ‖ className)` first 16 bytes, then SHA-256-expanded to the 32-byte ChaCha20 key. Call sites pass the expanded key (a 64-hex-char constant); **the master key never enters the dex**. One class's key does not reveal another's or the master key.
 - `seed` still drives Fog class names and other randomization, but no longer determines the encryption key.
 - Cost: the same plaintext now yields different ciphertexts in different classes, so **cross-class string-pool dedup is lost** (in-class dedup remains). Measurement tool: `scripts/dedup-cost.py`.
 
