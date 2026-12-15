@@ -21,3 +21,9 @@
     public static final java.lang.String VALUE;
     public static java.lang.String read();
 }
+
+# flatten 语义夹具：必须活到 dex 层（否则 R8 内联后就无从平坦化）。
+-keep class com.example.shell.sample.FlattenProbe {
+    public static int sum(int);
+    public static int classify(int);
+}

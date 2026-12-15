@@ -222,6 +222,14 @@ A：2–3 天；B：0.5 天。
 > 下一步：查 `flattenCore` 的类型合并（跨块 label 的寄存器类型在 ART 上是
 > Conflict）与业务方法的跳过原因。
 >
+> **12-15 第二次真机验收（加了 FlattenProbe 夹具后）：简单方法通过。** sample 之前
+> "平坦化=0"是因为候选方法全被 R8 内联了，新增 keep 住的 `FlattenProbe` 后有
+> `平坦化=1 个方法`，Pixel_4 上 `flatprobe=ok`、`flatsem=ok`——这是 flatten 第一次在
+> ART 上真跑。但复杂方法（Fog 的 ChaCha20 helper，数组+循环）仍会 VerifyError，
+> 生成包已排除；DSL 仍未暴露。**根因推测**：共享 dispatcher 让所有块互相合并寄存器
+> 类型，原本只在各自前驱里成立的类型变成 Conflict——要修得做逐寄存器类型合并分析，
+> 或换一种不平坦化的设计。
+>
 > 7 例单测：6 例锁定"不该动的方法一个都不动"，1 例验证 `goto` 改写后指令结构合法且能序列化成 dex。
 当前 `dexControlFlow` 只有 L1/L2 两类**局部**变换，不改变整体 CFG 结构。dex 层缺少的是与 CFF 等价的**全局平坦化**：CFG 切块 → 状态变量 → `packed-switch`/`sparse-switch` dispatch。
 

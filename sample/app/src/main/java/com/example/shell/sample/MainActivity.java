@@ -57,6 +57,14 @@ public class MainActivity extends Activity {
         long fogNs = System.nanoTime() - fogStart;
         android.util.Log.i(TAG, "fogbench=" + (fogNs / 20000) + "ns acc=" + fogAcc);
 
+        // flatten 语义夹具（被 keep 住，R8 不会内联掉 → 必然被 dex 层平坦化）。
+        int fl1 = FlattenProbe.sum(5);
+        int fl2 = FlattenProbe.classify(7);
+        int fl3 = FlattenProbe.classify(-3);
+        int fl4 = FlattenProbe.classify(0);
+        android.util.Log.i(TAG, "flatprobe=" + (fl1 == 2 && fl2 == 1 && fl3 == -1 && fl4 == 0
+                ? "ok" : "bad:" + fl1 + "," + fl2 + "," + fl3 + "," + fl4));
+
         // flatten 语义等价性：固定输入 → 固定期望（CffProbe 这几个方法会被 dex 层平坦化）。
         int f1 = CffProbe.compute(3);      // 2*3 = 6
         int f2 = CffProbe.compute(-2);     // -(-2) = 2

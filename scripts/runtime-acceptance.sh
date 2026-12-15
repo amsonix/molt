@@ -173,6 +173,12 @@ else
     *spi=FAILED*) diagnostic; fail "ServiceLoader 找不到实现（META-INF/services 里的名字被改或实现被删）" ;;
     *) diagnostic; fail "没有 SPI 的日志" ;;
   esac
+  # flatten 夹具：被 keep 的方法必然进平坦化，固定输入 → 固定期望。
+  case "$log" in
+    *flatprobe=ok*) ok "flatten 夹具语义不变（flatprobe=ok）" ;;
+    *flatprobe=bad*) diagnostic; fail "flatten 夹具语义被改坏（flatprobe=bad）" ;;
+    *) diagnostic; fail "没有 flatprobe 探针日志" ;;
+  esac
   # dex 层平坦化：固定输入 → 固定期望，语义必须与未平坦化一致。
   case "$log" in
     *flatsem=ok*) ok "dex 平坦化后语义不变（flatsem=ok）" ;;
