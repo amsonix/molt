@@ -195,7 +195,11 @@ At the end of APK/AAB transforms, reports only (no artifact changes):
 - `native-scan.txt`: scans printable strings in `lib/**/*.so` / `base/lib/**/*.so`; warns on URLs, `api_key`, `secret`, Bearer tokens.
 - `integrity-report.txt`: runs SDK `apksigner verify --print-certs`, records the certificate SHA-256; pair with `expectedCertificateSha256` to pin the signer.
 
-## `dexPerturb { }`
+## `dexPerturb { }` (legacy, deprecated)
+
+> **Legacy since 1.6; will be removed in a later version.** It only injects `nop`: control flow is
+> unchanged and it does not appear in decompiler IR (jadx output matches the unperturbed build).
+> Use `dexControlFlow` when decompilation resistance is wanted.
 
 Post-R8 DEX control-flow perturbation: injects `nop` junk instructions into method bodies of project-package classes (same class set as string encryption), using the shared dexlib2 rebuild with automatic offset fixing. Deterministic per seed — every build differs. Zero runtime behavior change (nop has no side effects).
 

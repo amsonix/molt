@@ -67,6 +67,7 @@ class MoltObfuscatePlugin : Plugin<Project> {
         // 这里把"设了但不会生效"的开关逐个告警，避免用户以为保护已经生效。
         project.afterEvaluate {
             warnDeprecatedRenameXmlFiles(project, extension)
+            warnDeprecatedDexPerturb(project, extension)
             if (aarPackageMode(project, extension) != AarPackageMode.OFF) return@afterEvaluate
             val unused = buildList {
                 if (extension.componentRename.enabled.getOrElse(false)) add("componentRename")
@@ -193,6 +194,7 @@ class MoltObfuscatePlugin : Plugin<Project> {
         // DSL 块在 apply 之后才执行，必须延后到 afterEvaluate 才能读到用户设置
         project.afterEvaluate {
             warnDeprecatedRenameXmlFiles(project, extension)
+            warnDeprecatedDexPerturb(project, extension)
             if (aarPackageMode(project, extension) != AarPackageMode.OFF) {
                 project.logger.warn(
                     "molt: ${project.path} 是 application 模块，aarPackage 在这里不生效（它只产出 AAR）。" +
@@ -322,6 +324,16 @@ class MoltObfuscatePlugin : Plugin<Project> {
                 "编译期改名只能加副本（改名文件与原文件同时进入产物），也改不到 values 资源名与" +
                 "代码里的 R 引用。资源名混淆现在在产物阶段完成：app 走 resources.arsc，" +
                 "library 走 molt { aarPackage } 的合并包。请删除该配置。",
+        )
+    }
+
+    /** `dexPerturb` 1.6 起 legacy：开启时提示迁移到 `dexControlFlow`（不改变行为）。 */
+    @Suppress("DEPRECATION")
+    private fun warnDeprecatedDexPerturb(project: Project, extension: MoltObfuscateExtension) {
+        if (!extension.dexPerturb.enabled.getOrElse(false)) return
+        project.logger.warn(
+            "molt: ${project.path} 的 dexPerturb 已标记为 legacy：它只注入 nop，不改变控制流、" +
+                "也不进入反编译器 IR；请改用 dexControlFlow。该选项将在后续版本移除。",
         )
     }
 

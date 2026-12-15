@@ -181,7 +181,16 @@ abstract class MoltObfuscateExtension @Inject constructor(
     val assetsProtect: AssetsProtectExtension =
         project.objects.newInstance(AssetsProtectExtension::class.java)
 
-    /** post-R8 DEX 控制流扰动（垃圾指令注入，seed 确定性）。 */
+    /**
+     * post-R8 DEX 控制流扰动（垃圾指令注入，seed 确定性）。
+     *
+     * **1.6 起 legacy / deprecated**：`nop` 不改变控制流、也不进反编译器 IR；请改用
+     * [dexControlFlow]。保留一个版本仅为迁移，之后移除。
+     */
+    @Deprecated(
+        "dexPerturb 只是 nop 扰动（不改变控制流、不加反编译成本）；请改用 dexControlFlow。" +
+            "该选项将在后续版本移除。",
+    )
     val dexPerturb: DexPerturbExtension =
         project.objects.newInstance(DexPerturbExtension::class.java)
 
@@ -296,6 +305,7 @@ abstract class MoltObfuscateVariantConfig @Inject constructor(
     val assetsProtect: AssetsProtectVariantOverrideExtension =
         objects.newInstance(AssetsProtectVariantOverrideExtension::class.java)
 
+    @Deprecated("dexPerturb 已标记为 legacy；请改用 dexControlFlow。")
     val dexPerturb: DexPerturbVariantOverrideExtension =
         objects.newInstance(DexPerturbVariantOverrideExtension::class.java)
 
@@ -451,6 +461,7 @@ abstract class AssetsProtectVariantOverrideExtension @Inject constructor(
 }
 
 /** post-R8 DEX 控制流扰动 DSL。 */
+@Deprecated("dexPerturb 只是 nop 扰动；请改用 dexControlFlow。")
 abstract class DexPerturbExtension @Inject constructor(
     private val project: org.gradle.api.Project,
 ) {
@@ -550,6 +561,7 @@ abstract class CffExtension @Inject constructor(
         project.objects.property(Int::class.java).convention(500)
 }
 
+@Deprecated("dexPerturb 已标记为 legacy；请改用 dexControlFlow。")
 abstract class DexPerturbVariantOverrideExtension @Inject constructor(
     private val project: org.gradle.api.Project,
 ) {

@@ -187,6 +187,8 @@ A：2–3 天；B：0.5 天。
 **A. `dexPerturb` 下线（1.6.0）**
 它没有独立价值：`nop` 既不改变控制流也不进 IR。选项：删除，或标记 `@Deprecated` 保留一个版本（推荐后者，给用户迁移时间），README/CONFIG/CHANNEL-MATRIX 同步降级为"legacy，等价于字节指纹扰动"。
 
+> **12-15 已做**：`DexPerturbExtension` / `dexPerturb` 属性标记 `@Deprecated`，开启时构建期告警建议迁移到 `dexControlFlow`；README/CONFIG/CHANNEL-MATRIX 降级为 legacy；行为保留一个版本。
+
 **B. `dexControlFlow` 增加 `flatten` 档（1.6.0，进行中）**
 
 > **状态：`goto` 与条件跳转均已实现、接入 `dexControlFlow` 但**默认关闭**且未暴露 DSL——语义未在真机验证前不给用户打开。**
@@ -452,18 +454,20 @@ ROADMAP §8 明确列的缺口：JNI-heavy / Compose / 动态特性 / KMP。
 
 | 批次 | 内容 | 预计 | 可独立交付的理由 |
 |---|---|---|---|
-| **第 1 批** | `dexPerturb` 下线 + 文档校正（P0-3A/5.4） | 1 小时 | 纯文档与 `@Deprecated`，无行为变化 |
+| **第 1 批** | ✅ `dexPerturb` 下线 + 文档校正（P0-3A/5.4） | 1 小时 | 已完成（12-15）：`@Deprecated` + 构建期迁移告警 + README/CONFIG/CHANNEL-MATRIX 降级为 legacy；行为保留一个版本 |
 | **第 2 批** | ✅ CFF 两项改进（P0-3C） | 0.5–1 天 | 已完成（显式 5 方法 → 自动 77 方法；junk 已排除） |
-| **第 3 批** | ✅ P0-4 字符串加密第一步：key 不嵌密文 | 0.5 天 | 已完成（374 单测 + 回归 58/0；真机待设备上线补验） |
+| **第 3 批** | ✅ P0-4 字符串加密第一步：key 不嵌密文 | 0.5 天 | 已完成（374 单测 + 回归 58/0；真机已补验） |
 | **第 4 批** | ✅ P0-2 发布产物敏感信息门禁 | 0.5–1 天 | 已完成（注入词实测 FAILED / 不存在词 clean / 本地发布不受影响） |
-| **第 5 批** | P0-1 资源名混淆兼容（APK 通道已接，AAB 待接） | 0.5–3 天 | 扫描器 + 5 例单测完成；端到端待真实工程 |
-| **第 6 批** | ✅ P0-4 第二步：密钥三段拆分（第三步 ChaCha20 未做） | 1–2 天 | 已完成（单测 385/0，密文不变） |
-| **第 7 批** | ⏳ `dexControlFlow` 的 `flatten` 档（P0-3B） | 1–2 周 | 12-15 真机验收失败（Fog helper VerifyError）；排除生成类后 sample 平坦化=0，业务方法尚未跑通；DSL 未暴露 |
+| **第 5 批** | P0-1 资源名混淆兼容（APK+AAB 已接） | 0.5–3 天 | 扫描器 + 5 例单测完成；AAB 已接线；**真实工程端到端待验** |
+| **第 6 批** | ✅ P0-4 第二步：密钥三段拆分 | 1–2 天 | 已完成（单测 385/0，密文不变；第三步见第 8 批） |
+| **第 7 批** | ⏸ `dexControlFlow` 的 `flatten` 档（P0-3B）**已暂停（shelved）** | 1–2 周 | 12-15 决定暂停：共享 dispatcher 的跨块类型合并在 ART 上报 VerifyError，只有 narrow/wide/ref 启发式守卫（引用类型合并未覆盖）；需要 verifier 级类型/生命周期分析。class 层 CFF 已覆盖能力、无非做不可的证据。DSL 未暴露，内部开关默认关 |
 | **第 8 批** | ✅ P0-4 第三步：ChaCha20 + 流式扩散 | 1–2 天 | 已完成（单测 434/0；真机 fogbench=2570ns/次；入口分布与启动开销见 RESEARCH §6.7） |
 | **第 8 批** | CI 稳定性：仅完成"失败可诊断"，根因待日志 | 1–2 天 | 现况：429 已修，F06 本地不复现 |
 | **第 9 批** | 第三个真实工程（Compose） | 约 1 周 | 验收性质，最后做 |
 
 合计约 5–6 周。**每批都必须过 §11 的五条门槛**，不允许"先合再补验收"。
+
+**12-15 追加（原表未列，均已完成并验证）**：字符串密钥 P0+P1（128-bit 主密钥与 seed 解耦、每类 key、主密钥不进 dex、真机 `fogbench=3105ns`）；per-site key（`stringEncrypt.perSitePatterns`）；`leakGate` 三态 + 报告 + 证据复用（APK+AAB）；`retrace<Variant>DexStackTrace` 任务；输出 DEX 结构重解析校验；runtime-smoke 进入 push/PR 常规门禁。
 
 ## 11. 准入门槛
 

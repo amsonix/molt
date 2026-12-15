@@ -167,7 +167,10 @@ APK/AAB transform 末尾固定执行、只告警/写报告，不改变产物：
 - `native-scan.txt`：扫描 `lib/**/*.so` / `base/lib/**/*.so` 的可打印字符串，命中 URL、`api_key`、`secret`、Bearer token 时 warn。
 - `integrity-report.txt`：用 SDK `apksigner verify --print-certs` 验证签名并记录证书 SHA-256；配合 `expectedCertificateSha256` 可钉死证书。
 
-## `dexPerturb { }`
+## `dexPerturb { }`（legacy，已废弃）
+
+> **1.6 起标记为 legacy，将在后续版本移除。** 它只在方法体注入 `nop`：不改变控制流，也不进入
+> 反编译器 IR（jadx 输出与未注入一致）；需要反编译阻力请改用 `dexControlFlow`。
 
 R8 完成后对 DEX 做控制流扰动：向工程包类（与字符串加密同集合）的方法体注入 `nop` 垃圾指令，共用 dexlib2 重建（偏移自动修正）。seed 确定性——每构建不同；零运行时行为影响（nop 无副作用）。
 
