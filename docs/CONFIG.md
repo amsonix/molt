@@ -220,6 +220,12 @@ Post-R8 control-flow obfuscation (unlike `dexPerturb`'s nop injection, this actu
 
 > Post-R8 only; of limited value when `minifyEnabled=false`. Sample with everything on: 896 L1 sites / 298 L2 sites, `classes.dex` +16%.
 
+> **DEX-level basic-block flattening (`flatten`) is experimental and not exposed.** It can be
+> enabled only through the internal Gradle property `-Pmolt.dexControlFlow.flatten=true`
+> (default off, no DSL). Device verification on 12-15 found ART rejects the shared dispatcher
+> with VerifyError on cross-block register type merges; the conservative narrow/wide/ref guard
+> does not cover reference-type merges yet. See `PLAN-1.6` §5.2B.
+
 ## `stringEncrypt { }`
 
 Class-file-stage string encryption (pre-R8, ASM): an `LDC` string is replaced with `LDC`(ciphertext) + `INVOKESTATIC Fog.d`. Only strings in **project packages** (`projectPackagePrefixes`) are encrypted by default; the auto-generated `{applicationId}.shell.fog.Fog` decryption class is kept via generated ProGuard rules. Because this runs **before R8**, the added decrypt calls are included in dex-splitting, so the 65535 method-index limit cannot be hit; the AGP `Scope.ALL` class artifact is used, so dependency classes can be covered as well.

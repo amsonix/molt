@@ -192,6 +192,11 @@ R8 完成后对 DEX 做控制流混淆（与 `dexPerturb` 的 nop 注入不同�
 
 > 只在 post-R8 阶段生效，`minifyEnabled=false` 时意义有限。sample 全开档实测：L1 896 处 / L2 298 处，`classes.dex` +16%。
 
+> **dex 层基本块平坦化（`flatten`）是实验性、未暴露的。** 内部 Gradle 属性
+> `-Pmolt.dexControlFlow.flatten=true` 可打开（默认关、无 DSL）；12-15 真机验收发现
+> ART 会在共享 dispatcher 的跨块类型合并上报 VerifyError，目前只有 narrow/wide/ref
+> 的保守守卫（引用类型合并未覆盖）。详见 `PLAN-1.6` §5.2B。
+
 ## `stringEncrypt { }`
 
 class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 `LDC`(密文) + `INVOKESTATIC Fog.d`。默认仅加密**工程包**（`projectPackagePrefixes`）内的字符串；自动生成的 `{applicationId}.shell.fog.Fog` 解密类由生成的 ProGuard keep 规则保活。因为发生在 **R8 之前**，新增解密调用会参与 dex 拆分计算，不会触发 65535 method index 上限；使用 AGP `Scope.ALL` class artifact，依赖库 class 也可覆盖。
