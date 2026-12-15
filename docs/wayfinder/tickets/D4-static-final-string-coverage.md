@@ -59,7 +59,7 @@ sample 里只有 1 个，不具代表性。
 
 中途踩的坑：第一版写进了 **post-R8 的 dex 层**，而字符串加密在 12-09 已迁到 class 层，
 那个入口的 `stringConfig` 被硬写 `null`——**代码从未执行**。6 例单测全绿、探针明文也
-"消失"，但那是 `const-string` 通道的功劳。详见 `docs/RESEARCH.zh.md` §6.4。
+"消失"，但那是 `const-string` 通道的功劳。详见 `docs/RESEARCH.zh-CN.md` §6.4。
 
 现状：`CffProbe.ORPHAN_CONSTANT`（无调用点）明文 **0 次**；产物级门禁
 `molt.failOnConstantValueLeak=true` 会在该通道失效时让构建失败。

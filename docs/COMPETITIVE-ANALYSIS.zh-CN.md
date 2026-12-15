@@ -154,8 +154,8 @@ DoKit 用 `getIdentifier(名字)` 找工具面板条目，资源名被改名后 
 
 | 维度 | 变化 | 证据/位置 |
 |---|---|---|
-| 字符串加密算法 | 逐字节 XOR → ChaCha20 流 + 流式扩散；一对已知明密文不再能恢复 keystream | `RESEARCH.zh.md` §6.7 |
-| 解密入口 | 默认 4 个 `d0..d3`；hook 单入口的上限（sample 去重明文）36% | `RESEARCH.zh.md` §6.6 |
+| 字符串加密算法 | 逐字节 XOR → ChaCha20 流 + 流式扩散；一对已知明密文不再能恢复 keystream | `RESEARCH.zh-CN.md` §6.7 |
+| 解密入口 | 默认 4 个 `d0..d3`；hook 单入口的上限（sample 去重明文）36% | `RESEARCH.zh-CN.md` §6.6 |
 | `static final String` | ConstantValue 通道在 class 层落地，真机验过 | `f87f86c` / `0b06973` |
 | 产物级门禁 | 清单 `sv:`/`cv:` 标记 + `molt.failOnConstantValueLeak`；空清单守卫 | 同上 / `ed94798` |
 | 启动开销 | 实测：`d()` 1.3–2.6µs/次（不同真机）；4 个 ConstantValue 的 `<clinit>` ≈10µs | `fogbench` 日志 / RESEARCH §6.7 |

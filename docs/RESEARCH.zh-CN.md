@@ -570,7 +570,31 @@ hook）；(4) 不要把白盒当字符串保护目标；若做，作为独立的
 - 这些结论来自文档/源码/论文的桌面研究：没有运行任何商业工具，也没有对当前版本做独立基准。
 - 大多数公开技术细节早于 2024；当前版本可能不同。
 
-## 9. 引用
+## 9. 决策票结论（wayfinder）
+
+> `docs/wayfinder/MAP.md` 是地图入口；结论以 `docs/wayfinder/tickets/` 的票为准。这里做一页纸
+> 汇总，按票列出状态与结论。
+
+| 票 | 状态 | 结论摘要 |
+|---|---|---|
+| [R1 行号与 retrace](wayfinder/tickets/R1-line-numbers-and-retrace.md) | 关闭 | 两层问题：AGP 默认 keepattributes 不含 `SourceFile`/`LineNumberTable`（实测 mapping 699 条里 686 条原始行号 0:0）——即使不开 CFF 也没行号；CFF 又删 `LineNumberNode`。修复顺序：先补 keepattributes，再修 CFF 保留 LNT。DEX 阶段只能复用 R8 已写入的压缩行号，插入指令复用目标块行号，**不能造新行号/0** |
+| [R2 明文泄露门禁](wayfinder/tickets/R2-plaintext-leak-gate.md) | 关闭 | 唯一可 fail：以变换自己的选择集为基准，在最终 APK/AAB 的所有 `classes*.dex` 上整值精确匹配，阈值 0。全池匹配只能诊断；**字符统计不能当门禁**；日志计数不是证据（UP-TO-DATE 不打印）；失败语义分层；增量用内容哈希；两个前置缺口（ConstantValue、URL 故意不加密） |
+| [R3 常量分化](wayfinder/tickets/R3-constant-differentiation.md) | 关闭 | 默认 per-class 独立随机 key，≤5% 高价值串 per-site；实测每串增量 +29 / +40–61 / +328 B；`d0..dN` 同体轮换无收益；白盒性价比差；R8 会把可折叠字符串连根拔掉，`-keep,includecode` 被忽略 |
+| [R5 抗 DSE 不透明谓词](wayfinder/tickets/R5-anti-dse-opaque-predicates.md) | 关闭 | 纠正前提：post-R8 注入不会被 R8 删，问题是被符号执行看穿。Z3 5.5.0：`x(x+1)%2!=0` 0.112 s；FLT p=8191（64-bit）>120 s 超时；FLT base 取常量 0.0003 s 即解；hash 型是 48/48 漏报。FLT 约 110–130 指令、450–500 B/站点，需 4–6 个空闲寄存器 |
+| [R4 放弃去重代价](wayfinder/tickets/R4-drop-string-dedup.md) | 开放 | 工具已就位（清单 `cnt:` 行 + `scripts/dedup-cost.py`）；sample：30 条明文 / 53 次出现 / 重复 23 → 约 +1.0–1.4 KB。真实工程数据仍未拿到 |
+| [R6 R8 交互](wayfinder/tickets/R6-r8-interaction.md) | 开放 | 已核实：`-repackageclasses` 写在库构建期规则而非 consumer 规则，不违规；`-applymapping` × AGP 9.1 默认 `repackageclasses` 待验证；`optimized resource shrinking` × 资源名改写未验证；AGP 9.0 移除 `PostProcessing` 已适配 |
+| [D2 CFF 加固档位](wayfinder/tickets/D2-cff-hardening-level.md) | 关闭 | 选 B：state 拆成两个 XOR share（已实施）；A（FLT 谓词）推后——真实瓶颈是寄存器配额；C/D 未验证 |
+| [D4 static final String](wayfinder/tickets/D4-static-final-string-coverage.md) | 关闭（决定已推翻） | 原选 C（明确不加密并记为限制）；12-14 推翻并落地：class 层 ConstantValue 通道 + 门禁，真机 `const=ok`（见 §6.4、§6.8） |
+| [D1 字符串加密分化](wayfinder/tickets/D1-string-encryption-differentiation.md) | 开放（阻塞于 R4） | 待定：R4 的去重代价 + `decryptVariants` 的处置。12-15 已按 R3 方向落地每类 key、`decryptVariants` 默认 4 并真机验过；真实工程去重数据未到 |
+| [D3 工程化三项](wayfinder/tickets/D3-engineering-items.md) | 开放（阻塞于 R6） | 行号/retrace、明文门禁、R8 交互体检在 1.7 做哪些、按什么顺序，尚未定；R1/R2 已关闭，R6 仍需两次实测 |
+
+**仍开放的票**：R4（真实工程去重数据）、R6（两个 AGP 组合实测）、D1（依赖 R4）、D3（依赖 R6）。
+**D4 的旧决定已被实现推翻**，以 §6.4 / §6.8 为准。
+
+**来源材料**：`RESEARCH-2026-12-obfuscation.md`（过程记录）、`research/2026-12-*.md`（两份英文竞品报告）、
+`wayfinder/`（地图 + 10 张票）。
+
+## 10. 引用
 
 **官方文档**
 - DEX 格式 — https://source.android.google.cn/docs/core/runtime/dex-format
