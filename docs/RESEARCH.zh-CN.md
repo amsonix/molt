@@ -476,13 +476,40 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 
 ## 7. 待定项与解阻条件
 
-| 待定项 | 解阻条件 |
+| 项 | 状态 / 解阻条件 |
 |---|---|
-| D1 字符串加密分化方案 | 需要 R4：放弃字符串池去重的**真实工程实测** |
-| D2 CFF 加固档位 | R5 已解阻；需先解决寄存器配额问题（§4.3） |
-| D3 工程化三项顺序 | 需要 R6：`-applymapping` × AGP 9.1 默认重打包、资源名改写 × optimized resource shrinking |
-| D4 `static final String` 策略 | 已解阻：class 层 ConstantValue 通道 + 产物级门禁；剩真机与启动开销未验 |
-| AGP 9.x 交互（#26） | 需要实测两个组合：`-applymapping` × 默认 `repackageclasses`、资源名改写 × `optimized resource shrinking` |
+| D1 字符串加密分化 | **仍开放**：per-class 已在 12-15 落地（§6.8）；per-site（≤5% 高价值串）未做；R4 的真实工程去重数据仍缺 |
+| D2 CFF 加固档位 | **已关闭**（选 B：双 XOR share 已实施）。FLT 已实现但默认关（`predicateTier=flt`）；寄存器配额（4–6 个）未解，默认启用仍待定 |
+| D3 工程化三项顺序 | **仍开放**，待 R6 两个组合实测 |
+| D4 `static final String` | **已解决**：class 层 ConstantValue 通道 + 门禁，真机 `const=ok`（§6.4 / §6.8） |
+| AGP 9.x 交互（#26） | **仍开放**：`-applymapping` × 默认 `repackageclasses`、资源名改写 × `optimized resource shrinking` 待实测 |
+
+### 7.1 推荐但尚未实现（12-15 核对）
+
+按"调研已采纳/明确推荐、代码里还没有"筛（已核对代码路径）：
+
+**工程化 / 可证明性**
+- **产物 DEX 结构重解析校验**（寄存器、分支、payload、handler、try range）——§6.1 采纳、状态表 #25。现在只验证"能序列化成 dex"。这是 DEX 改写的通用安全网，也是重开 DEX 平坦化的前置。
+- **门禁的 `gate=fail|warn|off` + 分层报告**（warn 记 `PASS_WITH_WARNINGS`，发布脚本检查）——R2 §2.5 采纳；现在只有 `failOnConstantValueLeak` 布尔 + warning。
+- **门禁增量证据**：每次跑、按内容哈希复用/校验（不靠 Gradle UP-TO-DATE）——R2 §2.6 采纳；现在没有按内容哈希的证据复用。
+- **retrace 辅助任务**（`retrace<Variant>DexStackTrace`，复用 R8 mapping）——DexCfgObfuscator 参照、R1 §1.4；molt 只有 keepattributes 提示，没有注册任务。
+- **覆盖率 / 体积 CI gate**——首轮调研（§9.2）；未做。
+- **R8 配置分析器反馈回路 / full mode 开关自查**——首轮调研（§9.2）；未做。
+
+**字符串**
+- **per-site key（≤5% 高价值字符串）**——R3 §3.1 采纳；per-class 已做（§6.8），per-site 未做。需先看 R4 的真实工程数据。
+
+**控制流（class 层 CFF / DEX 层）**
+- **多 region dispatcher**——D2 的 C 项；未做、收益未验证。
+- **try/catch 方法的平坦化**——覆盖缺口；class 层与 DEX 层都跳过；风险高（异常表重算）。
+- **payload 重定位**（switch / fill-array-data）——flatten 跳过 switch 方法。
+- **alias/trampoline 等价路径**替代死分支（L1 抗 DSE）——§9.2；未做。
+- **switch key 随机化 + padding**——§9.2；未做。
+- **FLT 默认启用**——已实现、opt-in；需寄存器配额/活跃性分析。
+- **DEX 层 flatten 重启**——需 verifier 级类型/生命周期分析（§8.1）；暂停中。
+
+**待定 / 低优先**
+- per-replica（3–10 副本，D1，需 R4 数据）、3SAT 不透明常量（判断大概率不选）。
 
 ---
 
