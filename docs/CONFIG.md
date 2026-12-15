@@ -240,7 +240,7 @@ Class-file-stage string encryption (pre-R8, ASM): an `LDC` string is replaced wi
 (`KDF(class key, site index)`): every site's ciphertext differs, and cross-site/cross-class dedup
 is lost; use only for a few high-value strings. Non-matching strings still use the class key.
 
-**Gate and evidence.** `leakGate` controls the string self-check (runs for both APK and AAB): `fail`
+**Gate and evidence.** `leakGate` controls the string self-check (runs for APK/AAB/AAR/JAR): `fail`
 (channel-level findings fail the build), `warn` (default, log only), `off` (skip). The report goes to
 `string-gate-report.txt` next to the manifest (AAB: `string-gate-report-aab.txt`), with `status=PASS|PASS_WITH_WARNINGS|FAIL`, counts, and `evidence=<sha256>`;
 when the manifest and final `classes*.dex` hashes are unchanged the evidence is reused (scan skipped).
@@ -279,8 +279,11 @@ cipher. `molt.failOnConstantValueLeak=true` turns the two channel-level findings
 | `excludePatterns` | `List<String>` | `*.debug.*` | Class FQCN globs to skip (matched against original names) | — |
 | `keepStrings` | `List<String>` | empty | String-content regex whitelist; matched strings stay plaintext | — |
 | `decryptVariants` | `Int` | `4` | Number of decrypt entry points (`d0..dN-1`), call sites assigned by ciphertext hash. Hooking one entry yields at most the largest bucket (sample: 40% of 27 distinct plaintexts) | — |
+| `key` | `String` | unset → random per build | 128-bit master key (32 hex chars). Explicitly set it to reproduce artifacts in CI; unset prints a warning | — |
+| `perSitePatterns` | `List<String>` | empty | Matching strings use an independent key per **site** (`KDF(class key, site index)`); dedup is lost for those strings | — |
+| `leakGate` | `String` | `warn` | Self-check gate: `fail` / `warn` / `off`. Reports to `string-gate-report.txt` with `status=PASS/PASS_WITH_WARNINGS/FAIL` and `evidence`; skips rescan when evidence is unchanged. Legacy `molt.failOnConstantValueLeak=true` means `fail`; AAR/JAR class-file gates support the same evidence reuse and legacy override | — |
 
-Key is derived from `seed`; identical plaintexts produce identical ciphertexts (string-pool dedup preserved). Note: with Crashlytics enabled, per-build mapping file ids make builds non-byte-reproducible (see README note 8).
+The key is `stringEncrypt.key` (one per class). Within a class identical plaintexts yield identical ciphertexts; across classes they differ. **Set `stringEncrypt.key` explicitly for reproducible artifacts**; `seed` only affects class names and other randomization. Note: with Crashlytics enabled, per-build mapping file ids make builds non-byte-reproducible (see README note 8).
 
 ## retrace task
 

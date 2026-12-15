@@ -18,7 +18,7 @@
 |----|-----|
 | Plugin ID | `io.github.amsonix.molt` |
 | 扩展块 | `molt { }` |
-| 当前版本 | `1.5.0` |
+| 当前版本 | `1.6.0` |
 | 要求 | AGP **8.0.0 – 9.3.x**（探测矩阵）· [探测报告](docs/COMPATIBILITY.zh-CN.md) |
 | 构建开销 | 真实多模块工程实测：**测不出显著开销** · [基准与复跑方法](docs/PERFORMANCE.zh-CN.md) |
 
@@ -31,10 +31,10 @@
 | 资源表混淆 | 产物打包后改写 APK/AAB 内 `resources.arsc` 与 res 路径；`style`/`styleable` 改名，`attr` 名默认保留（`obfuscateAttrNames=false`，可显式打开） |
 | Component 改类名 | 将四大组件完整类名映射为随机短名（如 `SplashActivity` → `e3.gj1`），改写 DEX / Manifest |
 | View 改类名 | 替换 layout 中自定义 View 的完整类名 |
-| 字符串加密 | class 文件阶段（R8 之前）ASM 改写：`LDC` 字符串 → 密文 + `Fog.d(...)` 解密调用（工程包内；128-bit 主密钥默认每次构建随机、`stringEncrypt.key` 可固定；每类一份 key，主密钥不进 dex）；dex 拆分交给 R8 |
+| 字符串加密 | class 文件阶段（R8 之前）ASM 改写：`LDC` 字符串 → ChaCha20 密文 + `Fog.d(...)` 解密；`static final String` 走 ConstantValue 通道；工程包内；128-bit 主密钥默认每次构建随机、`stringEncrypt.key` 可固定；每类一份 key，主密钥不进 dex；per-site 可选；dex 拆分交给 R8 |
 | DEX nop 扰动（legacy） | 向方法体注入确定性 `nop`（`dexPerturb`，light/medium/heavy），改变字节指纹与 dex 体积；**不改变控制流**，不增加反编译成本；1.6 起标记为 legacy，改用 `dexControlFlow`（DEX 层平坦化已暂停） |
 | 控制流混淆 | R8 后真正的指令序列改写：`add/sub-int` 等价三元组、`2addr` → 23x、常量前恒真谓词 + 死块（`dexControlFlow`，light/full，默认关，可按方法正则排除） |
-| 控制流平坦化 | class 文件阶段（R8 前）块级状态机（`cff`，opt-in 默认关；自动 keep、循环默认跳过、构建期输出候选/跳过原因） |
+| 控制流平坦化 | class 文件阶段（R8 前）块级状态机（`cff`，opt-in 默认关；自动 keep、循环默认处理 `skipLoops=false`、上限 1000 指令/100 块、构建期输出候选/跳过原因） |
 | assets 扰动 | 向 `assets/` 注入假字段 / 注释 / seed 派生假文件（APK + AAB） |
 | assets 加密 | 清单命中文件加密 + `AssetManager.open()` 调用点改写为 `FogAssets.open()`；可选把 `res/raw` 命中文件也加密（`RawAssets`，魔数 + 头部密钥）（ContentProvider 自动初始化）；openFd 常量调用自动排除、AAPT no-compress 媒体扩展名（jpg/mp4/mp3/ttf 等 35 个）意图层排除、加密条目强制 DEFLATED（openFd 遇压缩必抛异常，杜绝密文 fd） |
 | Mapping 合成 | 合并 R8、资源、改类名对照表，供 Crashlytics 上传 |
@@ -42,6 +42,10 @@
 | so 明文扫描 | 构建期扫描 `lib/**/*.so` 的 URL/key/token 明文，写 `native-scan.txt` 并告警 |
 | 构建期完整性 | `apksigner verify` + 证书 SHA-256 报告；`expectedCertificateSha256` 可钉死签名证书 |
 | Keep 验包 | 可选校验 keep 资源未被误混淆 |
+| 运行时按名查找保留 | 资源名混淆前扫描 `getIdentifier` 常量，按资源表自动保留名字（APK/AAB；扫描失败告警，不阻断构建） |
+| 字符串自检 | `leakGate=fail/warn/off` 三态 + 报告 + evidence 复用，覆盖 APK/AAB/AAR/JAR；旧 `molt.failOnConstantValueLeak=true` 等价 `fail` |
+| DEX 校验 / 栈还原 | 输出 DEX 重解析校验（寄存器/分支/payload/try）；app `retrace<Variant>DexStackTrace`、AAR `retrace<Variant>AarStackTrace`；debug-info 覆盖率低于 20% 告警 |
+| 发布产物敏感扫描 | `publish` 前置 `verifyPublishArtifacts`，扫描可发布 jar / sources jar；真实标识通过 `-PmoltSensitivePatterns` 注入 |
 
 > **执行顺序**：编译期 Junk / 资源 Overlay → R8 代码混淆 → R8 完成后改类名与资源表混淆 → 合成 mapping。
 
@@ -92,7 +96,7 @@ pluginManagement {
 }
 
 plugins {
-    id("io.github.amsonix.molt") version "1.5.0" apply false
+    id("io.github.amsonix.molt") version "1.6.0" apply false
 }
 ```
 
@@ -183,7 +187,7 @@ molt {
 // build.gradle.kts
 plugins {
     `java-library`
-    id("io.github.amsonix.molt") version "1.5.0"
+    id("io.github.amsonix.molt") version "1.6.0"
 }
 
 molt {

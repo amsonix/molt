@@ -1,6 +1,6 @@
 # molt 混淆能力调研汇总（2026-12）
 
-> 这是调研结论的**唯一汇总**；原 wayfinder 决策票已并入 §10。原首轮调研与两份竞品报告已并入本文件
+> 这是调研结论的**唯一汇总**；决策票结论并入 §10。原首轮调研与两份竞品报告已并入本文件
 > （§8/§9；原始来源链接集中在 §11）。
 >
 > 每条结论都标了**使用状态**（采纳 / 否决 / 待定）与**证据等级**：
@@ -154,13 +154,13 @@ gate task 每次跑，key = `SHA256(排序后的各 dex 哈希 + 配置摘要 + 
 
 | 变体 | DEX 字节 | 每串增量 |
 |---|---:|---:|
-| per-app 单 key（**molt 现状**） | 50,468 | **+29.4 B** |
+| per-app 单 key（调研时 molt 现状 / 基准） | 50,468 | **+29.4 B** |
 | per-class 20 类各一套 key | 69,620 | **+61.3 B**（按实际串长裁剪约 +40 B） |
 | per-site 每串一个方法 | 229,752 | **+328.2 B** |
 
 **关键区分：秘密数量 vs 表示数量。**
 per-class 若从同一个 seed 派生，秘密仍是 **1**（拿到 seed 全解）；只有"每类独立随机 key"
-才真正把秘密拆成 C 份。molt 现在正是 `deriveKey(seed)` 派生单一 key。
+才真正把秘密拆成 C 份。调研时 molt 正是 `deriveKey(seed)` 派生单一 key；1.6 已改为 128-bit 主密钥 + 每类 key（§6.8）。
 
 → **默认 per-class 独立随机 key；≤5% 高价值字符串（token、密钥、协议字段）走 per-site。**
 
@@ -423,7 +423,7 @@ junk 文案、FogAssets 错误文案），`shouldEncrypt` 默认跳过它们。s
 - **真机**：Pixel_4 验收通过（`const=ok`、`raw=ok`、无 FATAL）——入口名算错会是全应用
   `NoSuchMethodError`，这是这条改动唯一的硬风险。
 - **代价**：dex 100120 → 103644 字节（+3.5%，3 个额外方法体），APK 大小不变（仍在 42474）。
-- **边界**：JVM（jar）通道仍是单入口 `d`，没有跟着改。
+- **边界**：当时 JVM（jar）通道仍是单入口 `d`；后续 JAR 通道也接了 `decryptVariants`（默认 4）。
 
 ## 6.7 P0-4 第三步：ChaCha20 + 流式扩散（已实施）
 
@@ -628,10 +628,9 @@ hook）；(4) 不要把白盒当字符串保护目标；若做，作为独立的
 - **攻击者 triage 的字符统计**：首轮建议把它当门禁维度；已被 R2 否定（对 molt 恒判"未加密"），
   只保留为取证分诊（见 §2.3 / §6.2）。
 
-## 10. 决策票记录（原 wayfinder）
+## 10. 决策票记录
 
-> 原 `docs/wayfinder/`（地图 + 10 张票）已删除；本节保留地图约束、票的结论与关键证据。
-> 原始来源 URL 见 §11。
+> 本节保留调研地图约束、10 张决策票的结论与关键证据；原始来源 URL 见 §11。
 
 ### 10.1 地图约束与范围
 
@@ -651,7 +650,7 @@ hook）；(4) 不要把白盒当字符串保护目标；若做，作为独立的
 | R5 抗 DSE 不透明谓词 | 关闭（D2 采用 B） | 纠正前提：post-R8 注入不会被 R8 删，问题是被符号执行看穿。Z3 5.5.0：`x(x+1)%2!=0` 0.112 s；FLT p=8191（64-bit）>120 s 超时；FLT base 取常量 0.0003 s 即解；hash 型是 48/48 漏报。FLT 约 110–130 指令、450–500 B/站点，需 4–6 个空闲寄存器 |
 | R4 放弃去重代价 | 开放 | 工具已就位（清单 `cnt:` 行 + `scripts/dedup-cost.py`）；sample：30 条明文 / 53 次出现 / 重复 23 → 约 +1.0–1.4 KB。真实工程数据仍未拿到 |
 | R6 R8 交互 | 开放 | 已核实：`-repackageclasses` 写在库构建期规则而非 consumer 规则，不违规；`-applymapping` × AGP 9.1 默认 `repackageclasses` 待验证；`optimized resource shrinking` × 资源名改写未验证；AGP 9.0 移除 `PostProcessing` 已适配 |
-| D2 CFF 加固档位 | 关闭（已实施） | 选 B：state 拆成两个 XOR share；A（FLT 谓词）推后——真实瓶颈是寄存器配额；C/D 未验证 |
+| D2 CFF 加固档位 | 关闭（已实施） | 选 B：state 拆成两个 XOR share；FLT 谓词后来作为 opt-in（`predicateTier=flt`，默认关）实现；C/D 未验证 |
 | D4 static final String | 关闭（决定已推翻） | 原选 C（明确不加密并记为限制）；12-14 推翻并落地：class 层 ConstantValue 通道 + 门禁，真机 `const=ok`（见 §6.4、§6.8） |
 | D1 字符串加密分化 | 开放（阻塞于 R4） | 待定：R4 的去重代价 + `decryptVariants` 的处置。12-15 已按 R3 方向落地每类 key、`decryptVariants` 默认 4 并真机验过；真实工程去重数据未到 |
 | D3 工程化三项 | 开放（阻塞于 R6） | 行号/retrace、明文门禁、R8 交互体检在 1.7 做哪些、按什么顺序，尚未定；R1/R2 已关闭，R6 仍需两次实测 |
@@ -710,8 +709,8 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
 
 - **D2（CFF 加固档位）**：选 B——`state` 拆成 `stateA`/`stateB`，`stateA ^ stateB == 块号`；
   每次跳转写两条 share，dispatch 处 `ILOAD/ILOAD/IXOR/TABLESWITCH`；`push` 扩到 SIPUSH。
-  已实施，13 例单测含语义与形态验证。A（FLT）、C（多 region）、D（try/catch）未做；A 的前置是
-  寄存器配额。
+  已实施，13 例单测含语义与形态验证。FLT 谓词后来已实现为 opt-in（默认关）；C（多 region）、
+  D（try/catch）未做。
 - **D4（static final String）**：原选 C（不加密并记为限制）被推翻。最终在 class 层实现
   ConstantValue 通道（初值换密文 + `<clinit>` 还原），带产物门禁；踩坑记录见 §6.4。
 - **D1（字符串加密分化）**：R3 方向已落地 per-class 独立 key + per-site；真实工程去重数据未到，
@@ -851,10 +850,10 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
 
 ---
 
-## 12. 1.6.0 工程记录（原 PLAN-1.6 归档）
+## 12. 1.6.0 工程记录
 
-> 原 `docs/PLAN-1.6.md` 已删除。1.6.0 的实现/升级/验证说明在
-> [releases/1.6.0.md](releases/1.6.0.md)，这里保留规划中仍有价值的背景、调查与未完成项。
+> 1.6.0 的实现/升级/验证说明在 [releases/1.6.0.md](releases/1.6.0.md)；
+> 这里保留规划中仍有价值的背景、调查与未完成项。
 
 ### 12.1 背景：真实工程暴露的问题
 
@@ -899,8 +898,8 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
 
 ### 12.4 P1-2 与 backlog
 
-- **第三个真实工程**（ROADMAP §8）：Compose / JNI-heavy / KMP 尚未做；建议优先 Compose。
-  验收沿用 ROADMAP §6 的五条门槛。
+- **第三个真实工程**（ROADMAP「完整度的边界」）：Compose / JNI-heavy / KMP 尚未做；建议优先 Compose。
+  验收沿用 ROADMAP「新功能准入条件」的五条门槛。
 - **P2 backlog（未排期）**：Full L2 substitution（需活跃变量分析）、`java.util.logging` 8 处收敛、
   PNG lossless 压缩（纯体积）、per-replica（需 R4 数据）、3SAT 不透明常量（大概率不选）。
-- **不在 1.6 范围**：VMP / native / RASP 等新混淆类别（见 ROADMAP §4）。
+- **不在 1.6 范围**：VMP / native / RASP 等新混淆类别（见 ROADMAP「明确不做的方向」）。

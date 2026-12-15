@@ -18,7 +18,7 @@ Use cases: raise the cost of reverse engineering / repackaging, protect resource
 |---|---|
 | Plugin ID | `io.github.amsonix.molt` |
 | Extension | `molt { }` |
-| Version | `1.5.0` |
+| Version | `1.6.0` |
 | Requirements | AGP **8.0.0 – 9.3.x** (probed) · [probe report](docs/COMPATIBILITY.md) |
 | Build cost | measured on a real multi-module app: **no measurable overhead** · [benchmark](docs/PERFORMANCE.md) |
 
@@ -31,14 +31,18 @@ Use cases: raise the cost of reverse engineering / repackaging, protect resource
 | Resource table obfuscation | Rewrites `resources.arsc` and `res` paths inside APK/AAB after packaging |
 | Component rename | Maps four component types to random short FQCNs (e.g. `SplashActivity` → `e3.gj1`); patches DEX / Manifest |
 | View rename | Replaces custom View FQCNs in layouts |
-| String encryption | Class-file stage (pre-R8) ASM: `LDC` string → ciphertext + `Fog.d(...)` decrypt call (project packages; 128-bit master key random per build unless `stringEncrypt.key` is set; one key per class, master key never enters the dex); R8 then handles dex splitting |
+| String encryption | Class-file stage (pre-R8) ASM: `LDC` string → ChaCha20 ciphertext + `Fog.d(...)` decrypt; `static final String` uses the ConstantValue channel; project packages; 128-bit master key random per build unless `stringEncrypt.key` is set; one key per class, master key never enters the dex; optional per-site keys; R8 then handles dex splitting |
 | DEX nop perturbation (legacy) | Deterministic `nop` injection (`dexPerturb`, light/medium/heavy) that shifts byte-level fingerprint and dex size; it does **not** change control flow, so it adds no decompilation cost; legacy since 1.6 — use `dexControlFlow` (DEX-level flattening is shelved) |
-| Control-flow flattening | Class-file-stage (pre-R8) block state machine (`cff`, opt-in off by default; auto keep, loops skipped by default, candidate/skip reasons logged) |
+| Control-flow flattening | Class-file-stage (pre-R8) block state machine (`cff`, opt-in off by default; auto keep, loops transformed by default `skipLoops=false`, limits 1000 instructions/100 blocks, candidate/skip reasons logged) |
 | Assets perturbation | Injects junk fields / comments / seed-derived junk files into `assets/` (APK + AAB) |
 | Assets encryption | Manifest-matched assets encrypted + `AssetManager.open()` call sites rewritten to `FogAssets.open()` (ContentProvider auto-init); openFd const calls auto-excluded, AAPT no-compress media extensions (35: jpg/mp4/mp3/ttf...) excluded at intent layer, encrypted entries forced DEFLATED (openFd always throws — no ciphertext-fd state) |
 | Mapping merge | Merges R8, resource, and rename mappings for Crashlytics upload |
 | Baseline Profile | Recompiles `baseline.prof` / `baseline.profm` using the merged mapping |
 | Keep verification | Optional check that kept resources were not obfuscated |
+| Runtime-lookup keep | Scans `getIdentifier` constants before resource renaming and keeps matching names (APK/AAB; scan failure warns but does not fail the build) |
+| String self-check | `leakGate=fail/warn/off` gate + report + evidence reuse for APK/AAB/AAR/JAR; legacy `molt.failOnConstantValueLeak=true` means `fail` |
+| DEX verify / retrace | Reparses rewritten DEX (registers/branches/payload/try); app `retrace<Variant>DexStackTrace`, AAR `retrace<Variant>AarStackTrace`; warns below 20% debug-info coverage |
+| Publish-artifact scan | `publish` runs `verifyPublishArtifacts` first to scan publishable jars / sources jars; real identifiers are injected via `-PmoltSensitivePatterns` |
 
 > **Pipeline**: compile-time junk / resource overlay → R8 → post-R8 rename + resource table obfuscation → merged mapping.
 
@@ -83,7 +87,7 @@ pluginManagement {
 }
 
 plugins {
-    id("io.github.amsonix.molt") version "1.5.0" apply false
+    id("io.github.amsonix.molt") version "1.6.0" apply false
 }
 ```
 
@@ -180,7 +184,7 @@ Use the **same** `io.github.amsonix.molt` id — the plugin auto-dispatches by p
 // build.gradle.kts
 plugins {
     `java-library`
-    id("io.github.amsonix.molt") version "1.5.0"
+    id("io.github.amsonix.molt") version "1.6.0"
 }
 
 molt {

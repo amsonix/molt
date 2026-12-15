@@ -502,4 +502,4 @@ Gradle 堆调到 `-Dorg.gradle.jvmargs=-Xmx2g` 以上；资源数量本身不敏
 
 为什么这么设计、排除了哪些方案、每个决策的依据与实测数据，见 [设计说明](design/LIBRARY-DESIGN.zh-CN.md)。
 
-三通道的完整能力矩阵见 [CHANNEL-MATRIX.zh-CN.md](CHANNEL-MATRIX.zh-CN.md)。
+通道的完整能力矩阵见 [CHANNEL-MATRIX.zh-CN.md](CHANNEL-MATRIX.zh-CN.md)。

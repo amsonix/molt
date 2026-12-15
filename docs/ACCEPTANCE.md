@@ -189,7 +189,7 @@ cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity
 ### 1.3.1 1.6.0-specific checks (G34–G42 / R13–R15)
 
 ```bash
-# 0. Unit tests (automatic assertions for G36–G40; currently 453)
+# 0. Unit tests (automatic assertions for G36–G40; currently 454)
 ./gradlew :plugin:test
 
 # 1. Publish-artifact sensitive scan (G35): pass normally; injecting a word found in the jar must FAIL
@@ -385,7 +385,7 @@ git tag -a v1.4.0 -m "molt 1.4.0" && git push origin v1.4.0
 | AAR channel debug: keep resource / renamed component / provider init | ✅ | ✅ |
 | AAR channel release: same three with host R8 + consumer rules | ✅ | ✅ |
 | Regression summary | 23 passed · 0 failed | 23 passed · 0 failed |
-| Unit tests | 296 · 0 failed · 14 skipped | same (device independent) |
+| Unit tests | 454 · 0 failed · 14 skipped | same (device independent) |
 
 **Issues found by the first run** (all fixed, with regression tests):
 

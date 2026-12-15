@@ -1,7 +1,7 @@
 # molt 多维度竞品分析与能力层级定位
 
 > **数据来源声明**：本轮联网检索不可用（检索端点失效、直连外网不通），**无法更新竞品最新状态**。
-> 本文竞品能力来自 ① `docs/ROADMAP.md` 的 competitive positioning（源自 PLAN-1.4 §1.2），
+> 本文竞品能力来自 ① `docs/ROADMAP.md` 的「竞品定位」，
 > ② 上一次联网核实后沉淀的对比结论，均为**此前快照**；
 > molt 自身数据来自 `docs/CONFIG.md` / `docs/ACCEPTANCE.md` / `docs/PERFORMANCE.md` / `plugin/CHANGELOG.md`。
 > 因此本文回答"能力层级"是可靠的，竞品版本号/活跃度可能已过时，需联网恢复后复核。
@@ -27,13 +27,13 @@
 |---|:---:|:---:|:---:|:---:|:---:|---|
 | 标识符混淆（类/方法/字段） | 同级 | 基线 | 同级 | 不做 | 同级 | molt 在 R8 之上叠加 post-R8 改名 |
 | 组件 / View / Kotlin Metadata 改名 | 同级 | 不做 | 同级 | 不做 | 不做 | molt 少见的覆盖，尤其在 Kotlin Metadata |
-| 资源名 / arsc / styleable / style 混淆 | 同级 | 部分 | 同级 | **同级（其核心）** | 不做 | molt 覆盖 APK/AAB；attr 默认保留（opt-in） |
-| 字符串加密 | 略弱 | 不做 | 同级 | 不做 | 同级 | molt 密钥在 DEX、同明文同密文 → 抗动态弱 |
+| 资源名 / arsc / styleable / style 混淆 | 同级 | 部分 | 同级 | **同级（其核心）** | 不做 | molt 覆盖 APK/AAB；`getIdentifier` 常量自动保留（1.6）；attr 默认保留（opt-in） |
+| 字符串加密 | 略弱 | 不做 | 同级 | 不做 | 同级 | 密钥在 DEX、每类/站点 key + ChaCha20 + ConstantValue；仍无白盒、抗动态有限 |
 | assets / res/raw 加密 | 略弱 | 不做 | 同级 | 不做 | 部分 | 同上；molt 按资源 id 定位，覆盖 AGP 扁平化 |
-| 控制流平坦化（CFF） | **明显弱** | 不做 | **同级（全量）** | 不做 | 部分 | molt 仅 class 阶段小方法、`skipLoops` 默认 true |
+| 控制流平坦化（CFF） | 略弱 | 不做 | **同级（全量）** | 不做 | 部分 | molt class 阶段 opt-in（循环默认处理 `skipLoops=false`；上限 1000/100）；DEX 层 flatten 暂停 |
 | 不透明谓词 / DEX 扰动 | 同级 | 不做 | 同级 | 不做 | 部分 | L1/L2 语义严格等价、单测+真机验证 |
 | 垃圾代码注入 | 同级 | 不做 | 同级 | 不做 | 部分 | seed 确定性 |
-| AAB / APK / AAR 三通道 | **领先** | 部分 | 同级 | APK 或 AAB 单通道 | APK only | molt 三通道共用 DSL，AAR 支持 single+merge |
+| AAB / APK / AAR / JAR 四通道 | **领先** | 部分 | 同级 | APK 或 AAB 单通道 | APK only | molt 共用 DSL 按项目类型分流；AAR 支持 single+merge，JAR 通道 1.5.0 新增 |
 | AGP / Gradle 版本矩阵 | **领先** | 同级 | 未公开 | 滞后 | 不做 | molt 验过 8.0.2/8.5.1/8.13.2/9.3.1 |
 | **可验证性** | **领先** | 部分 | 弱（黑盒） | 弱 | 弱 | 单测/断言/真机/矩阵/变异检验——molt 唯一明确领先项 |
 | 构建开销可控 | 同级 | 基线 | 略高 | 同级 | 略高 | molt 1%–4%（低于同轮 23% 漂移） |
@@ -49,39 +49,39 @@
 分维度归类（沿用此前核实的口径）：
 
 - **接近同级**：标识符 / 组件 / View / Kotlin Metadata 改名；资源 arsc / 名字 / styleable / style
-- **略弱**：字符串与资产加密（密钥在 DEX、同明文同密文；抗动态分析已可改善但默认未开，见下）；CFF 深度（字符码层平坦化已实现但未验证、未暴露）
+- **略弱**：字符串与资产加密（主密钥不在 dex，但每类 key 与解密器仍在 dex；per-site 默认关；类内同明文仍同密文）；CFF 深度（class 文件层 CFF 已生产化；DEX 层平坦化暂停、未暴露）
 - **明显弱于 DexGuard**：全量 CFF、类加密、VMP、native、RASP
-- **molt 明确领先**：可验证性、AGP 版本矩阵、三通道（AAB/APK/AAR）、Kotlin Metadata 改名
+- **molt 明确领先**：可验证性、AGP 版本矩阵、四通道（AAB/APK/AAR/JAR）、Kotlin Metadata 改名
 - **不做（定位外）**：VMP / code virtualization / 反调试 / RASP / `.so` 运行时解密
 
-### 1.6.0 之后的能力变化（2026-12-11 复核）
+### 1.6.0 能力变化（最终）
 
 上文"略弱"那两条的实际内容已经变了，逐项对齐当前代码：
 
 | 维度 | 1.5.0 及之前 | 现在 | 对竞品差距的影响 |
 |---|---|---|---|
-| 字符串密钥位置 | **密文前缀里**（照抄即解，强度 0） | dex 内三段拆分 `A/B/C`，调用时 `rotateLeft(A^B,C)` 组合 | 从"远弱于任何竞品"回到"与 StringFog 同级"；仍弱于 DexGuard 白盒 |
-| 同明文同密文 | 是 | **仍是**（为保字符串池去重） | 频率分析still免费，未改善 |
-| 解密入口 | 单一 `d()` | 可轮换成 `d0..dN-1`，**默认 1**、未暴露 | 打开后 hook 一个只捞到 1/N；默认未开等于未改善 |
+| 字符串密钥位置 | **密文前缀里**（照抄即解，强度 0） | 128-bit 主密钥 + 每类派生 key（主密钥不进 dex）；ChaCha20 + 流式扩散；per-site 可选 | 从"远弱于任何竞品"回到"与 StringFog 同级"；仍弱于 DexGuard 白盒 |
+| 同明文同密文 | 是 | 同层同类同密文（类内保留去重）；跨类因 per-class key 不同，命中 per-site 的站点间不同 | 跨类/站点已分化；类内频率分析仍可见 |
+| 解密入口 | 单一 `d()` | **默认 4 个 `d0..d3`**（`decryptVariants` 可配，JAR 同步）；轮换只减轻单入口 hook，不拆分秘密 | 有改善但不等同白盒；hook 单入口上限 sample 约 36% |
 | CFF 方法上限 | 120 指令 / 12 块 | **1000 / 100** | 旧值让真实业务方法几乎全跳过，这是差距的主要来源 |
-| CFF 类覆盖 | 必须逐个列内部名 | **留空按 `projectPackagePrefixes` 覆盖** | sample 实测 5 → 77 方法 |
+| CFF 类覆盖 | 必须逐个列内部名 | **留空按 `projectPackagePrefixes` 覆盖** | sample 显式 5 方法 / 自动 77 方法（排除 junk 后 5 方法/30 候选） |
 | CFF 循环方法 | **默认跳过** | **默认处理**（会告警） | 业务方法几乎都有循环，旧默认使覆盖率趋近 0 |
-| dex 层平坦化 | 无 | 已实现（goto + 条件跳转），**默认关闭、未暴露** | 尚未形成实际差距 |
+| dex 层平坦化 | 无 | 已实现（goto + 条件跳转），但**暂停（shelved）**、默认关闭、DSL 未暴露 | 尚未形成实际差距 |
 
 **诚实结论**：
 
-- 字符串加密现在**与开源同赛道持平**（XOR + 密钥拆分 vs StringFog 的 class 层 XOR），
-  仍**明显弱于 DexGuard 的白盒方案**；抗动态分析的改善已经写进代码但默认没开。
+- 字符串加密现在**与开源同赛道持平**（per-class key + ChaCha20 + ConstantValue + 可选 per-site），
+  仍**明显弱于 DexGuard 的白盒方案**；per-site 默认关，抗动态分析仍有限。
 - 控制流的差距主要来自**旧默认值**，不是缺能力。把三个默认值修掉之后，class 层 CFF
-  的覆盖面已经接近"能用了"；dex 层平坦化是新增能力，但在真机验证前不计入。
+  的覆盖面已经接近"能用了"；DEX 层 flatten 已暂停，不计入当前能力。
 - 与商业 L3（DexGuard / 国内加固）的本质差距**没变**：VMP、native、RASP 仍然不做。
 
 ### 为什么"可验证性"是真正的差异化
 
 竞品大多是黑盒：你不知道关掉某个开关产物变了多少、是否引入 VerifyError、跨 AGP 版本是否稳定。molt 把每条能力做成**可反驳的断言**：
 
-- 单测 ~356 条 / 0 失败；回归 45 项；变异检验（改坏实现看测试是否变红，验证断言有效性）
-- AGP 四档矩阵 + 双真机（Pixel 4 Android 13 / OnePlus Android 16）+ DEX SHA-256 确定性
+- 单测 **454 条 / 0 失败**（14 skipped）；`regression.sh --fast --aab` **73 / 0**；变异检验（改坏实现看测试是否变红，验证断言有效性）
+- AGP 四档矩阵 + 18 行 AGP 1.6 smoke + 双真机（Pixel 4 Android 13 / OnePlus Android 16）+ DEX SHA-256 确定性
 - 每条新功能准入硬门 = **反向断言**：关掉必须恢复基线，否则不算功能
 
 这解决的是"混淆工具是否可信"的问题，是 molt 相对商业黑盒**唯一明确领先**的维度，也是 Open Source 竞品（AndResGuard/Obfuscapk 等）普遍缺失的。
@@ -149,6 +149,7 @@ molt 的价值主张是**免费、构建期、可验证、工程化友好**—�
 DoKit 用 `getIdentifier(名字)` 找工具面板条目，资源名被改名后 `getString(0)` 抛
 `Resources$NotFoundException`，面板打不开。这不是 bug 而是混淆的固有代价，标准解法是 keep：
 把这类库的资源写进 `keep.xml`（molt 的 `keepXmlFiles`）。实测 keep 全量 `dk_*` 资源后面板恢复。
+1.6 P0-1 已加入 `getIdentifier` 常量自动扫描保留（APK/AAB）；需要更强保证的库仍可写 `keep.xml`。
 
 ### 补充：12-15 复核（本次会话之后）
 
@@ -157,10 +158,10 @@ DoKit 用 `getIdentifier(名字)` 找工具面板条目，资源名被改名后 
 | 字符串加密算法 | 逐字节 XOR → ChaCha20 流 + 流式扩散；一对已知明密文不再能恢复 keystream | `RESEARCH.zh-CN.md` §6.7 |
 | 解密入口 | 默认 4 个 `d0..d3`；hook 单入口的上限（sample 去重明文）36% | `RESEARCH.zh-CN.md` §6.6 |
 | `static final String` | ConstantValue 通道在 class 层落地，真机验过 | `f87f86c` / `0b06973` |
-| 产物级门禁 | 清单 `sv:`/`cv:` 标记 + `molt.failOnConstantValueLeak`；空清单守卫 | 同上 / `ed94798` |
+| 字符串自检 | 清单 `sv:`/`cv:` 标记 + `leakGate` 三态 + 报告/evidence 复用（APK/AAB/AAR/JAR）；真实泄漏/空清单夹具 | 同上 / ACCEPTANCE §1.3.1 |
 | 启动开销 | 实测：`d()` 1.3–2.6µs/次（不同真机）；4 个 ConstantValue 的 `<clinit>` ≈10µs | `fogbench` 日志 / RESEARCH §6.7 |
 | CFF | class 层是生产路径；dex 层 flatten 暂停（需要 verifier 级类型/生命周期分析） | `docs/RESEARCH.zh-CN.md` §8 |
 | 真机验收 | 进 push/PR CI（api 36）；tag / nightly 仍 30+36 | `.github/workflows/feature-probe.yml` |
 | R4 / D1 | 测量工具就位（清单 `cnt:` 行 + `scripts/dedup-cost.py`），真实工程数据未到 | 工单 R4 / D1 |
 
-**仍未变**：无白盒（密钥在 dex 里可 dump）、无 VMP / native / RASP、同明文仍产出同密文（保留去重，频率分析可见）、真实工程仍只有 DoKit 那一次。
+**仍未变**：无白盒（主密钥不在 dex，但每类 key 与解密器可 dump）、无 VMP / native / RASP、类内同明文仍同密文（保留类内去重，频率分析可见）；P0-1 的真实工程端到端复验仍待做。

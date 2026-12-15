@@ -1,6 +1,6 @@
 # Molt Roadmap / Backlog
 
-Discussed directions not yet scheduled, ordered by value.
+Discussed directions and their status (including the 1.6.0 closure), ordered by value.
 
 > 1.6.0 release notes: **[releases/1.6.0.md](releases/1.6.0.md)**; remaining items and investigations: [RESEARCH §12](RESEARCH.zh-CN.md).
 
@@ -13,7 +13,7 @@ Discussed directions not yet scheduled, ordered by value.
 | Fog/FogAssets class-name randomization (auto-extraction target hardening) | ✅ Shipped (1.2.0): decrypt class names derived from seed (`fogClassName` / `fogAssetsClassName`), different per build; keep rules generated against the exact applicationId prefix |
 | Class-stage string encryption (post-R8 dex rewriting → pre-R8 ASM) | ✅ Shipped (1.5.0): `MoltObfuscateStringEncryptTask` on `Scope.ALL` class artifacts, so added decrypt calls take part in R8 dex splitting and the 65535 method-index ceiling cannot be hit; post-R8 string encryption disabled |
 
-## Backlog (by value)
+## Backlog / 1.6.0 closure records (by value)
 
 | Direction | Serves | Cost | Status |
 |-----------|--------|------|--------|
@@ -50,7 +50,7 @@ Discussed directions not yet scheduled, ordered by value.
 - 7z secondary compression (Play disallows LZMA for incremental updates; strong fingerprint signature)
 - Heavy image transforms beyond existing lossy micro-compression (WebP / resource tightening belong to build configuration)
 
-## Competitive positioning (from PLAN-1.4 §1.2)
+## Competitive positioning
 
 | Competitor | Status | Relevance to molt |
 |---|---|---|
@@ -63,7 +63,7 @@ Discussed directions not yet scheduled, ordered by value.
 
 **Positioning**: build-time, free, verifiable. **Only dimension with a clear lead**: verifiability (unit tests / artifact assertions / device assertions / cross-version matrix / mutation checks — competitors are mostly black boxes). **Explicitly not pursued**: VMP, native `.so` protection, RASP (see above).
 
-## Admission criteria for new features (from PLAN-1.4 §6)
+## Admission criteria for new features
 
 | # | Criterion | Notes |
 |---|---|---|
@@ -75,7 +75,7 @@ Discussed directions not yet scheduled, ordered by value.
 
 **#1 is the hard gate.** 1.3.0 lesson: `dexPerturb` had tests and a switch, but nobody could answer "how much harder is reverse engineering now" — no falsifiable metric.
 
-## Boundaries of completeness (from PLAN-1.4 §8)
+## Boundaries of completeness
 
 - Protection coverage is complete **on known shapes**; the missing 5% is the explicitly-not-pursued directions (VMP / native / RASP).
 - The real completeness test is the **second and third real project**: JNI-heavy, Compose, dynamic features, KMP — none verified yet.

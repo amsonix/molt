@@ -505,4 +505,4 @@ Measured 2026-11-27 (AGP 8.0.2 / Gradle 8.13):
 
 Why it is designed this way, which alternatives were ruled out, and the measurements behind each decision: [design notes](design/LIBRARY-DESIGN.md).
 
-The full three-channel capability matrix is in [CHANNEL-MATRIX.md](CHANNEL-MATRIX.md).
+The channel capability matrix is in [CHANNEL-MATRIX.md](CHANNEL-MATRIX.md).
