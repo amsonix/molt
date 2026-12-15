@@ -52,7 +52,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **G23** | attr/style 策略 | APK `attr/*` 保留原名、`style/*` 已改短；AAB 映射 `R.attr` 0 条、`R.styleable` 已改短 | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `aapt2 dump` + mapping |
 | **G24** | res/raw 密文 | APK/AAB 命中条目以 `MOLTRAW` 开头（40 字节 = 12 头 + 原长） | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `unzip` + `xxd` |
 | **G25** | fd 冲突告警 | 加密条目被 `openRawResourceFd` 常量读取时构建输出明确告警 | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | 见 §1.3 |
-| **G26** | Central 元数据 | `publishToMavenLocal` 产出 sources/javadoc，POM 含 licenses/developers/scm | **A 类·自动**（本地；真实上传见 M6） | `~/.m2/.../1.4.0/` |
+| **G26** | Central 元数据 | `publishToMavenLocal -PcentralPublish` 产出 sources/javadoc，POM 含 licenses/developers/scm（sources/javadoc 只在 centralPublish 时附加，避免与 Plugin Portal 重复） | **A 类·自动**（本地；真实上传见 M6） | `~/.m2/.../1.6.0/` |
 | **G27** | AAB 控制流 | AAB 构建日志同样出现 L1/L2 计数 | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `:app:bundleGoogleRelease` 日志 |
 | **G28** | 控制流启动开销 | 开/关控制流的冷启动中位数退化 ≤5% | **S 类·半自动**（`am start -W` 采样，阈值人工判定） | 见 §1.3 命令块 |
 | **G29** | 反混淆成本（CFG） | 开控制流后 DEX 基本块数必须增加（sample 1,651→3,443，+108.5%） | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `scripts/bench-control-flow.sh` |
@@ -169,8 +169,9 @@ adb logcat -d | grep -i VerifyError               # 期望为空
 scripts/verify-aab.sh                             # 期望“还原出的 APK 里 res/raw 密文条目：1 个”
 
 # 7. Central 产物（G26）
-ls ~/.m2/repository/io/github/amsonix/molt/plugin/1.4.0/   # 应有 -sources.jar / -javadoc.jar
-grep -A3 "<licenses>" ~/.m2/repository/io/github/amsonix/molt/plugin/1.4.0/plugin-1.4.0.pom
+./gradlew :plugin:publishToMavenLocal -PcentralPublish
+ls ~/.m2/repository/io/github/amsonix/molt/plugin/1.6.0/   # 应有 -sources.jar / -javadoc.jar
+grep -A3 "<licenses>" ~/.m2/repository/io/github/amsonix/molt/plugin/1.6.0/plugin-1.6.0.pom
 
 # 8. 启动开销（G28，半自动）
 # 分别装“开控制流 / 关控制流”两个包，各跑 7 次冷启动取中位数，差异 ≤5%
@@ -277,7 +278,7 @@ sample 显式固定了 `stringEncrypt.key`（G9/G22 的可复现依赖它；未�
 
 | 编号 | 验收点 | 判定标准 | 方式 | 执行入口 |
 |---|---|---|---|---|
-| **V1** | AGP 兼容矩阵 | CI 四档（8.0.2 / 8.5.1 / 8.13.2 / 9.3.1）各跑：整包合并 + library/app 装配 + arsc 改名边界 + **single 模式跨模块拦截** + CFF + 1.6 字符串门禁 smoke（固定 key/per-site/报告/DEX 校验）；`tools/agp-compat.sh` 18 行矩阵也已加第 6 个 probe（本轮 18 行 × 1.6 smoke 全部通过；其余 5 个 probe 仍是历史基线，未在本轮重跑） | **自动**（本地/定时/发版 tag） | `regression.sh --agp-matrix` / `tools/agp-compat.sh` |
+| **V1** | AGP 兼容矩阵 | CI 四档（8.0.2 / 8.5.1 / 8.13.2 / 9.3.1）各跑：整包合并 + library/app 装配 + arsc 改名边界 + **single 模式跨模块拦截** + CFF + 1.6 字符串门禁 smoke（固定 key/per-site/报告/DEX 校验）；`tools/agp-compat.sh` 18 行矩阵也已加第 6 个 probe（2026-12-16 本地复验 18 行 × 6 probes 全通过（108/108）） | **自动**（本地/定时/发版 tag） | `regression.sh --agp-matrix` / `tools/agp-compat.sh` |
 | **V2** | 发版闸门 | `release-gate` 绿（unit + feature-probe-gate + runtime-smoke + mutation-check + extra-checks + agp-matrix）；runtime-smoke 自 12-15 起也在 push/PR 跑（api 36 单档） | **自动**（CI） | 打 `v*` tag |
 | **V3** | 打包版本号 | `moltVersion` / sample 插件版本 / CHANGELOG 三处一致 | **S 类·半自动**（三处 grep，脚本未做） | `grep moltVersion gradle.properties` |
 
@@ -317,7 +318,7 @@ sample 显式固定了 `stringEncrypt.key`（G9/G22 的可复现依赖它；未�
 | V2 发版闸门 | — | `release-gate`（tag；含 extra-checks + agp-matrix） |
 | G22–G24/G27 1.4 构建断言 | `./scripts/regression.sh`（`3b/6` 段） | `runtime-smoke` / `extra-checks` |
 | G25 fd 冲突 | `./scripts/regression.sh`（`3b/6` 段，`-PfdProbe`） | `runtime-smoke` / `extra-checks` |
-| G26 Central 元数据 | `:plugin:publishToMavenLocal` | `publish-central`（有 secrets 时；真实上传见 M6） |
+| G26 Central 元数据 | `:plugin:publishToMavenLocal -PcentralPublish` | `publish-central`（有 secrets 时；真实上传见 M6） |
 | G28 启动性能 | `adb shell am start -W` × N | —（本地/人工判定） |
 | G29 反混淆成本 | `./scripts/bench-control-flow.sh [--jadx]`；`regression.sh` 内为 dexdump 版 | `runtime-smoke` / `extra-checks` |
 | G30 so 明文扫描 | APK/AAB transform 自动生成 `native-scan.txt` | `runtime-smoke` / `extra-checks` |

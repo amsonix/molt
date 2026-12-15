@@ -52,7 +52,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **G23** | attr/style policy | APK keeps `attr/*` names while `style/*` is shortened; AAB mapping has 0 `R.attr` and shortened `R.styleable` | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `aapt2 dump` + mapping |
 | **G24** | res/raw ciphertext | matched APK/AAB entries start with `MOLTRAW` (40 bytes = 12-byte header + payload) | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `unzip` + `xxd` |
 | **G25** | fd conflict warning | encrypted entry read via constant `openRawResourceFd` produces a build warning | **A · auto** (`regression.sh`; CI `runtime-smoke`) | see §1.3 |
-| **G26** | Central metadata | `publishToMavenLocal` emits sources/javadoc and a POM with licenses/developers/scm | **A · auto** (local; real upload is M6) | `~/.m2/.../1.4.0/` |
+| **G26** | Central metadata | `publishToMavenLocal -PcentralPublish` emits sources/javadoc and a POM with licenses/developers/scm (sources/javadoc are only attached with `centralPublish`, to avoid duplicates on Plugin Portal) | **A · auto** (local; real upload is M6) | `~/.m2/.../1.6.0/` |
 | **G27** | AAB control flow | bundle build log reports the same L1/L2 counts | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `:app:bundleGoogleRelease` log |
 | **G28** | Control-flow startup cost | cold-start median regression ≤5% with control flow on | **S · semi-auto** (`am start -W` samples; threshold judged by hand) | see §1.3 |
 | **G29** | Deobfuscation cost (CFG) | DEX basic blocks must increase with control flow on (sample 1,651→3,443, +108.5%) | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `scripts/bench-control-flow.sh` |
@@ -164,8 +164,9 @@ adb logcat -d | grep -i VerifyError               # expect empty
 scripts/verify-aab.sh                             # expect "res/raw 密文条目：1 个"
 
 # 7. Central artifacts (G26)
-ls ~/.m2/repository/io/github/amsonix/molt/plugin/1.4.0/   # -sources.jar / -javadoc.jar
-grep -A3 "<licenses>" ~/.m2/repository/io/github/amsonix/molt/plugin/1.4.0/plugin-1.4.0.pom
+./gradlew :plugin:publishToMavenLocal -PcentralPublish
+ls ~/.m2/repository/io/github/amsonix/molt/plugin/1.6.0/   # -sources.jar / -javadoc.jar
+grep -A3 "<licenses>" ~/.m2/repository/io/github/amsonix/molt/plugin/1.6.0/plugin-1.6.0.pom
 
 # 8. Startup cost (G28, semi-auto)
 # install the on/off builds separately, take the median of 7 cold starts each; delta must be <=5%
@@ -267,7 +268,7 @@ the sample/jvm fixture; AAB by `verify-aab.sh`'s plaintext-gone and report asser
 
 | ID | Item | Pass condition | How | Entry point |
 |---|---|---|---|---|
-| **V1** | AGP matrix | per version (8.0.2 / 8.5.1 / 8.13.2 / 9.3.1) four probes: AAR merge + library/app apply + arsc-rename boundary + **single-mode cross-module rejection** | **auto** (local / scheduled / release tags) | `regression.sh --agp-matrix` |
+| **V1** | AGP matrix | per version (8.0.2 / 8.5.1 / 8.13.2 / 9.3.1) AAR merge + library/app apply + arsc-rename boundary + **single-mode cross-module rejection** + CFF + 1.6 string-gate smoke; 18-row × 6-probe matrix: **108/108** (2026-12-16) | **auto** (local / scheduled / release tags) | `regression.sh --agp-matrix` |
 | **V2** | Release gate | `release-gate` green (unit + feature-probe-gate + runtime-smoke + mutation-check + extra-checks + agp-matrix); since 12-15 runtime-smoke also runs on push/PR (api 36 only) | **auto** (CI) | push `v*` tag |
 | **V3** | Version consistency | `moltVersion` / sample plugin version / CHANGELOG agree | **S · semi-auto** (three greps, not scripted) | `grep moltVersion gradle.properties` |
 
@@ -307,7 +308,7 @@ the sample/jvm fixture; AAB by `verify-aab.sh`'s plaintext-gone and report asser
 | V2 release gate | — | `release-gate` (tags; includes extra-checks + agp-matrix) |
 | G22–G25/G27/G29 1.4 build assertions | `./scripts/regression.sh` (`3b/6` step) | `runtime-smoke` / `extra-checks` |
 | G25 fd conflict | `./scripts/regression.sh` (`3b/6` step, `-PfdProbe`) | `runtime-smoke` / `extra-checks` |
-| G26 Central metadata | `:plugin:publishToMavenLocal` | `publish-central` (with secrets; real upload is M6) |
+| G26 Central metadata | `:plugin:publishToMavenLocal -PcentralPublish` | `publish-central` (with secrets; real upload is M6) |
 | G28 startup cost | `adb shell am start -W` × N | — (local / manual judgement) |
 | G29 deobfuscation cost | `./scripts/bench-control-flow.sh [--jadx]`; regression uses the dexdump metric | `runtime-smoke` / `extra-checks` |
 | G30 native `.so` scan | APK/AAB transform writes `native-scan.txt` | `runtime-smoke` / `extra-checks` |
