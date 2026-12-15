@@ -1,5 +1,7 @@
 package io.github.amsonix.molt
 
+import io.github.amsonix.molt.internal.bundle.ClassStringEncryptionLeakCheck
+import io.github.amsonix.molt.internal.bundle.warnIfClassStringEncryptionLeaks
 import io.github.amsonix.molt.internal.jar.JarClassObfuscator
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.RegularFile
@@ -13,6 +15,7 @@ import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.TaskAction
 import org.gradle.work.DisableCachingByDefault
+import java.io.File
 
 /**
  * JAR 通道（1.5.0）：对 java-library / java 项目产出的 jar 做 class 层混淆。
@@ -61,6 +64,10 @@ abstract class MoltObfuscateJarTask : DefaultTask() {
     @get:Input
     abstract val perSitePatterns: ListProperty<String>
 
+    /** 字符串自检门禁：fail / warn（默认）/ off（1.6）。 */
+    @get:Input
+    abstract val leakGate: Property<String>
+
     @get:Input
     abstract val renameClasses: Property<Boolean>
 
@@ -102,5 +109,21 @@ abstract class MoltObfuscateJarTask : DefaultTask() {
                 "平坦化方法=${result.methodCount} 加密字符串=${result.encryptedStrings} " +
                 "改名类=${result.renamedClasses} 改动类=${result.transformedCount}",
         )
+        if (stringEncryptEnabled.get()) {
+            val manifest = ClassStringEncryptionLeakCheck.manifestOf(
+                plaintexts = result.plaintexts,
+                constants = result.constants,
+                constantCiphers = result.constantCiphers,
+            )
+            val jar = outputJar.get().asFile
+            warnIfClassStringEncryptionLeaks(
+                artifact = jar,
+                manifest = manifest,
+                logger = logger,
+                stringEncryptEnabled = true,
+                gate = leakGate.get(),
+                reportFile = File(jar.parentFile, "string-gate-report-jar.txt"),
+            )
+        }
     }
 }

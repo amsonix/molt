@@ -28,7 +28,8 @@
   `string-gate-report-aab.txt`) with `status=PASS|PASS_WITH_WARNINGS|FAIL`, counts and an
   `evidence` key derived from the manifest and final `classes*.dex`. Unchanged evidence skips the
   rescan; a previous FAIL is never reused. The legacy `molt.failOnConstantValueLeak=true` maps to
-  `fail`.
+  `fail`. AAR and JAR artifacts get the same check over their class files
+  (`string-gate-report-aar.txt` / `string-gate-report-jar.txt`; JAR option `leakGate`).
 - **Per-site key option.** `stringEncrypt.perSitePatterns` gives each matching call site its own
   KDF-derived key (same plaintext → different ciphertexts; dedup lost for those strings). Off by
   default; recommended for a small set of high-value strings only. Also exposed on the JVM/JAR

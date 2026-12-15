@@ -54,6 +54,10 @@ internal object JarClassObfuscator {
         val methodCount: Int,
         val encryptedStrings: Int,
         val renamedClasses: Int,
+        /** 加密过的明文/ConstantValue/ConstantValue 密文（供 class-file 门禁对账）。 */
+        val plaintexts: Set<String> = emptySet(),
+        val constants: Set<String> = emptySet(),
+        val constantCiphers: Set<String> = emptySet(),
     )
 
     fun obfuscate(inputJar: File, outputJar: File, config: Config): Result {
@@ -89,6 +93,9 @@ internal object JarClassObfuscator {
         var methods = 0
         var encrypted = 0
         var renamed = 0
+        val plaintexts = linkedSetOf<String>()
+        val constants = linkedSetOf<String>()
+        val constantCiphers = linkedSetOf<String>()
 
         val remapper = object : Remapper() {
             override fun map(internalName: String): String =
@@ -123,9 +130,11 @@ internal object JarClassObfuscator {
                         if (StringEncryptor.shouldEncryptClass(classType, encryptConfig)) {
                             val before = bytes
                             val writer = ClassWriter(ClassWriter.COMPUTE_MAXS)
-                            ClassReader(before).accept(
-                                StringEncryptVisitor(writer, encryptConfig, JarStringFog.DESCRIPTOR, true), 0,
-                            )
+                            val visitor = StringEncryptVisitor(writer, encryptConfig, JarStringFog.DESCRIPTOR, true)
+                            ClassReader(before).accept(visitor, 0)
+                            plaintexts += visitor.encryptedPlaintexts
+                            constants += visitor.encryptedConstants
+                            constantCiphers += visitor.encryptedConstantCiphers
                             bytes = writer.toByteArray()
                             if (!bytes.contentEquals(before)) {
                                 changed = true
@@ -163,7 +172,7 @@ internal object JarClassObfuscator {
                 writeEntry(outJar, "molt/jvm/StringFog.class", 0L, false, helperBytes, "molt/jvm/StringFog.class")
             }
         }
-        return Result(classCount, transformed, methods, encrypted, renamed)
+        return Result(classCount, transformed, methods, encrypted, renamed, plaintexts, constants, constantCiphers)
     }
 
     private fun countEncryptedStrings(bytes: ByteArray, config: StringEncryptionConfig): Int {

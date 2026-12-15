@@ -97,7 +97,7 @@ Only an `@Input` that the task actually reads affects the artifact. A DSL proper
 | ChaCha20 + stream diffusion | ✅ | ✅ | ✅ | APK `fogbench=`; AAR/JAR real-JVM reflection decrypt |
 | `static final String` ConstantValue | ✅ | ✅ | ✅ | APK `const=ok`; AAB dex has no plaintext; AAR/JAR reflection |
 | per-site keys (`perSitePatterns`) | ✅ | ✅ | ✅ (new in 1.6) | APK `perseite=ok`; AAB/AAR plaintext gone; JAR unit + sample fixture |
-| Self-check gate/report/evidence reuse | ✅ APK/AAB | ❌ | ❌ | sample default fail + `-PmoltLeakGate=warn\|off` regression; AAB `verify-aab.sh` report assertion |
+| Self-check gate/report | ✅ APK/AAB | ✅ class-file (1.6) | ✅ class-file (1.6) | AAR `string-gate-report-aar.txt` / JAR `string-gate-report-jar.txt`; `ClassStringLeakGateTest` |
 | Output DEX structural verification | ✅ APK/AAB | — (no DEX) | — (no DEX) | sample build; AGP matrix (4 rows) |
 | Retrace task | ✅ app variants | ✅ AAR package (1.6) | ❌ (no R8 mapping) | app `sample/retrace-probe.txt`; AAR `sample/library-retrace-probe.txt` (a→readStyleable) |
 | Runtime name-lookup keep | ✅ APK/AAB | ❌ (handled on app side) | — | APK `lookup=ok`; AAB build scan |

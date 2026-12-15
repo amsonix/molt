@@ -62,6 +62,7 @@ class MoltJarPlugin : Plugin<Project> {
                 ext.key.map { it.lowercase() }.orElse(project.provider { generatedKey.value }),
             )
             perSitePatterns.set(ext.perSitePatterns)
+            leakGate.set(ext.leakGate)
             seed.set(ext.seed)
             projectPackagePrefixes.set(ext.projectPackagePrefixes)
             renameClasses.set(ext.renameClasses)
@@ -118,6 +119,10 @@ abstract class MoltJarExtension @Inject constructor(project: Project) {
     /** 命中这些正则的字符串按站点用独立 key（1.6，与 Android stringEncrypt.perSitePatterns 同义）。 */
     val perSitePatterns: ListProperty<String> =
         project.objects.listProperty(String::class.java).convention(emptyList())
+
+    /** 字符串自检门禁：fail / warn（默认）/ off（1.6，JAR 的 class-file 产物）。 */
+    val leakGate: Property<String> =
+        project.objects.property(String::class.java).convention("warn")
 
     /** 混淆 seed：决定密文 key；同一 seed 可复现。 */
     val seed: Property<Int> = project.objects.property(Int::class.java).convention(7)

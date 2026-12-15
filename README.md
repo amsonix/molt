@@ -205,6 +205,7 @@ molt {
 | `decryptVariants` | `4` | Number of decrypt entry points (`d0..dN-1`), call sites assigned by ciphertext hash; hooking one entry yields only its share |
 | `key` | unset → random per build (warning) | 128-bit master key (32 hex chars), same meaning as Android `stringEncrypt.key`; pin it for reproducible CI |
 | `perSitePatterns` | empty | Each matching site gets its own key (per-site; new in 1.6 for the JAR channel) |
+| `leakGate` | `warn` | 1.6: class-file self-check gate (`fail` / `warn` / `off`); report `string-gate-report-jar.txt` |
 | `projectPackagePrefixes` | empty | Only classes under these packages get string encryption |
 | `renameClasses` | `false` | ASM remap of explicitly mapped classes; all classes are re-written so references stay in sync |
 | `classMapping` | empty | `internal name -> internal name`; not auto-generated |

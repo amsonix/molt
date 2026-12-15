@@ -2,6 +2,8 @@ package io.github.amsonix.molt
 
 import io.github.amsonix.molt.internal.transform.AarAssetsCallSiteConfig
 import io.github.amsonix.molt.internal.bundle.AarClassRenamer
+import io.github.amsonix.molt.internal.bundle.ClassStringEncryptionLeakCheck
+import io.github.amsonix.molt.internal.bundle.warnIfClassStringEncryptionLeaks
 import io.github.amsonix.molt.internal.bundle.AssetsEncryptConfig
 import io.github.amsonix.molt.internal.bundle.AssetsProtectionConfig
 import io.github.amsonix.molt.internal.bundle.AssetsProtectionEngine
@@ -137,6 +139,10 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     /** 解密入口数量；必须与生成 Fog helper 的任务一致（默认 4）。 */
     @get:Input
     abstract val decryptVariants: Property<Int>
+
+    /** 字符串自检门禁：fail / warn / off（AAR 的 class-file 产物，1.6）。 */
+    @get:Input
+    abstract val stringEncryptGate: Property<String>
 
     @get:Input
     abstract val fogDescriptor: Property<String>
@@ -765,7 +771,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
      * 一次 ASM 通过完成 classes.jar 的全部改写：R 字段名、字符串加密、nop 扰动、assets 调用点。
      * 与单模块 AAR 变换同一套引擎，只是作用在合并后的包上。
      */
-    private fun rewriteClasses(aar: File, workDir: File, codeMapping: RenameMapping?) {
+    private fun rewriteClasses(aar: File, workDir: File, codeMapping: RenameMapping?): AarClassRenamer.Result? {
         val fieldMapping = resourceFieldMapping
         val encryptConfig = if (stringEncryptEnabled.get()) {
             val prefixes = projectPackagePrefixes.get()
@@ -804,18 +810,18 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         if (fieldMapping.isEmpty() && !hasCodeMapping && encryptConfig == null &&
             perturbConfig == null && assetsCallSite == null
         ) {
-            return
+            return null
         }
         workDir.mkdirs()
         val inputJar = File(workDir, "classes.jar")
         val outputJar = File(workDir, "classes-renamed.jar")
         ZipFile(aar).use { zip ->
-            val entry = zip.getEntry("classes.jar") ?: return
+            val entry = zip.getEntry("classes.jar") ?: return null
             zip.getInputStream(entry).use { stream ->
                 inputJar.outputStream().buffered().use { stream.copyTo(it) }
             }
         }
-        AarClassRenamer.rewriteJar(
+        val rewritten = AarClassRenamer.rewriteJar(
             inputJar,
             outputJar,
             codeMapping ?: RenameMapping.fromForward(emptyMap()),
@@ -844,10 +850,11 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         inputJar.delete()
         outputJar.delete()
         temp.delete()
+        return rewritten
     }
 
-    private fun applyCodeAndAssetProtections(aar: File, workDir: File, codeMapping: RenameMapping?) {
-        rewriteClasses(aar, workDir, codeMapping)
+    private fun applyCodeAndAssetProtections(aar: File, workDir: File, codeMapping: RenameMapping?): AarClassRenamer.Result? {
+        val rewritten = rewriteClasses(aar, workDir, codeMapping)
         if (assetsProtectEnabled.get() && assetsProtectFilePatterns.get().isNotEmpty()) {
             AssetsProtectionEngine.patchZipInPlace(
                 aar,
@@ -869,6 +876,34 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
             )
             result.warnings.forEach { logger.warn("sdk package: $it") }
         }
+        if (stringEncryptEnabled.get()) {
+            val manifest = ClassStringEncryptionLeakCheck.manifestOf(
+                plaintexts = rewritten?.plaintexts ?: emptySet(),
+                constants = rewritten?.constants ?: emptySet(),
+                constantCiphers = rewritten?.constantCiphers ?: emptySet(),
+            )
+            val classesJar = File(workDir, "classes-leak-check.jar")
+            ZipFile(aar).use { zip ->
+                val entry = zip.getEntry("classes.jar")
+                if (entry != null) {
+                    zip.getInputStream(entry).use { input ->
+                        classesJar.outputStream().buffered().use { input.copyTo(it) }
+                    }
+                }
+            }
+            if (classesJar.isFile) {
+                warnIfClassStringEncryptionLeaks(
+                    artifact = classesJar,
+                    manifest = manifest,
+                    logger = logger,
+                    stringEncryptEnabled = true,
+                    gate = stringEncryptGate.get(),
+                    reportFile = File(aar.parentFile, "string-gate-report-aar.txt"),
+                )
+                classesJar.delete()
+            }
+        }
+        return rewritten
     }
 
     private fun containsClass(aar: File, descriptor: String): Boolean {

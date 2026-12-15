@@ -48,3 +48,5 @@
   `-PmoltLeakGate=warn|off` 验证 fail/warn/off 三态；见 `scripts/regression.sh`。
 - AAR retrace：`./gradlew -p sample :library:retraceReleaseAarStackTrace -Pmolt.aarStacktrace=sample/library-retrace-probe.txt`
   （输入里的 `LibraryView.a` 还原为 `readStyleable`）。
+- AAR/JAR class-file 自检报告：`build/molt-aar/<variant>/string-gate-report-aar.txt`、
+  `<jar 目录>/string-gate-report-jar.txt`（`leakGate=fail|warn|off`，默认 warn）。

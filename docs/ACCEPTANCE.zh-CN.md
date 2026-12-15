@@ -27,7 +27,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 
 | 编号 | 验收点 | 判定标准 | 方式 | 执行入口 |
 |---|---|---|---|---|
-| **G1** | 单元测试 | 447 条全绿、0 失败（14 skipped） | **自动** | `./gradlew :plugin:test` |
+| **G1** | 单元测试 | 453 条全绿、0 失败（14 skipped） | **自动** | `./gradlew :plugin:test` |
 | **G2** | AGP E2E 探针 | APK / AAB 变换 + AAR 合并 8 条全过 | **自动** | `regression.sh`（`--fast` 会跳过） |
 | **G3** | app 通道产物 | APK 与 AAB 都能构建出来 | **自动** | `regression.sh` |
 | **G4** | APK 资源名混淆 | 原资源名 `color_2E79B8` 在 arsc 里消失 | **自动** | `regression.sh` |
@@ -65,7 +65,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **G35** | 发布产物敏感扫描（1.6） | `./gradlew :plugin:verifyPublishArtifacts` 通过；`-PmoltSensitivePatterns=<jar 中存在的词>` 时 FAILED（退出码语义 0/1/2） | **A 类·自动** | `plugin/build.gradle.kts` / `scripts/scan_publish_artifacts.py` |
 | **G36** | 字符串密文算法（1.6） | ChaCha20 流 + 流式扩散；`StringFogStrengthTest` 断言错误 key 解不出、改任一密文字节即解不回；真机 `fogbench=` 有值（约 3.1µs） | **A 类·自动**（单测）+ 设备 | `:plugin:test`；`runtime-acceptance.sh --app` |
 | **G37** | `static final String` ConstantValue 通道（1.6） | 字段初值换密文 + `<clinit>` 还原；`StaticConstantRuntimeTest`；真机 `const=ok:constant-field-value-24680`；AAB `base/dex` 无明文（`verify-aab.sh`） | **A 类·自动**（单测）+ 设备 | `:plugin:test`；`runtime-acceptance.sh --app` |
-| **G38** | 字符串自检门禁 `leakGate`（1.6） | `fail\|warn\|off`；报告 `string-gate-report.txt`（AAB 为 `-aab.txt`）含 `status=PASS/PASS_WITH_WARNINGS/FAIL` 与 `evidence`；证据未变跳过重扫；`fail` 下通道级问题让构建失败；单测 `StringLeakGateTest` 4 例；sample 回归覆盖 `-PmoltLeakGate=warn` 与 `off`，AAB 报告由 `verify-aab.sh` 断言 | **A 类·自动** | sample 构建报告 + `:plugin:test` |
+| **G38** | 字符串自检门禁 `leakGate`（1.6） | `fail\|warn\|off`；报告 `string-gate-report.txt`（AAB 为 `-aab.txt`、AAR 为 `string-gate-report-aar.txt`、JAR 为 `string-gate-report-jar.txt`）含 `status=PASS/PASS_WITH_WARNINGS/FAIL` 与 `evidence`；证据未变跳过重扫；`fail` 下通道级问题让构建失败；单测 `StringLeakGateTest` 4 例 + `ClassStringLeakGateTest` 6 例；sample 回归覆盖真实泄漏/空清单/三态，AAB 报告由 `verify-aab.sh` 断言 | **A 类·自动** | sample 构建报告 + `:plugin:test` |
 | **G39** | 密钥模型（1.6 P0+P1；per-site 可选） | `stringEncrypt.key` 未设时随机 128-bit 并告警；显式 key 可复现；Fog 源码无 A/B/C/KEY；每类 key = KDF(主密钥, 类名)，主密钥不入 dex；`perSitePatterns` 给站点独立 key（sample `PerSiteFixture` + 真机 `perseite=ok`；AAR/JAR 也有夹具）；`-PnoSampleKey` 回归验证未设置告警 | **S 类·半自动**（日志/源码检查 + 单测） | sample 构建日志 + `StringFogStrengthTest` |
 | **G40** | 输出 DEX 结构重解析校验（1.6） | 构建日志 `DEX 结构校验通过（N 个方法）`；寄存器越界/分支目标/payload/try/handler 结构错误抛异常；`DexStructureVerifierTest` 4 例；AGP 矩阵每档 `smoke_1_6StringEncryptionAgainstConfiguredAgp` 断言该日志 | **A 类·自动** | sample 构建日志 + `:plugin:test` + AGP 矩阵 |
 | **G41** | 栈还原任务（1.6） | app：`retrace<Variant>DexStackTrace` 用 `sample/retrace-probe.txt` 断言 `ShapeFixture` 内联帧；AAR package：`retrace<Variant>AarStackTrace` 用 `sample/library-retrace-probe.txt` 断言被改名方法 `a` 还原为 `readStyleable` | **A 类·自动** | `regression.sh` |
@@ -203,7 +203,7 @@ cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity
 ### 1.3.1 1.6.0 专项验收（G34–G42 / R13–R15）
 
 ```bash
-# 0. 单测（G36–G40 的自动断言；当前 447 条）
+# 0. 单测（G36–G40 的自动断言；当前 453 条）
 ./gradlew :plugin:test
 
 # 1. 发布产物敏感扫描（G35）：正常通过；注入一个 jar 里存在的词应 FAILED

@@ -31,6 +31,9 @@ internal object AarClassRenamer {
     data class Result(
         val classCount: Int,
         val renamedCount: Int,
+        val plaintexts: Set<String> = emptySet(),
+        val constants: Set<String> = emptySet(),
+        val constantCiphers: Set<String> = emptySet(),
     )
 
     fun rewriteJar(
@@ -65,6 +68,9 @@ internal object AarClassRenamer {
 
         var classCount = 0
         var renamedCount = 0
+        val plaintexts = linkedSetOf<String>()
+        val constants = linkedSetOf<String>()
+        val constantCiphers = linkedSetOf<String>()
         JarFile(inputJar).use { jarIn ->
             outputJar.parentFile?.mkdirs()
             JarOutputStream(outputJar.outputStream().buffered()).use { jarOut ->
@@ -86,6 +92,7 @@ internal object AarClassRenamer {
                             // 原来的 max_stack 可能不够；只重算 maxs、不动栈帧映射。
                             val writer = ClassWriter(ClassWriter.COMPUTE_MAXS)
                             var visitor: ClassVisitor = ClassRemapper(writer, remapper)
+                            var stringVisitor: StringEncryptVisitor? = null
                             if (assetsCallSite != null) {
                                 visitor = AssetsCallSiteVisitor(visitor, assetsCallSite, reader.className)
                             }
@@ -93,7 +100,7 @@ internal object AarClassRenamer {
                                 visitor = PerturbVisitor(visitor, perturb, reader.className)
                             }
                             if (stringEncrypt != null) {
-                                visitor = StringEncryptVisitor(
+                                val sv = StringEncryptVisitor(
                                     visitor,
                                     stringEncrypt,
                                     stringEncrypt.fogDescriptor,
@@ -102,8 +109,15 @@ internal object AarClassRenamer {
                                         stringEncrypt,
                                     ),
                                 )
+                                stringVisitor = sv
+                                visitor = sv
                             }
                             reader.accept(visitor, 0)
+                            stringVisitor?.let { sv ->
+                                plaintexts += sv.encryptedPlaintexts
+                                constants += sv.encryptedConstants
+                                constantCiphers += sv.encryptedConstantCiphers
+                            }
                             if (mapped != null) {
                                 outputName = "${mapped.replace('.', '/')}.class"
                                 renamedCount++
@@ -130,6 +144,6 @@ internal object AarClassRenamer {
                 }
             }
         }
-        return Result(classCount, renamedCount)
+        return Result(classCount, renamedCount, plaintexts, constants, constantCiphers)
     }
 }
