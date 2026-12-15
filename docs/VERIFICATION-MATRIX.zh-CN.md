@@ -25,7 +25,7 @@
 | 字符串密文算法（1.6） | `StringFogStrengthTest`（ChaCha20、篡改、错误 key）；真机 `fogbench` | AAR 通道同引擎 | — |
 | ConstantValue 通道（1.6） | `StaticConstantRuntimeTest`；真机 `const=ok` | AAR 的 `visitField` 通道 | 真实工程里 `static final String` 比例未测 |
 | 字符串自检门禁（1.6） | `StringLeakGateTest`（4）；sample APK/AAB 报告 | AAB 报告 `string-gate-report-aab.txt` | 真实工程噪声/阈值仍需数据 |
-| 字符串密钥模型（1.6） | `StringFogStrengthTest`（per-class、per-site、无内嵌 key）；`StringEncryptorTest`；`AarClassTransformVisitorsTest`（per-site） | AAR visitor | JVM 通道未暴露 per-site；密钥提取仍是已知边界 |
+| 字符串密钥模型（1.6） | `StringFogStrengthTest`（per-class、per-site、无内嵌 key）；`StringEncryptorTest`；`AarClassTransformVisitorsTest`（per-site）；sample `PerSiteFixture` + 真机 `perseite=ok` | AAR visitor | JVM 通道未暴露 per-site；密钥提取仍是已知边界 |
 | 输出 DEX 结构校验（1.6） | `DexStructureVerifierTest`（4）；sample 构建日志 | — | 不覆盖 ART 类型验证（见 RESEARCH） |
 | retrace 任务（1.6） | sample 手工测试 | — | 无自动断言（S 类） |
 | 发布产物敏感扫描（1.6） | `verifyPublishArtifacts` + `scripts/scan_publish_artifacts.py`（注入词实测 FAILED） | — | 真实标识需外部注入才验证 |

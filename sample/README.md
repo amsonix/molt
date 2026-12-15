@@ -28,3 +28,14 @@
 | 资源 / 改包 | 默认关闭 | 缩短首次构建；生产环境见根目录 README 默认配置 |
 
 完整接入与 DSL 说明见 [../README.md](../README.md)。
+
+## 1.6 覆盖夹具
+
+- `stringEncrypt.key` 显式固定为示例值：G9/G22 的“同一输入两次构建字节一致”依赖它；
+  未设置时的随机 key 告警属于人工检查项（正常 sample 构建不会触发）。
+- per-site key：`stringEncrypt.perSitePatterns = ['per-site-probe']` + `PerSiteFixture`
+  （keep 住的三处相同明文）；MainActivity 打 `perseite=ok`，由
+  `scripts/runtime-acceptance.sh --app` 断言（R16）。
+- 真机探针：`const=`、`lookup=`、`fogbench=`、`flatsem=`/`flatprobe=`、`raw=`。
+- 构建期：`DEX 结构校验通过`、`perSite=N`、`运行时按名查找的资源 …`、
+  `string-gate-report*.txt`；`dexPerturb` 开启时会打印 legacy 告警。

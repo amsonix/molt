@@ -66,7 +66,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **G36** | 字符串密文算法（1.6） | ChaCha20 流 + 流式扩散；`StringFogStrengthTest` 断言错误 key 解不出、改任一密文字节即解不回；真机 `fogbench=` 有值（约 3.1µs） | **A 类·自动**（单测）+ 设备 | `:plugin:test`；`runtime-acceptance.sh --app` |
 | **G37** | `static final String` ConstantValue 通道（1.6） | 字段初值换密文 + `<clinit>` 还原；`StaticConstantRuntimeTest`；真机 `const=ok:constant-field-value-24680` | **A 类·自动**（单测）+ 设备 | `:plugin:test`；`runtime-acceptance.sh --app` |
 | **G38** | 字符串自检门禁 `leakGate`（1.6） | `fail\|warn\|off`；报告 `string-gate-report.txt`（AAB 为 `-aab.txt`）含 `status=PASS/PASS_WITH_WARNINGS/FAIL` 与 `evidence`；证据未变跳过重扫；`fail` 下通道级问题让构建失败；单测 `StringLeakGateTest` 4 例 | **A 类·自动** | sample 构建报告 + `:plugin:test` |
-| **G39** | 密钥模型（1.6 P0+P1；per-site 可选） | `stringEncrypt.key` 未设时随机 128-bit 并告警；显式 key 可复现；Fog 源码无 A/B/C/KEY；每类 key = KDF(主密钥, 类名)，主密钥不入 dex；`perSitePatterns` 给站点独立 key（单测） | **S 类·半自动**（日志/源码检查 + 单测） | sample 构建日志 + `StringFogStrengthTest` |
+| **G39** | 密钥模型（1.6 P0+P1；per-site 可选） | `stringEncrypt.key` 未设时随机 128-bit 并告警；显式 key 可复现；Fog 源码无 A/B/C/KEY；每类 key = KDF(主密钥, 类名)，主密钥不入 dex；`perSitePatterns` 给站点独立 key（sample `PerSiteFixture` + 真机 `perseite=ok`） | **S 类·半自动**（日志/源码检查 + 单测） | sample 构建日志 + `StringFogStrengthTest` |
 | **G40** | 输出 DEX 结构重解析校验（1.6） | 构建日志 `DEX 结构校验通过（N 个方法）`；寄存器越界/分支目标/payload/try/handler 结构错误抛异常；`DexStructureVerifierTest` 4 例 | **A 类·自动** | sample 构建日志 + `:plugin:test` |
 | **G41** | 栈还原任务（1.6） | `./gradlew :app:retrace<Variant>DexStackTrace` 产出 `build/molt/retrace/<variant>/retraced.txt`，可还原内联帧 | **S 类·半自动**（需手工准备 stacktrace） | 命令（见 §1.3.1） |
 | **G42** | `dexPerturb` legacy（1.6） | 开启时构建日志有 legacy 告警（nop 不改控制流/不进 IR，建议 `dexControlFlow`）；行为保留一个版本 | **A 类·自动** | sample 构建日志 |
@@ -99,6 +99,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **R13** | 运行时按名查找（1.6 真机） | 日志 `lookup=ok` | **A 类·自动**（设备） | `runtime-acceptance.sh --app` |
 | **R14** | ConstantValue 真机解密（1.6） | 日志 `const=ok:constant-field-value-24680` | **A 类·自动**（设备） | 同上 |
 | **R15** | 解密成本基准（1.6，信息项） | 日志 `fogbench=<n>ns`（sample 约 3.1µs；只记录、不设阈值） | **A 类·自动**（设备，信息项） | 同上 |
+| **R16** | per-site key 真机（1.6） | 日志 `perseite=ok`（同一明文的三处站点各自解密一致） | **A 类·自动**（设备） | `runtime-acceptance.sh --app` |
 
 **真机执行记录**：2026-11-29，两台设备 R1–R10 全部通过——Pixel 4（Android 13 / API 33，原生）与 OnePlus（Android 16 / API 36，非原生 ROM）。首次执行发现并修复了整包 AAR 的 `VerifyError`（详见 §6）。
 
@@ -227,15 +228,17 @@ printf 'java.lang.RuntimeException: boom\n\tat com.example.shell.sample.MainActi
 cat app/build/molt/retrace/googleRelease/retraced.txt
 # 期望：还原出 ShapeFixture.lambda$lambdaAdder$0 / probe / MainActivity.onCreate（含内联帧）
 
-# 5. 真机（G34/G37/R13–R15）
+# 5. 真机（G34/G37/R13–R16）
 ../scripts/runtime-acceptance.sh --app --keep
-# 断言：lookup=ok / const=ok / fogbench= / flatsem=ok / flatprobe=ok / raw=ok
+# 断言：lookup=ok / const=ok / fogbench= / perseite=ok / flatsem=ok / flatprobe=ok / raw=ok
 ```
 
 G39 的检查是**半自动**：看 sample 构建日志与生成的 `Fog.java`（应无 A/B/C/KEY），并配合
 `StringFogStrengthTest` 的 `generatedSourceDoesNotContainAnyKey` / `perClassKeysAreCompartmentalized`。
-per-site key 目前只有单测覆盖（`perSiteKeysAreDistinctAndDeterministic` /
-`perSitePatternGivesEachOccurrenceItsOwnKey`），sample 没有 per-site 夹具。
+sample 显式固定了 `stringEncrypt.key`（G9/G22 的可复现依赖它；未设置时的随机 key 告警不在
+正常 sample 构建里，按 S 类人工检查）。per-site 的**运行时**覆盖来自 sample 的 `PerSiteFixture`
+（两处相同明文 + `perseite=` 探针，R16）；“密文确实不同”仍由单测断言
+（`perSiteKeysAreDistinctAndDeterministic` / `perSitePatternGivesEachOccurrenceItsOwnKey`）。
 
 ### 1.4 跨版本与发布流程
 
@@ -260,7 +263,7 @@ per-site key 目前只有单测覆盖（`perSiteKeysAreDistinctAndDeterministic`
 
 **1.4.0 分布**：A 类 = G1–G31（其中 R1–R12 需设备）；S 类 = G28、V3、G32；B 类 = M1–M8（M7/M8 已完成；M6 待打 tag / Portal release（前置已就绪））。G22–G25/G27/G29–G32 已进 `regression.sh`（CI `runtime-smoke` / `extra-checks`），R11/R12 已进 `runtime-smoke`。
 
-**1.6.0 追加**：A 类 = G34–G38、G40、G42；S 类 = G39、G41；R13–R15 需设备（`runtime-acceptance.sh --app`）。
+**1.6.0 追加**：A 类 = G34–G38、G40、G42；S 类 = G39、G41；R13–R16 需设备（`runtime-acceptance.sh --app`）。
 
 ---
 

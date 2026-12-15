@@ -28,6 +28,7 @@ molt {
     )
 
     stringEncryptEnabled.set(true)
+    key.set("6a09e667f3bcc908b2fb1366ea957d3e")
     seed.set(findProperty("jvmSeed")?.toString()?.toIntOrNull() ?: 7)
     projectPackagePrefixes.set(listOf("com.example.molt.jvm"))
 

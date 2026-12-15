@@ -65,7 +65,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **G36** | String cipher algorithm (1.6) | ChaCha20 stream + forward chaining; `StringFogStrengthTest` asserts a wrong key fails and flipping one ciphertext byte breaks decryption; device `fogbench=` measured (~3.1µs) | **A · auto** (unit) + device | `:plugin:test`; `runtime-acceptance.sh --app` |
 | **G37** | `static final String` ConstantValue channel (1.6) | field initial value becomes ciphertext, restored in `<clinit>`; `StaticConstantRuntimeTest`; device `const=ok:constant-field-value-24680` | **A · auto** (unit) + device | `:plugin:test`; `runtime-acceptance.sh --app` |
 | **G38** | String self-check gate `leakGate` (1.6) | `fail\|warn\|off`; report `string-gate-report.txt` (AAB: `-aab.txt`) with `status=PASS/PASS_WITH_WARNINGS/FAIL` and `evidence`; evidence reused when unchanged; channel-level findings fail the build under `fail`; `StringLeakGateTest` (4) | **A · auto** | sample reports + `:plugin:test` |
-| **G39** | Key model (1.6 P0+P1; optional per-site) | `stringEncrypt.key` unset → random 128-bit with warning; explicit key reproducible; Fog source has no A/B/C/KEY; per-class key = KDF(master key, class), master key never in dex; `perSitePatterns` gives each site its own key (unit) | **S · semi-auto** (logs/source inspection + unit) | sample build log + `StringFogStrengthTest` |
+| **G39** | Key model (1.6 P0+P1; optional per-site) | `stringEncrypt.key` unset → random 128-bit with warning; explicit key reproducible; Fog source has no A/B/C/KEY; per-class key = KDF(master key, class), master key never in dex; `perSitePatterns` gives each site its own key (sample `PerSiteFixture` + device `perseite=ok`) | **S · semi-auto** (logs/source inspection + unit) | sample build log + `StringFogStrengthTest` |
 | **G40** | Output DEX structural re-parse verification (1.6) | Build log `DEX 结构校验通过（N 个方法）`; structural errors (registers, branch targets, payload, try/handler) throw; `DexStructureVerifierTest` (4) | **A · auto** | sample build log + `:plugin:test` |
 | **G41** | Retrace task (1.6) | `./gradlew :app:retrace<Variant>DexStackTrace` writes `build/molt/retrace/<variant>/retraced.txt` and resolves inlined frames | **S · semi-auto** (needs a stack trace) | command (see §1.3.1) |
 | **G42** | `dexPerturb` legacy (1.6) | Enabling it logs a legacy warning (nop changes no control flow/IR; use `dexControlFlow`); behavior kept for one release | **A · auto** | sample build log |
@@ -95,6 +95,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **R13** | Runtime name lookup (1.6, device) | log shows `lookup=ok` | **A · auto** (device) | `runtime-acceptance.sh --app` |
 | **R14** | ConstantValue decryption on device (1.6) | log shows `const=ok:constant-field-value-24680` | **A · auto** (device) | same |
 | **R15** | Decryption cost baseline (1.6, informational) | log shows `fogbench=<n>ns` (sample ~3.1µs; recorded, no threshold) | **A · auto** (device, informational) | same |
+| **R16** | per-site keys on device (1.6) | log shows `perseite=ok` (three sites of the same plaintext each decrypt consistently) | **A · auto** (device) | `runtime-acceptance.sh --app` |
 
 **Device runs**: 2026-11-29, R1–R10 passed on two devices — Pixel 4 (Android 13 / API 33, stock) and
 OnePlus (Android 16 / API 36, non-stock ROM). The first run exposed and fixed a `VerifyError`
@@ -213,16 +214,18 @@ printf 'java.lang.RuntimeException: boom\n\tat com.example.shell.sample.MainActi
 cat app/build/molt/retrace/googleRelease/retraced.txt
 # expect: ShapeFixture.lambda$lambdaAdder$0 / probe / MainActivity.onCreate (inlined frames resolved)
 
-# 5. Device (G34/G37/R13–R15)
+# 5. Device (G34/G37/R13–R16)
 ../scripts/runtime-acceptance.sh --app --keep
-# assertions: lookup=ok / const=ok / fogbench= / flatsem=ok / flatprobe=ok / raw=ok
+# assertions: lookup=ok / const=ok / fogbench= / perseite=ok / flatsem=ok / flatprobe=ok / raw=ok
 ```
 
 G39 is **semi-automatic**: inspect the sample build log and the generated `Fog.java` (it must have no
 A/B/C/KEY), together with `StringFogStrengthTest`'s `generatedSourceDoesNotContainAnyKey` /
-`perClassKeysAreCompartmentalized`. per-site keys currently have unit coverage only
-(`perSiteKeysAreDistinctAndDeterministic` / `perSitePatternGivesEachOccurrenceItsOwnKey`); the sample
-has no per-site fixture.
+`perClassKeysAreCompartmentalized`. The sample pins `stringEncrypt.key` explicitly (G9/G22
+reproducibility depends on it); the unset-key warning path is not part of the normal sample build and
+is an S-class manual check. per-site **runtime** coverage comes from the sample's `PerSiteFixture`
+(two identical plaintexts + `perseite=` probe, R16); "ciphertexts really differ" remains asserted by
+unit tests (`perSiteKeysAreDistinctAndDeterministic` / `perSitePatternGivesEachOccurrenceItsOwnKey`).
 
 ### 1.4 Cross-version and release process
 
@@ -247,7 +250,7 @@ has no per-site fixture.
 
 **1.4.0 split**: A = G1–G31 (R1–R12 need a device); S = G28, V3, G32; B = M1–M8 (M7/M8 done; M6 blocked externally). G22–G25/G27/G29 now run in `regression.sh` (CI `runtime-smoke` / `extra-checks`), and R11/R12 run in `runtime-smoke`.
 
-**1.6.0 addendum**: A = G34–G38, G40, G42; S = G39, G41; R13–R15 need a device (`runtime-acceptance.sh --app`).
+**1.6.0 addendum**: A = G34–G38, G40, G42; S = G39, G41; R13–R16 need a device (`runtime-acceptance.sh --app`).
 
 ---
 

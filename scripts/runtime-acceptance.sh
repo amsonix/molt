@@ -200,6 +200,12 @@ else
     *fogbench=*) ok "解密单次成本已测（$(printf '%s' "$log" | grep -o 'fogbench=[0-9]*ns' | tail -1)）" ;;
     *) diagnostic; fail "没有解密成本基准日志（fogbench=）" ;;
   esac
+  # per-site key：同明文命中 perSitePatterns 的多个站点各自解密，运行时语义必须一致。
+  case "$log" in
+    *perseite=ok*) ok "per-site key 站点解密正确（perseite=ok）" ;;
+    *perseite=bad*) diagnostic; fail "per-site key 站点解密结果不对（perseite=bad）" ;;
+    *) diagnostic; fail "没有 per-site 探针日志（PerSiteFixture 是否被 keep？）" ;;
+  esac
   case "$log" in
     *const=ok:constant-field-value-24680*) ok "static final String 初值在真机解回明文（const=ok）" ;;
     *const=bad:*) diagnostic; fail "字段读到了但内容不对——<clinit> 还原没生效（const=bad）" ;;

@@ -108,6 +108,10 @@ molt {
     allowUnsignedOutput.set(true)
     syncBaselineProfile.set(false)
     stringEncrypt.enabled.set(true)
+    // 固定主密钥：sample 必须可复现（G9/G22）；也覆盖显式 stringEncrypt.key 路径。
+    stringEncrypt.key.set('6a09e667f3bcc908b2fb1366ea957d3e')
+    // 1.6 per-site key 夹具：同一明文命中 pattern 的每个站点各用独立 key。
+    stringEncrypt.perSitePatterns.set(['per-site-probe'])
     dexPerturb.enabled.set(true)
     dexPerturb.intensity.set("medium")
     // 验收开关：默认全开；-PnoControlFlow 关闭、-PobfuscateAttrNames 打开 attr 改名。

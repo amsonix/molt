@@ -27,3 +27,10 @@
     public static int sum(int);
     public static int classify(int);
 }
+
+# per-site key 夹具：方法必须活到字符串加密阶段（否则两处相同明文被 R8 合并，测不到 per-site）。
+-keep class com.example.shell.sample.PerSiteFixture {
+    public static java.lang.String first();
+    public static java.lang.String second();
+    public static boolean ok();
+}

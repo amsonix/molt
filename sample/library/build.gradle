@@ -46,6 +46,7 @@ molt {
     allowUnsignedOutput.set(true)
     syncBaselineProfile.set(false)
     stringEncrypt.enabled.set(true)
+    stringEncrypt.key.set('6a09e667f3bcc908b2fb1366ea957d3e')
     dexPerturb.enabled.set(true)
     dexPerturb.intensity.set("medium")
     assetsEncrypt.enabled.set(true)

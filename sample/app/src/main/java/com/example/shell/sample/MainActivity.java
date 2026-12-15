@@ -57,6 +57,9 @@ public class MainActivity extends Activity {
         long fogNs = System.nanoTime() - fogStart;
         android.util.Log.i(TAG, "fogbench=" + (fogNs / 20000) + "ns acc=" + fogAcc);
 
+        // 1.6 per-site key 夹具：pattern 命中的同一明文在三处以不同 key 加密，运行时都必须解回。
+        android.util.Log.i(TAG, "perseite=" + (PerSiteFixture.ok() ? "ok" : "bad"));
+
         // flatten 语义夹具（被 keep 住，R8 不会内联掉 → 必然被 dex 层平坦化）。
         int fl1 = FlattenProbe.sum(5);
         int fl2 = FlattenProbe.classify(7);
