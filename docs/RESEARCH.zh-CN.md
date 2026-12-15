@@ -35,7 +35,7 @@
 | 22 | 双 XOR share / 多 region dispatcher | **部分实施**（双 XOR share 已做，D2；多 region 待定） | 【二手】 |
 | 23 | VMP / native / RASP / 反调试 / 动态加载 | **否决** | 【文档】 |
 | 24 | LLM 驱动 CFF 去混淆正在出现 | **采纳** | 【论文】 |
-| 25 | 最终产物应重解析校验（寄存器/分支/payload/handler/try range） | **采纳** | 【文档】 |
+| 25 | 最终产物应重解析校验（寄存器/分支/payload/handler/try range） | **已实施**（12-15：`DexStructureVerifier`，见 §6.1） | 【文档】 |
 | 26 | AGP 9.0 `optimized resource shrinking` / 9.1 `repackageclasses` 与 molt 的交互 | **待定** | 【文档】+【推断】 |
 | 27 | 公开证据不支持"商业工具普遍做 post-R8 DEX 平坦化"（class 层 CFF 才是被证据支持的路径） | **采纳**（§8.1） | 【文档】+【论文】 |
 | 28 | 白盒不是字面量加密的缺失门槛（DexGuard 无白盒字符串加密证据；更高门槛是 native/动态加载） | **采纳**（§8.2） | 【文档】+【二手】 |
@@ -289,8 +289,13 @@ Quarkslab《Practical Android Software Protection in the Wild》（2025，约 **
 ### 6.1 【采纳】产物结构验证
 
 DexCfgObfuscator 在改写后**重新解析最终 DEX**，校验寄存器、分支、payload、handler、try range。
-molt 目前只验证"能序列化成 dex"，粒度偏粗。dex 层改写（尤其 flatten）必须补这一层，
+molt 当时只验证"能序列化成 dex"，粒度偏粗。dex 层改写（尤其 flatten）必须补这一层，
 否则错误只会在 ART 校验期暴露。
+
+**12-15 已落地**：`DexStructureVerifier` + `DexBinaryPatchWriter` 写出后重新解析——
+寄存器 < registers_size、分支/switch/fill-array-data 目标在指令边界、switch payload 4 字节对齐、
+switch 元素目标、try/handler 边界、registers_size ≥ 参数寄存器数。sample（604 个方法）通过、
+真机验收通过。**它不替代 ART 类型验证**：汇合点的类型合并仍只能在真机暴露。
 
 ---
 
@@ -486,10 +491,9 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 
 ### 7.1 推荐但尚未实现（12-15 核对）
 
-按"调研已采纳/明确推荐、代码里还没有"筛（已核对代码路径）：
+按"调研已采纳/明确推荐、代码里还没有"筛（已核对代码路径）。**12-15 已补：产物 DEX 结构重解析校验（§6.1）**。
 
 **工程化 / 可证明性**
-- **产物 DEX 结构重解析校验**（寄存器、分支、payload、handler、try range）——§6.1 采纳、状态表 #25。现在只验证"能序列化成 dex"。这是 DEX 改写的通用安全网，也是重开 DEX 平坦化的前置。
 - **门禁的 `gate=fail|warn|off` + 分层报告**（warn 记 `PASS_WITH_WARNINGS`，发布脚本检查）——R2 §2.5 采纳；现在只有 `failOnConstantValueLeak` 布尔 + warning。
 - **门禁增量证据**：每次跑、按内容哈希复用/校验（不靠 Gradle UP-TO-DATE）——R2 §2.6 采纳；现在没有按内容哈希的证据复用。
 - **retrace 辅助任务**（`retrace<Variant>DexStackTrace`，复用 R8 mapping）——DexCfgObfuscator 参照、R1 §1.4；molt 只有 keepattributes 提示，没有注册任务。

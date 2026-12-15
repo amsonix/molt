@@ -176,7 +176,19 @@ final class DexBinaryPatchWriter {
                         + metadataResidual.stream().limit(5).reduce((x, y) -> x + ", " + y).orElse(""));
             }
         }
-        return store.getData();
+        byte[] output = store.getData();
+        // 写完的 DEX 重新解析做结构校验（寄存器、分支目标、payload、try/handler 边界）。
+        // 这不是 ART 类型验证——类型合并仍只能在真机暴露；但结构错误可以在构建期拦下。
+        DexStructureVerifier.Result verification = DexStructureVerifier.INSTANCE.verify(output);
+        if (!verification.getVerified()) {
+            throw new IllegalStateException("molt: 输出 DEX 结构校验失败（"
+                    + verification.getIssues().size() + " 处）: "
+                    + verification.getIssues().stream().limit(5).reduce((x, y) -> x + "; " + y).orElse(""));
+        }
+        if (log != null) {
+            log.info("molt: DEX 结构校验通过（" + verification.getMethods() + " 个方法）");
+        }
+        return output;
     }
 
     private static boolean containsAssetsEncryptableClass(
