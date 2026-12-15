@@ -40,6 +40,9 @@
 | 27 | 公开证据不支持"商业工具普遍做 post-R8 DEX 平坦化"（class 层 CFF 才是被证据支持的路径） | **采纳**（§8.1） | 【文档】+【论文】 |
 | 28 | 白盒不是字面量加密的缺失门槛（DexGuard 无白盒字符串加密证据；更高门槛是 native/动态加载） | **采纳**（§8.2） | 【文档】+【二手】 |
 | 29 | 旧实现的默认 `seed` = `applicationId.hashCode()`、`deriveKey` 4×16-bit → 密钥可从包名推导 | **已解决**（12-15，见 §6.8） | 【实测】 |
+| 30 | 字符串加密自检三态 + 报告 + 证据复用 | **已实施**（12-15：`leakGate` / `string-gate-report.txt`） | 【文档】 |
+| 31 | retrace 辅助任务（复用 AGP 自带 R8 Retrace） | **已实施**（12-15：`retrace<Variant>DexStackTrace`） | 【实测】 |
+| 32 | per-site key 选择（`stringEncrypt.perSitePatterns`） | **已实施**（12-15） | 【实测】 |
 
 ---
 
@@ -491,17 +494,12 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 
 ### 7.1 推荐但尚未实现（12-15 核对）
 
-按"调研已采纳/明确推荐、代码里还没有"筛（已核对代码路径）。**12-15 已补：产物 DEX 结构重解析校验（§6.1）**。
+按"调研已采纳/明确推荐、代码里还没有"筛（已核对代码路径）。**12-15 已补**：产物 DEX 结构重解析校验（§6.1）、
+门禁三态 + 报告 + 证据复用（`leakGate`）、retrace 任务、per-site key（`perSitePatterns`）。以下只剩未做项。
 
 **工程化 / 可证明性**
-- **门禁的 `gate=fail|warn|off` + 分层报告**（warn 记 `PASS_WITH_WARNINGS`，发布脚本检查）——R2 §2.5 采纳；现在只有 `failOnConstantValueLeak` 布尔 + warning。
-- **门禁增量证据**：每次跑、按内容哈希复用/校验（不靠 Gradle UP-TO-DATE）——R2 §2.6 采纳；现在没有按内容哈希的证据复用。
-- **retrace 辅助任务**（`retrace<Variant>DexStackTrace`，复用 R8 mapping）——DexCfgObfuscator 参照、R1 §1.4；molt 只有 keepattributes 提示，没有注册任务。
 - **覆盖率 / 体积 CI gate**——首轮调研（§9.2）；未做。
 - **R8 配置分析器反馈回路 / full mode 开关自查**——首轮调研（§9.2）；未做。
-
-**字符串**
-- **per-site key（≤5% 高价值字符串）**——R3 §3.1 采纳；per-class 已做（§6.8），per-site 未做。需先看 R4 的真实工程数据。
 
 **控制流（class 层 CFF / DEX 层）**
 - **多 region dispatcher**——D2 的 C 项；未做、收益未验证。

@@ -132,6 +132,9 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     abstract val stringEncryptKeepStrings: ListProperty<String>
 
     @get:Input
+    abstract val stringEncryptPerSitePatterns: ListProperty<String>
+
+    @get:Input
     abstract val fogDescriptor: Property<String>
 
     @get:Input
@@ -773,6 +776,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
                 projectPackagePrefixes = prefixes,
                 excludeClassPatterns = stringEncryptExcludePatterns.get(),
                 keepStrings = stringEncryptKeepStrings.get().map(::Regex),
+                perSitePatterns = stringEncryptPerSitePatterns.getOrElse(emptyList()),
             )
         } else {
             null

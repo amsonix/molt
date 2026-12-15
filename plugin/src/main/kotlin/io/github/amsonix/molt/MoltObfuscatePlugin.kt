@@ -277,6 +277,33 @@ class MoltObfuscatePlugin : Plugin<Project> {
                             resolveProjectPackagePrefixes(extension, applicationId)
                         },
                     )
+                    // 栈还原任务：复用 AGP 运行时里的 R8 retrace，不引入额外 r8 依赖。
+                    project.tasks.register(
+                        "retrace${variantCapitalizedName(variant.name)}DexStackTrace",
+                        MoltRetraceTask::class.java,
+                    ) {
+                        description = "按 R8 mapping 还原堆栈（含内联帧）；" +
+                            "输入放 build/molt/retrace/${variant.name}/stacktrace.txt 或用 -Pmolt.stacktrace=<file>"
+                        mappingFile.set(r8Mapping)
+                        stackTraceFile.set(
+                            project.layout.file(
+                                project.provider {
+                                    val override = project.providers.gradleProperty("molt.stacktrace").orNull
+                                    if (override != null) {
+                                        java.io.File(override)
+                                    } else {
+                                        java.io.File(
+                                            project.layout.buildDirectory.get().asFile,
+                                            "molt/retrace/${variant.name}/stacktrace.txt",
+                                        )
+                                    }
+                                },
+                            ),
+                        )
+                        retracedFile.set(
+                            project.layout.buildDirectory.file("molt/retrace/${variant.name}/retraced.txt"),
+                        )
+                    }
                 },
             )
         }

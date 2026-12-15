@@ -596,6 +596,10 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
     @get:Input
     abstract val failOnConstantValueLeak: Property<Boolean>
 
+    /** 字符串加密自检门禁档位：fail / warn / off（见 stringEncrypt.leakGate）。 */
+    @get:Input
+    abstract val stringEncryptGate: Property<String>
+
     @get:Input
     abstract val stringEncryptEnabled: Property<Boolean>
 
@@ -854,6 +858,8 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
             logger = logger,
             failOnConstantValueLeak = failOnConstantValueLeak.get(),
             stringEncryptEnabled = stringEncryptEnabled.get(),
+            gate = stringEncryptGate.get(),
+            manifestFile = stringEncryptManifest.orNull?.asFile,
         )
         logger.lifecycle("$name: apk=$outputApk")
     }
@@ -1090,61 +1096,147 @@ internal fun warnIfStringEncryptionLeaks(
     logger: org.gradle.api.logging.Logger,
     failOnConstantValueLeak: Boolean = false,
     stringEncryptEnabled: Boolean = false,
+    gate: String = "warn",
+    manifestFile: File? = null,
 ) {
+    val requested = gate.lowercase()
+    if (requested == "off") {
+        logger.lifecycle("molt: 字符串加密自检 gate=off——跳过")
+        return
+    }
+    if (requested != "warn" && requested != "fail") {
+        logger.warn("molt: 未知的 leakGate=$gate（应为 fail|warn|off），按 warn 处理")
+    }
+    val mode = if (requested == "fail") "fail" else "warn"
+    val shouldFail = failOnConstantValueLeak || mode == "fail"
+    val reportFile = manifestFile?.absoluteFile?.parentFile?.resolve("string-gate-report.txt")
+    val evidence = if (manifestFile != null && manifestFile.isFile) {
+        stringGateEvidence(apk, manifestFile, shouldFail)
+    } else {
+        null
+    }
+    // 证据复用：manifest 与最终 classes*.dex 都没变时跳过重扫。上一次是 FAIL 时不复用
+    // （否则同一组输入第二次会被静默放过）。
+    if (evidence != null && reportFile != null && reportFile.isFile) {
+        val lines = reportFile.readLines(Charsets.UTF_8)
+        val previousEvidence = lines.firstOrNull { it.startsWith("evidence=") }?.removePrefix("evidence=")
+        val previousStatus = lines.firstOrNull { it.startsWith("status=") }?.removePrefix("status=")
+        if (previousEvidence == evidence && previousStatus != "FAIL") {
+            logger.lifecycle("molt: 字符串加密自检证据复用（manifest 与 classes*.dex 未变），跳过重扫")
+            return
+        }
+    }
+
+    val failures = ArrayList<String>()
+    val warnings = ArrayList<String>()
+    var result: io.github.amsonix.molt.internal.bundle.StringEncryptionLeakCheck.Result? = null
+    var hasFindings = false
+
     if (manifest.isEmpty) {
         // 盲区：门禁比的正是这份清单。任务没跑、或包前缀一个类都没匹配上时，清单为空，
         // 门禁无从判断——却是"字符串加密开着但什么都没发生"最典型的样子。
         if (stringEncryptEnabled) {
+            hasFindings = true
             val message = "molt: 字符串加密已启用，但自检清单为空——加密任务可能没执行，" +
                 "或 projectPackagePrefixes 没匹配到任何类。\n" +
                 "      这种状态下门禁无从判断（它比对的是清单里的明文摘要），构建不会报错。\n" +
                 "      排查：确认构建输出里有 moltObfuscateStringEncrypt* 任务的 " +
                 "visited/encrypted 日志且 encrypted 非 0；确认 projectPackagePrefixes 覆盖你的包名。"
-            if (failOnConstantValueLeak) throw org.gradle.api.GradleException(message)
-            logger.warn(message)
+            failures += message
+            warnings += message
         }
-        return
-    }
-    val result = io.github.amsonix.molt.internal.bundle.StringEncryptionLeakCheck.inspect(apk, manifest)
-    if (result.isClean) {
-        logger.lifecycle(
-            "molt: 字符串加密自检：${manifest.size} 条已加密明文均未在产物中残留" +
-                "（扫描 ${result.scanned} 条字符串）",
-        )
     } else {
-        logger.lifecycle(
-            "molt: 字符串加密自检：${manifest.size} 条已加密明文中，${result.leakedDigests.size} 条仍能在产物" +
-                "中找到明文（扫描 ${result.scanned} 条）。\n" +
-                "      其中 ${result.leakedFromStaticValues} 条来自 static_values，" +
-                "${result.leakedFromOther} 条来自其他位置（通常是加密范围外的类里的同值副本）。\n" +
-                "      其中走 ConstantValue 通道的 ${result.constantValueLeaks} 条有副本" +
-                "（仍留在 static_values 里的 ${result.constantValueStillInStaticValues} 条是通道失效）。",
-        )
-        // 只有数字看不出该不该扩加密范围：39 条散在 39 个类，和堆在 2 个类，处理方式完全不同。
-        if (result.leakedByClass.isNotEmpty()) {
-            val top = result.leakedByClass.entries.joinToString("，") { "${it.key}×${it.value}" }
-            logger.lifecycle("      残留分布（出现次数最多的 ${result.leakedByClass.size} 个类）：$top")
+        val computed = io.github.amsonix.molt.internal.bundle.StringEncryptionLeakCheck.inspect(apk, manifest)
+        result = computed
+        if (computed.isClean) {
+            logger.lifecycle(
+                "molt: 字符串加密自检：${manifest.size} 条已加密明文均未在产物中残留" +
+                    "（扫描 ${computed.scanned} 条字符串）",
+            )
+        } else {
+            hasFindings = true
+            logger.lifecycle(
+                "molt: 字符串加密自检：${manifest.size} 条已加密明文中，${computed.leakedDigests.size} 条仍能在产物" +
+                    "中找到明文（扫描 ${computed.scanned} 条）。\n" +
+                    "      其中 ${computed.leakedFromStaticValues} 条来自 static_values，" +
+                    "${computed.leakedFromOther} 条来自其他位置（通常是加密范围外的类里的同值副本）。\n" +
+                    "      其中走 ConstantValue 通道的 ${computed.constantValueLeaks} 条有副本" +
+                    "（仍留在 static_values 里的 ${computed.constantValueStillInStaticValues} 条是通道失效）。",
+            )
+            // 只有数字看不出该不该扩加密范围：39 条散在 39 个类，和堆在 2 个类，处理方式完全不同。
+            if (computed.leakedByClass.isNotEmpty()) {
+                val top = computed.leakedByClass.entries.joinToString("，") { "${it.key}×${it.value}" }
+                logger.lifecycle("      残留分布（出现次数最多的 ${computed.leakedByClass.size} 个类）：$top")
+            }
+            warnings += "molt: 字符串加密自检：${computed.leakedDigests.size} 条已加密明文仍在产物中"
+        }
+        // 新通道引入的新风险：R8 若把 ConstantValue 传播到读取点，运行时读到的是密文。
+        // 正常这里必须一直是 0（密文只该出现在字段初值和 <clinit> 的解密入参里）。
+        if (computed.cipherOutsideClinit > 0) {
+            val message = "molt: ConstantValue 的密文出现在 <clinit> 之外的 ${computed.cipherOutsideClinit} 处——" +
+                "R8 很可能把字段初值传播到了读取点，运行时会读到密文而不是明文。\n" +
+                "      出现位置：" + computed.cipherLocations.entries.joinToString("，") { "${it.key}×${it.value}" } + "\n" +
+                "      排查：确认这些位置是 R8 的常量传播（读到的会是密文）还是类合并把 <clinit> 搬了地方；" +
+                "必要时对相关字段加 keep 规则阻止常量传播。"
+            failures += message
+            warnings += message
+        }
+        // 这条不是覆盖率问题：加密端已经认定该字段的初值要被换掉，产物里却还能按初值读到——
+        // 只能是通道没运行。D4 上一版就是这样绿着过的，所以给它一个能拦住构建的判定。
+        if (computed.constantValueStillInStaticValues > 0) {
+            val message = "molt: ConstantValue 通道没有生效——${computed.constantValueStillInStaticValues} 条" +
+                "本该被加密的 `static final String` 初值仍留在产物的 static_values 里。\n" +
+                "      常见原因：实现写在了不再执行的层、类被过滤掉、或 R8 把字段又还原成了常量。\n" +
+                "      排查：在产物 dex 里找该字段的 ConstantValue；确认它有 <clinit> 且调用了 Fog.d。"
+            failures += message
+            warnings += message
         }
     }
-    // 新通道引入的新风险：R8 若把 ConstantValue 传播到读取点，运行时读到的是密文。
-    // 正常这里必须一直是 0（密文只该出现在字段初值和 <clinit> 的解密入参里）。
-    if (result.cipherOutsideClinit > 0) {
-        val message = "molt: ConstantValue 的密文出现在 <clinit> 之外的 ${result.cipherOutsideClinit} 处——" +
-            "R8 很可能把字段初值传播到了读取点，运行时会读到密文而不是明文。\n" +
-            "      出现位置：" + result.cipherLocations.entries.joinToString("，") { "${it.key}×${it.value}" } + "\n" +
-            "      排查：确认这些位置是 R8 的常量传播（读到的会是密文）还是类合并把 <clinit> 搬了地方；" +
-            "必要时对相关字段加 keep 规则阻止常量传播。"
-        if (failOnConstantValueLeak) throw org.gradle.api.GradleException(message)
-        logger.warn(message)
+    if (!shouldFail) warnings.forEach { logger.warn(it) }
+
+    val failing = shouldFail && failures.isNotEmpty()
+    val status = when {
+        failing -> "FAIL"
+        hasFindings || failures.isNotEmpty() -> "PASS_WITH_WARNINGS"
+        else -> "PASS"
     }
-    // 这条不是覆盖率问题：加密端已经认定该字段的初值要被换掉，产物里却还能按初值读到——
-    // 只能是通道没运行。D4 上一版就是这样绿着过的，所以给它一个能拦住构建的判定。
-    if (result.constantValueStillInStaticValues > 0) {
-        val message = "molt: ConstantValue 通道没有生效——${result.constantValueStillInStaticValues} 条" +
-            "本该被加密的 `static final String` 初值仍留在产物的 static_values 里。\n" +
-            "      常见原因：实现写在了不再执行的层、类被过滤掉、或 R8 把字段又还原成了常量。\n" +
-            "      排查：在产物 dex 里找该字段的 ConstantValue；确认它有 <clinit> 且调用了 Fog.d。"
-        if (failOnConstantValueLeak) throw org.gradle.api.GradleException(message)
-        logger.warn(message)
+    if (reportFile != null) {
+        reportFile.parentFile?.mkdirs()
+        reportFile.writeText(buildString {
+            appendLine("status=$status")
+            appendLine("gate=$mode")
+            appendLine("evidence=${evidence ?: "unknown"}")
+            appendLine("stringEncryptEnabled=$stringEncryptEnabled")
+            appendLine("manifestEntries=${manifest.size}")
+            result?.let { r ->
+                appendLine("scanned=${r.scanned}")
+                appendLine("leaked=${r.leakedDigests.size}")
+                appendLine("constantValueLeaks=${r.constantValueLeaks}")
+                appendLine("cipherOutsideClinit=${r.cipherOutsideClinit}")
+                appendLine("constantValueStillInStaticValues=${r.constantValueStillInStaticValues}")
+            }
+        })
     }
+    if (failing) throw org.gradle.api.GradleException(failures.joinToString("\n"))
+}
+
+/** 门禁证据 key：manifest 内容 + 最终 classes*.dex 内容 + 失败档位 + 工具版本。 */
+private fun stringGateEvidence(apk: File, manifestFile: File, shouldFail: Boolean): String {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    digest.update("molt-string-gate-v1".toByteArray(Charsets.UTF_8))
+    digest.update((if (shouldFail) "fail" else "warn").toByteArray(Charsets.UTF_8))
+    digest.update(manifestFile.readBytes())
+    val dexPattern = Regex("""classes[0-9]*\.dex""")
+    java.util.zip.ZipFile(apk).use { zip ->
+        val names = zip.entries().asSequence()
+            .filter { !it.isDirectory && dexPattern.matches(it.name) }
+            .map { it.name }
+            .sorted()
+            .toList()
+        for (name in names) {
+            digest.update(name.toByteArray(Charsets.UTF_8))
+            zip.getInputStream(zip.getEntry(name)).use { digest.update(it.readBytes()) }
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
 }

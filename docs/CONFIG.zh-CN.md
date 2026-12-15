@@ -232,8 +232,29 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 | `keepStrings` | `List<String>` | 空 | 字符串内容正则白名单，命中的字符串保持明文 | — |
 | `decryptVariants` | `Int` | `4` | 解密入口数量（`d0..dN-1`），调用点按密文哈希分配。hook 单个入口最多拿到最大一档（sample 观测：33 条去重明文的 30–36%，随随机 key 变动） | — |
 | `key` | `String` | 未设置 → 每次构建随机 | 128-bit 主密钥（32 位十六进制）。显式设置才能在 CI 复现产物；未设置会打 warning | — |
+| `perSitePatterns` | `List<String>` | 空 | 命中正则的每个**站点**用独立 key（KDF(类 key, 站点序号)）；密文互不相同、失去该串的跨站点/跨类去重。只给少量高价值串用 | — |
+| `leakGate` | `String` | `warn` | 自检门禁：`fail` / `warn` / `off`。报告写到 `string-gate-report.txt`（含 `status=PASS/PASS_WITH_WARNINGS/FAIL` 与 `evidence`）；证据未变时跳过重扫。旧的 `molt.failOnConstantValueLeak=true` 等价 `fail` | — |
 
 密钥由 `stringEncrypt.key` 派生（每类一份）；同明文同类同密文、跨类不同密文。**复现产物需显式设置 `stringEncrypt.key`**（未设置时每次构建随机）。`seed` 只影响类名/其它随机化。注意：开启 Crashlytics 时每次构建的 mapping file id 不同，产物不可字节级复现（见 README 注意事项 8）。
+
+**per-site key。** `perSitePatterns` 命中的字符串按**站点**用独立 key（`KDF(类 key, 站点序号)`）：
+每个站点的密文都不同、跨站点/跨类去重消失；建议只给少数高价值串（token、协议字段）用。
+未命中的仍用类 key，保留类内去重。
+
+**门禁与证据。** `leakGate` 控制字符串自检：`fail`（通道级问题让构建失败）、`warn`（默认，只告警）、
+`off`（跳过）。报告写到 manifest 同目录的 `string-gate-report.txt`，含
+`status=PASS|PASS_WITH_WARNINGS|FAIL`、各项计数和 `evidence=<sha256>`；manifest 与最终
+`classes*.dex` 哈希未变时直接复用（跳过重扫）。`molt.failOnConstantValueLeak=true` 等价于 `fail`。
+
+## retrace 栈还原任务
+
+每个 app variant 注册一个 `retrace<Variant>DexStackTrace` 任务（如 `retraceGoogleReleaseDexStackTrace`）：
+读该 variant 的 R8 mapping，把崩溃堆栈还原（含内联帧）。实现复用 AGP 运行时里自带的 R8 Retrace，
+不额外引入 r8 依赖。
+
+用法：把堆栈放进 `build/molt/retrace/<variant>/stacktrace.txt`（或 `-Pmolt.stacktrace=<file>`），
+运行 `./gradlew :app:retrace<Variant>DexStackTrace`；输出在 `build/molt/retrace/<variant>/retraced.txt`。
+未开 `minifyEnabled`（没有 mapping）或输入缺失时任务给出明确错误。
 
 ## `assetsProtect { }`
 

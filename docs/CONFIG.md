@@ -232,6 +232,16 @@ Class-file-stage string encryption (pre-R8, ASM): an `LDC` string is replaced wi
 
 **Ciphertext format: `[4-char nonce][cipher chars]`.** The 4-char prefix is a **nonce** (derived from the class key, the plaintext hash and the channel domain), not a key. UTF-16 code units are split into 2 bytes, XORed with a **ChaCha20** stream and chained forward (`c[i] = p[i] ^ ks[i] ^ c[i-1]`, so one flipped byte breaks everything after it), then packed back into chars — total length is unchanged. The generated decryptor entry has the signature `dN(String cipher, String classKeyHex)`.
 
+**Per-site keys.** Strings matching `perSitePatterns` use an independent key per **site**
+(`KDF(class key, site index)`): every site's ciphertext differs, and cross-site/cross-class dedup
+is lost; use only for a few high-value strings. Non-matching strings still use the class key.
+
+**Gate and evidence.** `leakGate` controls the string self-check: `fail` (channel-level findings fail
+the build), `warn` (default, log only), `off` (skip). The report goes to `string-gate-report.txt`
+next to the manifest, with `status=PASS|PASS_WITH_WARNINGS|FAIL`, counts, and `evidence=<sha256>`;
+when the manifest and final `classes*.dex` hashes are unchanged the evidence is reused (scan skipped).
+`molt.failOnConstantValueLeak=true` is equivalent to `fail`.
+
 **Key model (since 12-15).**
 - `stringEncrypt.key` is a 128-bit master key (32 hex chars). **When unset, a random key is generated per build** (with a warning; artifacts are not reproducible). Previously the key was derived from `seed`, whose default is `applicationId.hashCode()` (public), and `deriveKey` only had 4×16-bit entropy — the key was computable from the package name.
 - One key per class: `classKey = SHA-256(masterKey ‖ className)` first 16 bytes, then SHA-256-expanded to the 32-byte ChaCha20 key. Call sites pass the expanded key (a 64-hex-char constant); **the master key never enters the dex**. One class's key does not reveal another's or the master key.
@@ -266,6 +276,17 @@ cipher. `molt.failOnConstantValueLeak=true` turns the two channel-level findings
 | `decryptVariants` | `Int` | `4` | Number of decrypt entry points (`d0..dN-1`), call sites assigned by ciphertext hash. Hooking one entry yields at most the largest bucket (sample: 40% of 27 distinct plaintexts) | — |
 
 Key is derived from `seed`; identical plaintexts produce identical ciphertexts (string-pool dedup preserved). Note: with Crashlytics enabled, per-build mapping file ids make builds non-byte-reproducible (see README note 8).
+
+## retrace task
+
+Every app variant registers `retrace<Variant>DexStackTrace` (e.g. `retraceGoogleReleaseDexStackTrace`):
+it reads the variant's R8 mapping and retraces a crash stack (including inlined frames). It reuses the
+R8 Retrace shipped with AGP at runtime; no extra r8 dependency is added.
+
+Usage: put the stack trace in `build/molt/retrace/<variant>/stacktrace.txt` (or pass
+`-Pmolt.stacktrace=<file>`), then run `./gradlew :app:retrace<Variant>DexStackTrace`; the output is
+`build/molt/retrace/<variant>/retraced.txt`. Missing mapping (no minify) or missing input produces a
+clear error.
 
 ## `assetsProtect { }`
 

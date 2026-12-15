@@ -378,6 +378,14 @@ abstract class StringEncryptExtension @Inject constructor(
     val keepStrings: ListProperty<String> = project.objects.listProperty(String::class.java)
 
     /**
+     * 走 **per-site key** 的字符串内容正则（R3：≤5% 高价值串）。
+     *
+     * 匹配的每个**站点**用独立 key（KDF(类 key, 站点序号)），密文互不相同，跨站点/跨类去重
+     * 都消失；不匹配的仍用类 key（保留类内去重）。默认空 = 不启用。代价是每站多一份 key 常量。
+     */
+    val perSitePatterns: ListProperty<String> = project.objects.listProperty(String::class.java)
+
+    /**
      * 字符串加密**主密钥**（32 位十六进制 = 16 字节，128-bit）。
      *
      * 不设置时每次构建随机生成——**产物不可复现**。CI 里要可复现请显式固定它。
@@ -395,6 +403,16 @@ abstract class StringEncryptExtension @Inject constructor(
      * 与调用端必须同一个值**，算错就是全应用 `NoSuchMethodError`——已真机验证。
      */
     val decryptVariants: Property<Int> = project.objects.property(Int::class.java).convention(4)
+
+    /**
+     * 字符串加密自检的**门禁档位**：`fail` | `warn` | `off`（默认 `warn`）。
+     *
+     * `fail`：通道级失败（空清单、ConstantValue 失效、密文被传播到 `<clinit>` 外）让构建失败；
+     * `warn`：只告警；`off`：完全跳过自检。报告写到 `string-gate-report.txt`
+     * （`PASS` / `PASS_WITH_WARNINGS` / `FAIL`），发布脚本可检查该字段。
+     * 旧的 `molt.failOnConstantValueLeak=true` 等价于 `fail`。
+     */
+    val leakGate: Property<String> = project.objects.property(String::class.java).convention("warn")
 }
 
 abstract class StringEncryptVariantOverrideExtension @Inject constructor(

@@ -175,6 +175,26 @@ class StringFogStrengthTest {
         )
     }
 
+    /** per-site key：同一个类里不同站点用不同 key，确定性且不跨类复用。 */
+    @Test
+    fun perSiteKeysAreDistinctAndDeterministic() {
+        val key0 = StringEncryptor.siteKey(classKey, 0)
+        val key1 = StringEncryptor.siteKey(classKey, 1)
+        assertFalse("不同站点应得到不同 key", key0.contentEquals(key1))
+        assertTrue(
+            "同一站点应得到同一 key",
+            StringEncryptor.chachaKeyHex(key0) == StringEncryptor.chachaKeyHex(StringEncryptor.siteKey(classKey, 0)),
+        )
+        assertFalse(
+            "站点 key 不应等于类 key",
+            StringEncryptor.chachaKeyHex(key0) == StringEncryptor.chachaKeyHex(classKey),
+        )
+        assertFalse(
+            "同一明文用不同站点 key 加密应得到不同密文",
+            StringEncryptor.encrypt("per-site secret", key0) == StringEncryptor.encrypt("per-site secret", key1),
+        )
+    }
+
     /** seed 只影响 Fog 类名/入口命名，不再决定密钥。 */
     @Test
     fun seedOnlyAffectsFogClassNameNotKey() {

@@ -95,6 +95,7 @@ internal object MoltObfuscateAarPackageWiring {
             )
             stringEncryptExcludePatterns.set(extension.stringEncrypt.excludePatterns)
             stringEncryptKeepStrings.set(extension.stringEncrypt.keepStrings)
+            stringEncryptPerSitePatterns.set(extension.stringEncrypt.perSitePatterns)
             fogDescriptor.set(
                 io.github.amsonix.molt.internal.transform.StringEncryptor.fogDescriptor(namespace, seed),
             )

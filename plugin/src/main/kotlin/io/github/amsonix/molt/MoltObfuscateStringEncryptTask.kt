@@ -59,6 +59,10 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
     @get:Input
     abstract val keepStrings: ListProperty<String>
 
+    /** 命中则走 per-site key 的字符串正则（默认空）。 */
+    @get:Input
+    abstract val perSitePatterns: ListProperty<String>
+
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val inputJars: ListProperty<RegularFile>
@@ -88,6 +92,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
             excludeClassPatterns = excludeClassPatterns.getOrElse(emptyList()),
             keepStrings = keepStrings.getOrElse(emptyList()).map(::Regex),
             decryptVariants = decryptVariants.get().coerceIn(1, 64),
+            perSitePatterns = perSitePatterns.getOrElse(emptyList()),
         )
         val output = outputJar.get().asFile
         output.parentFile.mkdirs()
@@ -98,6 +103,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
         val plaintextCounts = linkedMapOf<String, Int>()
         val entryPlaintexts = linkedMapOf<String, MutableSet<String>>()
         val plaintexts = linkedSetOf<String>()
+        val perSiteEncryptions = IntArray(1)
         // 其中来自 ConstantValue 通道的那部分：门禁要能单独判定这条通道是否真的生效。
         val constants = linkedSetOf<String>()
         val constantCiphers = linkedSetOf<String>()
@@ -114,7 +120,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
                     val name = f.relativeTo(dir.asFile).path.replace(File.separatorChar, '/')
                     visited++
                     val bytes = f.readBytes()
-                    val transformed = transformClass(name, bytes, config, plaintexts, constants, constantCiphers, entryCounts, entryPlaintexts, plaintextCounts)
+                    val transformed = transformClass(name, bytes, config, plaintexts, constants, constantCiphers, entryCounts, entryPlaintexts, plaintextCounts, perSiteEncryptions)
                     if (!transformed.contentEquals(bytes)) encrypted++
                     write(name, transformed)
                 }
@@ -130,7 +136,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
                             return@forEach
                         }
                         visited++
-                        val transformed = transformClass(entry.name, bytes, config, plaintexts, constants, constantCiphers, entryCounts, entryPlaintexts, plaintextCounts)
+                        val transformed = transformClass(entry.name, bytes, config, plaintexts, constants, constantCiphers, entryCounts, entryPlaintexts, plaintextCounts, perSiteEncryptions)
                         if (!transformed.contentEquals(bytes)) encrypted++
                         write(entry.name, transformed)
                     }
@@ -150,7 +156,8 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
         manifest.writeText(lines.sorted().joinToString("\n"))
         logger.lifecycle(
             "molt: class 层字符串加密 visited=$visited encrypted=$encrypted " +
-                "distinct=${plaintexts.size} constants=${constants.size} manifest=${manifest.name}",
+                "distinct=${plaintexts.size} constants=${constants.size} perSite=${perSiteEncryptions[0]} " +
+                "manifest=${manifest.name}",
         )
         // "hook 一个解密方法能拿到多少明文"的判定口径：最大那一档的占比就是单点 hook 上限。
         val total = entryCounts.values.sum()
@@ -187,6 +194,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
         entryCounts: MutableMap<String, Int>,
         entryPlaintexts: MutableMap<String, MutableSet<String>>,
         plaintextCounts: MutableMap<String, Int>,
+        perSiteEncryptions: IntArray,
     ): ByteArray {
         val internalName = name.removeSuffix(".class")
         val enabled = StringEncryptor.shouldEncryptClass("L$internalName;", config)
@@ -202,6 +210,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
         constantCiphers += visitor.encryptedConstantCiphers
         visitor.decryptCallsByEntry.forEach { (entry, n) -> entryCounts.merge(entry, n, Int::plus) }
         visitor.plaintextCounts.forEach { (plain, n) -> plaintextCounts.merge(plain, n, Int::plus) }
+        perSiteEncryptions[0] += visitor.perSiteEncryptions
         visitor.plaintextsByEntry.forEach { (entry, values) ->
             entryPlaintexts.getOrPut(entry) { linkedSetOf() } += values
         }

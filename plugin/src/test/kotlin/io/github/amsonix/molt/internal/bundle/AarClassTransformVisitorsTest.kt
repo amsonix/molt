@@ -169,6 +169,53 @@ class AarClassTransformVisitorsTest {
         assertTrue("SWAP 之后应紧跟 POP：$opcodes", popIndex == swapIndex + 1)
     }
 
+    @Test
+    fun perSitePatternGivesEachOccurrenceItsOwnKey() {
+        val dir = Files.createTempDirectory("molt-aar-persite").toFile()
+        val input = File(dir, "in.jar")
+        JarOutputStream(input.outputStream().buffered()).use { jar ->
+            jar.putNextEntry(JarEntry("com/example/Secret.class"))
+            jar.write(twoSecretsClass())
+            jar.closeEntry()
+        }
+        val output = File(dir, "out.jar")
+        val config = StringEncryptionConfig(
+            fogDescriptor = StringEncryptor.fogDescriptor("com.example.lib", 7),
+            key = StringEncryptor.deriveKey(7),
+            encryptableR8Types = emptySet(),
+            projectPackagePrefixes = listOf("com.example."),
+            excludeClassPatterns = emptyList(),
+            keepStrings = emptyList(),
+            perSitePatterns = listOf("hello world"),
+        )
+        AarClassRenamer.rewriteJar(input, output, RenameMapping.fromForward(emptyMap()), stringEncrypt = config)
+
+        val ldcs = collectLdcStrings(readClass(output, "com/example/Secret.class"))
+        val classKey = StringEncryptor.classKey(config.key, "com/example/Secret")
+        // 只有两个站点：编号 0 / 1，各自加密一次。
+        val siteKeys = (0..1).map { StringEncryptor.siteKey(classKey, it) }
+        val decrypted = siteKeys.mapNotNull { key ->
+            ldcs.firstOrNull { StringEncryptor.decrypt(it, key) == PLAINTEXT }
+        }
+        assertEquals("两个站点应各用自己的 key 解出原文", 2, decrypted.size)
+        assertFalse("两处密文不应相同", decrypted[0] == decrypted[1])
+    }
+
+    private fun twoSecretsClass(): ByteArray {
+        val writer = ClassWriter(0)
+        writer.visit(V1_8, ACC_PUBLIC, "com/example/Secret", null, "java/lang/Object", null)
+        val method = writer.visitMethod(ACC_PUBLIC or ACC_STATIC, "secret", "()Ljava/lang/String;", null, null)
+        method.visitCode()
+        method.visitLdcInsn(PLAINTEXT)
+        method.visitInsn(org.objectweb.asm.Opcodes.POP)
+        method.visitLdcInsn(PLAINTEXT)
+        method.visitInsn(ARETURN)
+        method.visitMaxs(2, 0)
+        method.visitEnd()
+        writer.visitEnd()
+        return writer.toByteArray()
+    }
+
     private fun jarWithSecretClass(tag: String): Pair<File, File> {
         val dir = Files.createTempDirectory("molt-aar-visitors-$tag").toFile()
         val input = File(dir, "in.jar")

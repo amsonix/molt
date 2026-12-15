@@ -44,6 +44,8 @@ internal data class StringEncryptionConfig(
      * 这里默认仍是 1：JAR 通道的 `JarStringFog` 按 1 编译，改默认值会让它引用不存在的方法。
      */
     val decryptVariants: Int = 1,
+    /** 命中这些正则的字符串走 per-site key（默认空）。见 `StringEncryptExtension.perSitePatterns`。 */
+    val perSitePatterns: List<String> = emptyList(),
 )
 
 /**
@@ -166,13 +168,25 @@ internal object StringEncryptor {
         val md = java.security.MessageDigest.getInstance("SHA-256")
         md.update(keyBytes(master))
         md.update(classType.toByteArray(Charsets.UTF_8))
-        val digest = md.digest()
-        return IntArray(4) { i ->
-            (digest[i * 4].toInt() and 0xFF) or
-                ((digest[i * 4 + 1].toInt() and 0xFF) shl 8) or
-                ((digest[i * 4 + 2].toInt() and 0xFF) shl 16) or
-                ((digest[i * 4 + 3].toInt() and 0xFF) shl 24)
-        }
+        return keyFromDigest(md.digest())
+    }
+
+    /**
+     * 每**站点**一份 key：KDF(类 key, 站点序号)。同一明文的多次出现会各自加密成不同密文
+     * （per-site 模式只给少数高价值串用，代价是这几条失去去重）。
+     */
+    fun siteKey(classKey: IntArray, site: Int): IntArray {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        md.update(keyBytes(classKey))
+        md.update(("site:" + site).toByteArray(Charsets.UTF_8))
+        return keyFromDigest(md.digest())
+    }
+
+    private fun keyFromDigest(digest: ByteArray): IntArray = IntArray(4) { i ->
+        (digest[i * 4].toInt() and 0xFF) or
+            ((digest[i * 4 + 1].toInt() and 0xFF) shl 8) or
+            ((digest[i * 4 + 2].toInt() and 0xFF) shl 16) or
+            ((digest[i * 4 + 3].toInt() and 0xFF) shl 24)
     }
 
     private fun keyBytes(key: IntArray): ByteArray {

@@ -38,6 +38,18 @@ internal class StringEncryptVisitor(
     private var classKey: IntArray = config.key
     private var classKeyHex: String = ""
 
+    /** per-site 正则（匹配的字符串按站点用独立 key）。 */
+    private val perSiteRegexes = config.perSitePatterns.map(::Regex)
+
+    /** 本类已加密站点计数（给 per-site key 的站点序号用，确定但不跨类共享）。 */
+    private var siteIndex = 0
+
+    /** 走 per-site key 的加密次数（日志/测试用）。 */
+    var perSiteEncryptions = 0
+        private set
+
+    private data class ConstantTarget(val cipher: String, val keyHex: String)
+
     /**
      * 本类里**实际被加密**的明文。供"明文泄露自检"使用：门禁必须比对真正的选择集，
      * 而不是拿 [StringEncryptor.shouldEncrypt] 重新算一遍——那样既会命中密文
@@ -92,6 +104,7 @@ internal class StringEncryptVisitor(
         excludeClassPatterns = config.excludeClassPatterns,
         keepStrings = config.keepStrings,
         decryptVariants = config.decryptVariants,
+        perSitePatterns = config.perSitePatterns,
     )
 
     /**
@@ -104,7 +117,7 @@ internal class StringEncryptVisitor(
      * class 文件里字段先于方法出现，所以填完这个表之后 `visitMethod("<clinit>")`
      * 才会被调用，还原代码可以安全地依赖它已就绪。
      */
-    private val constantTargets = LinkedHashMap<String, String>()
+    private val constantTargets = LinkedHashMap<String, ConstantTarget>()
     private var clinitVisited = false
     private var ownerInternalName: String? = null
 
@@ -139,12 +152,13 @@ internal class StringEncryptVisitor(
             && StringEncryptor.shouldEncrypt(value, filterConfig)
         ) {
             // 用独立 nonce 域：产物里"这个密文只可能来自字段初值"，传播检测才成立。
-            val cipher = StringEncryptor.encrypt(value, classKey, StringEncryptor.CONSTANT_VALUE_DOMAIN)
+            val (key, keyHex) = nextKey(value)
+            val cipher = StringEncryptor.encrypt(value, key, StringEncryptor.CONSTANT_VALUE_DOMAIN)
             encryptedPlaintexts += value
             plaintextCounts.merge(value, 1, Int::plus)
             encryptedConstants += value
             encryptedConstantCiphers += cipher
-            constantTargets[fieldName] = cipher
+            constantTargets[fieldName] = ConstantTarget(cipher, keyHex)
             // 初值换密文：产物里只剩密文，运行时由 <clinit> 还原。
             return super.visitField(access, fieldName, descriptor, signature, cipher)
         }
@@ -165,7 +179,8 @@ internal class StringEncryptVisitor(
         return object : MethodVisitor(ASM9, mv) {
             override fun visitLdcInsn(value: Any?) {
                 if (value is String && StringEncryptor.shouldEncrypt(value, filterConfig)) {
-                    val cipher = StringEncryptor.encrypt(value, classKey)
+                    val (key, keyHex) = nextKey(value)
+                    val cipher = StringEncryptor.encrypt(value, key)
                     encryptedPlaintexts += value
                     plaintextCounts.merge(value, 1, Int::plus)
                     super.visitLdcInsn(cipher)
@@ -173,8 +188,8 @@ internal class StringEncryptVisitor(
                     val entry = StringEncryptor.decryptMethodName(cipher, decryptVariants)
                     decryptCallsByEntry.merge(entry, 1, Int::plus)
                     plaintextsByEntry.getOrPut(entry) { linkedSetOf() } += cipher
-                    // 第二个参数是本类 key（hex）。主密钥不在 dex 里，一个类的 key 推不出别的类。
-                    super.visitLdcInsn(classKeyHex)
+                    // 第二个参数是本类 key 或 per-site key（hex）。主密钥不在 dex 里。
+                    super.visitLdcInsn(keyHex)
                     super.visitMethodInsn(
                         INVOKESTATIC,
                         fogOwner,
@@ -209,13 +224,28 @@ internal class StringEncryptVisitor(
         super.visitEnd()
     }
 
+    /**
+     * 为下一个加密站点选 key：默认类 key；命中 per-site 正则时用 KDF(类 key, 站点序号)。
+     * 每个加密站点都会消耗一个序号，保证同一构建下确定。
+     */
+    private fun nextKey(value: String): Pair<IntArray, String> {
+        val index = siteIndex++
+        if (perSiteRegexes.isEmpty() || perSiteRegexes.none { it.containsMatchIn(value) }) {
+            return classKey to classKeyHex
+        }
+        val siteKey = StringEncryptor.siteKey(classKey, index)
+        perSiteEncryptions++
+        return siteKey to StringEncryptor.chachaKeyHex(siteKey)
+    }
+
     /** 在 `<clinit>` 里补上 `字段 = d("<密文>")`。直接写底层 mv，避免被上面的 LDC 钩子二次加密。 */
     private fun emitConstantRestores(mv: MethodVisitor) {
         if (constantTargets.isEmpty()) return
         val owner = ownerInternalName ?: return
-        for ((fieldName, cipher) in constantTargets) {
-            mv.visitLdcInsn(cipher)
-            mv.visitLdcInsn(classKeyHex)
+        for ((fieldName, target) in constantTargets) {
+            mv.visitLdcInsn(target.cipher)
+            mv.visitLdcInsn(target.keyHex)
+            val cipher = target.cipher
             val entry = StringEncryptor.decryptMethodName(cipher, decryptVariants)
             decryptCallsByEntry.merge(entry, 1, Int::plus)
             plaintextsByEntry.getOrPut(entry) { linkedSetOf() } += cipher

@@ -233,6 +233,7 @@ internal object MoltObfuscateVariantWiring {
                 projectPackagePrefixes.set(extension.projectPackagePrefixes)
                 excludeClassPatterns.set(extension.stringEncrypt.excludePatterns)
                 keepStrings.set(extension.stringEncrypt.keepStrings)
+                perSitePatterns.set(extension.stringEncrypt.perSitePatterns)
                 decryptVariants.set(extension.stringEncrypt.decryptVariants)
                 outputJar.set(
                     project.layout.buildDirectory.file("intermediates/molt-strenc/$variantName/classes.jar"),
@@ -601,6 +602,15 @@ internal object MoltObfuscateVariantWiring {
                     project.providers.gradleProperty("molt.failOnConstantValueLeak")
                         .map { it.toBoolean() }
                         .orElse(false),
+                )
+                stringEncryptGate.set(
+                    if (project.providers.gradleProperty("molt.failOnConstantValueLeak")
+                            .orNull?.toBoolean() == true
+                    ) {
+                        "fail"
+                    } else {
+                        extension.stringEncrypt.leakGate.get()
+                    },
                 )
                 if (variantSettings.componentRenameEnabled || variantSettings.viewRenameEnabled) {
                     dependsOn(mergeTask)
