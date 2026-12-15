@@ -54,11 +54,11 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **G25** | fd 冲突告警 | 加密条目被 `openRawResourceFd` 常量读取时构建输出明确告警 | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | 见 §1.3 |
 | **G26** | Central 元数据 | `publishToMavenLocal -PcentralPublish` 产出 sources/javadoc，POM 含 licenses/developers/scm（sources/javadoc 只在 centralPublish 时附加，避免与 Plugin Portal 重复） | **A 类·自动**（本地；真实上传见 M6） | `~/.m2/.../1.6.0/` |
 | **G27** | AAB 控制流 | AAB 构建日志同样出现 L1/L2 计数 | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `:app:bundleGoogleRelease` 日志 |
-| **G28** | 控制流启动开销 | 开/关控制流的冷启动中位数退化 ≤5% | **S 类·半自动**（`am start -W` 采样，阈值人工判定） | 见 §1.3 命令块 |
+| **G28** | 控制流启动开销 | 开/关控制流的冷启动中位数退化 ≤5% | **S 类·半自动**（`am start -W` 采样，阈值人工判定） | 见 §1.3 命令块；复测见 §6.4 |
 | **G29** | 反混淆成本（CFG） | 开控制流后 DEX 基本块数必须增加（sample 1,651→3,443，+108.5%） | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `scripts/bench-control-flow.sh` |
 | **G30** | so 明文扫描 | APK/AAB 生成 `native-scan.txt`；命中 URL/key/token 时构建期 warn | **A 类·自动**（transform 内置） | 报告 + `regression.sh` |
 | **G31** | 构建期完整性 | 生成 `integrity-report.txt`，含签名证书 SHA-256；可用 `expectedCertificateSha256` 钉死 | **A 类·自动**（transform 内置） | 报告 + `regression.sh` |
-| **G32** | ASM CFF（opt-in 稳定） | 1.6 起默认 `skipLoops=false`、`maxInstructions=1000`、`maxBlocks=100`、`includeClasses` 可留空；sample 当前默认：候选 8、实平坦化 6、跳过循环 0（旧默认 `skipLoops=true` 时候选 6、实平坦化 5、跳过循环 1，CffProbe.sum）；日志区分不支持/指令超限/块超限/分析失败/其他；DEX 基本块 3,453→3,480（+27）；keep-only 基线 top2 11/7 块→CFF 23/20 块；连续两次构建 DEX SHA-256 一致；Pixel 4 微基准：compute+clamp 2M 调用 12ms→23ms（约 1.9×），sum 200k 调用 3ms→14ms（约 4.7×）；AGP 矩阵 4/4 通过；真机 `cff=`/`cffsum=` 正确、无 `VerifyError` | **S 类·半自动**（sample 夹具 + 真机） | 见 §1.3 |
+| **G32** | ASM CFF（opt-in 稳定） | 1.6 起默认 `skipLoops=false`、`maxInstructions=1000`、`maxBlocks=100`、`includeClasses` 可留空；sample 当前默认：候选 8、实平坦化 6、跳过循环 0（旧默认 `skipLoops=true` 时候选 6、实平坦化 5、跳过循环 1，CffProbe.sum）；日志区分不支持/指令超限/块超限/分析失败/其他；DEX 基本块 3,453→3,480（+27）；keep-only 基线 top2 11/7 块→CFF 23/20 块；连续两次构建 DEX SHA-256 一致；Pixel 4 微基准：compute+clamp 2M 调用 12ms→23ms（约 1.9×），sum 200k 调用 3ms→14ms（约 4.7×）；AGP 矩阵 4/4 通过；真机 `cff=`/`cffsum=` 正确、无 `VerifyError` | **S 类·半自动**（sample 夹具 + 真机） | 见 §1.3；复测见 §6.4 |
 | **G33** | JVM/JAR 通道（三项能力全覆盖） | `java-library` 应用统一 id `io.github.amsonix.molt` 自动分流到 `moltObfuscateJar`。CFF 平坦化 ≥1 个方法；字符串加密、`molt/jvm/StringFog.class` 打进 jar、jar 内无明文；类名改名 `SecretFixture`→`Xf3`（旧类名消失、新类名存在、引用同步改写）；`java -cp <jar> com.example.molt.jvm.Main` 仍输出原文明文；发布 POM 零 Android 依赖（无 bundletool/AGP）；连接真机时 Android 宿主（jvm-consumer，不应用 molt）引用混淆 jar 并打出解密后的明文 | **A 类·自动**（`regression.sh` 3c + 真机段 7/7，18 条断言，含进阶 CFF 参数） | `sample/jvm`、`sample/jvm-consumer` |
 | **G34** | 运行时按名查找保留（1.6） | 构建日志出现 `运行时按名查找的资源 N 个（扫描 M 个 dex），已保留原名 K 条`；`getIdentifier` 常量名保留（真机 R13）；AAB 扫 `base/dex` + `base/resources.pb`；单测 `RuntimeLookupResourceScannerTest` 5 例 | **A 类·自动** | sample 构建日志 + `runtime-acceptance.sh --app` |
 | **G35** | 发布产物敏感扫描（1.6） | `./gradlew :plugin:verifyPublishArtifacts` 通过；`-PmoltSensitivePatterns=<jar 中存在的词>` 时 FAILED（退出码语义 0/1/2） | **A 类·自动** | `plugin/build.gradle.kts` / `scripts/scan_publish_artifacts.py` |
@@ -515,3 +515,37 @@ Non-fatal Exception: java.lang.Throwable: API 错误测试
 
 **结论**：molt 的 `hookCrashlyticsMappingUpload` 在真实工程上端到端成立——
 改映射 → 上传 → 控制台解混淆。
+
+---
+
+## 6.4 G28/G32 S 类复测（2026-12-16，Pixel 4）
+
+代码版本：`43aac9e`（1.6.0 sample）。设备：Pixel 4，Android 13 / API 33。
+构建命令为 `./gradlew -p sample :app:moltObfuscateTransformApkGoogleRelease --rerun-tasks --no-build-cache`，分别取默认、`-PnoControlFlow`、`-Pcff`。
+
+### G28 控制流冷启动
+
+每个配置 `am force-stop` 后执行 `am start -W`，取 7 次 `TotalTime`：
+
+| 配置 | 7 次样本（ms） | 中位数 |
+|---|---|---:|
+| 控制流关（`-PnoControlFlow`） | 340, 264, 232, 237, 226, 236, 216 | 236 |
+| 控制流开（默认） | 284, 255, 218, 213, 233, 225, 223 | 225 |
+
+开启相对关闭 **−4.66%**，满足 ≤5% 退化阈值。**判定：通过。**
+
+### G32 ASM CFF
+
+`-Pcff` 构建日志：`CFF 平坦化方法数=6（候选=8 跳过循环=0 不支持=0 指令超限=0 块超限=0 分析失败=0 栈非空=0 其他=2 output=classes.jar）`。
+
+默认（dexControlFlow 开、CFF 关）与 `-Pcff` 各重启采样 5 次：
+
+| 指标 | 默认中位数 | `-Pcff` 中位数 | 倍率 |
+|---|---:|---:|---:|
+| `cffbench`（compute+clamp 2M 调用） | 17 ms（30,14,17,16,18） | 27 ms（30,27,23,23,27） | **1.59×** |
+| `cffsums`（sum 200k 调用） | 4 ms（13,4,4,4,4） | 13 ms（14,14,13,11,13） | **3.25×** |
+
+- 两组固定循环累计值一致（`acc=8687500` / `-100000`），日志有 `cff=` / `cffsum=`；无 `FATAL` / `VerifyError`。
+- 与 G32 行历史记录（`12→23ms`，约 1.9×；`3→14ms`，约 4.7×）相比，绝对基线不一致，但 CFF 相对开销低于历史值。
+- **判定：语义正确性通过；性能项记录为 2026-12-16 实测数据，未严格复现历史绝对数字，待按 S 类阈值确认（或后续静置复测）。**
+

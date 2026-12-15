@@ -54,11 +54,11 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **G25** | fd conflict warning | encrypted entry read via constant `openRawResourceFd` produces a build warning | **A · auto** (`regression.sh`; CI `runtime-smoke`) | see §1.3 |
 | **G26** | Central metadata | `publishToMavenLocal -PcentralPublish` emits sources/javadoc and a POM with licenses/developers/scm (sources/javadoc are only attached with `centralPublish`, to avoid duplicates on Plugin Portal) | **A · auto** (local; real upload is M6) | `~/.m2/.../1.6.0/` |
 | **G27** | AAB control flow | bundle build log reports the same L1/L2 counts | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `:app:bundleGoogleRelease` log |
-| **G28** | Control-flow startup cost | cold-start median regression ≤5% with control flow on | **S · semi-auto** (`am start -W` samples; threshold judged by hand) | see §1.3 |
+| **G28** | Control-flow startup cost | cold-start median regression ≤5% with control flow on | **S · semi-auto** (`am start -W` samples; threshold judged by hand) | see §1.3; retest in §6.4 |
 | **G29** | Deobfuscation cost (CFG) | DEX basic blocks must increase with control flow on (sample 1,651→3,443, +108.5%) | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `scripts/bench-control-flow.sh` |
 | **G30** | Native `.so` plaintext scan | APK/AAB emit `native-scan.txt`; URLs/key names/tokens warn at build time | **A · auto** (built into transform) | report + `regression.sh` |
 | **G31** | Build-time integrity | `integrity-report.txt` with the signing certificate SHA-256; pin with `expectedCertificateSha256` | **A · auto** (built into transform) | report + `regression.sh` |
-| **G32** | ASM CFF (PoC) | With `-Pcff`, `CffProbe.compute` is a state machine in DEX; device log `cff=` correct, no `VerifyError` | **S · semi-auto** (sample fixture + device) | see §1.3 |
+| **G32** | ASM CFF (PoC) | With `-Pcff`, `CffProbe.compute` is a state machine in DEX; device log `cff=` correct, no `VerifyError` | **S · semi-auto** (sample fixture + device) | see §1.3; retest in §6.4 |
 | **G33** | JVM/JAR channel (all 3 features) | Unified id `io.github.amsonix.molt` on `java-library` dispatches to `moltObfuscateJar`. CFF flattens ≥1 method; strings encrypted with `molt/jvm/StringFog.class` packed and plaintext absent from jar; class rename maps `SecretFixture`→`Xf3` (old gone, new present) with references rewritten; `java -cp <jar> com.example.molt.jvm.Main` still prints the original plaintext; published POM has zero Android deps (no bundletool/AGP); on a connected device an Android host (`jvm-consumer`, no molt applied) references the obfuscated jar and logs the decrypted plaintext | **A · auto** (`regression.sh` 3c + device section 7/7, 18 assertions incl. advanced CFF knobs) | `sample/jvm`, `sample/jvm-consumer` |
 | **G34** | Runtime name lookup keeps resources (1.6) | Build log shows `运行时按名查找的资源 N 个（扫描 M 个 dex），已保留原名 K 条`; `getIdentifier` constants are kept (R13); AAB scans `base/dex` + `base/resources.pb`; `RuntimeLookupResourceScannerTest` (5) | **A · auto** | sample build log + `runtime-acceptance.sh --app` |
 | **G35** | Publish-artifact sensitive scan (1.6) | `./gradlew :plugin:verifyPublishArtifacts` passes; injecting a token that exists in the jar via `-PmoltSensitivePatterns=<word>` FAILS (exit 0/1/2 semantics) | **A · auto** | `plugin/build.gradle.kts` / `scripts/scan_publish_artifacts.py` |
@@ -511,3 +511,37 @@ Non-fatal Exception: java.lang.Throwable: API 错误测试
 
 **Verdict**: `hookCrashlyticsMappingUpload` works end to end on a real project —
 rewrite the mapping → upload → console deobfuscation.
+
+---
+
+## 6.4 S-class retest of G28/G32 (2026-12-16, Pixel 4)
+
+Code version: `43aac9e` (1.6.0 sample). Device: Pixel 4, Android 13 / API 33.
+Build command: `./gradlew -p sample :app:moltObfuscateTransformApkGoogleRelease --rerun-tasks --no-build-cache`, with default, `-PnoControlFlow`, and `-Pcff`.
+
+### G28 control-flow startup
+
+Each configuration was `am force-stop`-ed and launched with `am start -W`; seven `TotalTime` samples:
+
+| Configuration | Seven samples (ms) | Median |
+|---|---|---:|
+| Control flow off (`-PnoControlFlow`) | 340, 264, 232, 237, 226, 236, 216 | 236 |
+| Control flow on (default) | 284, 255, 218, 213, 233, 225, 223 | 225 |
+
+On vs off: **−4.66%**, within the ≤5% regression threshold. **Verdict: pass.**
+
+### G32 ASM CFF
+
+The `-Pcff` build log: `CFF 平坦化方法数=6（候选=8 跳过循环=0 不支持=0 指令超限=0 块超限=0 分析失败=0 栈非空=0 其他=2 output=classes.jar）`.
+
+Default (dexControlFlow on, CFF off) and `-Pcff` were each restarted and sampled five times:
+
+| Metric | Default median | `-Pcff` median | Ratio |
+|---|---:|---:|---:|
+| `cffbench` (compute+clamp, 2M calls) | 17 ms (30,14,17,16,18) | 27 ms (30,27,23,23,27) | **1.59×** |
+| `cffsums` (sum, 200k calls) | 4 ms (13,4,4,4,4) | 13 ms (14,14,13,11,13) | **3.25×** |
+
+- Fixed-loop accumulators match in both runs (`acc=8687500` / `-100000`); the log contains `cff=` / `cffsum=`; no `FATAL` / `VerifyError`.
+- Compared with the G32-row historical record (`12→23ms`, about 1.9×; `3→14ms`, about 4.7×), absolute baselines differ, while the relative CFF overhead is lower than the historical values.
+- **Verdict: semantic correctness passes; the performance item is recorded as the 2026-12-16 measurement. It does not strictly reproduce the historical absolute numbers and awaits S-class threshold confirmation (or a later quiet retest).**
+
