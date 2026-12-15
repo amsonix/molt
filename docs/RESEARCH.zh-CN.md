@@ -1,6 +1,6 @@
 # molt 混淆能力调研汇总（2026-12）
 
-> 这是调研结论的**唯一汇总**；决策票见 `wayfinder/`。原首轮调研与两份竞品报告已并入本文件
+> 这是调研结论的**唯一汇总**；原 wayfinder 决策票已并入 §10。原首轮调研与两份竞品报告已并入本文件
 > （§8/§9；原始来源链接集中在 §11）。
 >
 > 每条结论都标了**使用状态**（采纳 / 否决 / 待定）与**证据等级**：
@@ -176,11 +176,11 @@ per-class 若从同一个 seed 派生，秘密仍是 **1**（拿到 seed 全解�
 
 → 要么删除，要么改造成 per-class 独立 key 的载体（每类一个入口、各自密钥）。
 
-### 3.4 【待定】`static final String` 的加密策略（D4）
+### 3.4 `static final String` 的加密策略（D4，最终已解决）
 
 不能简单补 `visitField`：javac 与 R8 都会把 `static final String` **内联到使用处**。
 只把 `ConstantValue` 换成密文、在 `<clinit>` 里解密赋值，使用处拿到的仍是常量折叠后的
-**密文但没有解密**，行为直接错。候选路线见 `wayfinder/tickets/D4`。
+**密文但没有解密**，行为直接错。最终方案见 §6.4 / §10：class 层 ConstantValue 通道（初值换密文 + `<clinit>` 还原）。
 
 ### 3.5 【否决】白盒 T-box
 
@@ -628,28 +628,103 @@ hook）；(4) 不要把白盒当字符串保护目标；若做，作为独立的
 - **攻击者 triage 的字符统计**：首轮建议把它当门禁维度；已被 R2 否定（对 molt 恒判"未加密"），
   只保留为取证分诊（见 §2.3 / §6.2）。
 
-## 10. 决策票结论（wayfinder）
+## 10. 决策票记录（原 wayfinder）
 
-> `docs/wayfinder/MAP.md` 是地图入口；结论以 `docs/wayfinder/tickets/` 的票为准。这里做一页纸
-> 汇总，按票列出状态与结论。
+> 原 `docs/wayfinder/`（地图 + 10 张票）已删除；本节保留地图约束、票的结论与关键证据。
+> 原始来源 URL 见 §11。
 
-| 票 | 状态 | 结论摘要 |
+### 10.1 地图约束与范围
+
+- **领域**：Android 构建期混淆——编译期改写 DEX/class/resources，产物即防护，无运行时依赖。
+  反调试 / RASP / 反 VM / VMP / native 保护 / 动态 DEX 加载均在范围外。
+- **硬约束**：仓库 public，票里不得出现真实工程名、包名、内部路径、设备序列号；结论必须带来源 URL，
+  区分一手事实与二手推断；未经核实的个人项目标可信度。
+- **产物**：可执行改进清单（依据、成本、风险、验收标准），并汇总为 §10 的决策记录。
+
+### 10.2 票状态与结论摘要
+
+| 票 | 状态 | 结论 |
 |---|---|---|
-| [R1 行号与 retrace](wayfinder/tickets/R1-line-numbers-and-retrace.md) | 关闭 | 两层问题：AGP 默认 keepattributes 不含 `SourceFile`/`LineNumberTable`（实测 mapping 699 条里 686 条原始行号 0:0）——即使不开 CFF 也没行号；CFF 又删 `LineNumberNode`。修复顺序：先补 keepattributes，再修 CFF 保留 LNT。DEX 阶段只能复用 R8 已写入的压缩行号，插入指令复用目标块行号，**不能造新行号/0** |
-| [R2 明文泄露门禁](wayfinder/tickets/R2-plaintext-leak-gate.md) | 关闭 | 唯一可 fail：以变换自己的选择集为基准，在最终 APK/AAB 的所有 `classes*.dex` 上整值精确匹配，阈值 0。全池匹配只能诊断；**字符统计不能当门禁**；日志计数不是证据（UP-TO-DATE 不打印）；失败语义分层；增量用内容哈希；两个前置缺口（ConstantValue、URL 故意不加密） |
-| [R3 常量分化](wayfinder/tickets/R3-constant-differentiation.md) | 关闭 | 默认 per-class 独立随机 key，≤5% 高价值串 per-site；实测每串增量 +29 / +40–61 / +328 B；`d0..dN` 同体轮换无收益；白盒性价比差；R8 会把可折叠字符串连根拔掉，`-keep,includecode` 被忽略 |
-| [R5 抗 DSE 不透明谓词](wayfinder/tickets/R5-anti-dse-opaque-predicates.md) | 关闭 | 纠正前提：post-R8 注入不会被 R8 删，问题是被符号执行看穿。Z3 5.5.0：`x(x+1)%2!=0` 0.112 s；FLT p=8191（64-bit）>120 s 超时；FLT base 取常量 0.0003 s 即解；hash 型是 48/48 漏报。FLT 约 110–130 指令、450–500 B/站点，需 4–6 个空闲寄存器 |
-| [R4 放弃去重代价](wayfinder/tickets/R4-drop-string-dedup.md) | 开放 | 工具已就位（清单 `cnt:` 行 + `scripts/dedup-cost.py`）；sample：30 条明文 / 53 次出现 / 重复 23 → 约 +1.0–1.4 KB。真实工程数据仍未拿到 |
-| [R6 R8 交互](wayfinder/tickets/R6-r8-interaction.md) | 开放 | 已核实：`-repackageclasses` 写在库构建期规则而非 consumer 规则，不违规；`-applymapping` × AGP 9.1 默认 `repackageclasses` 待验证；`optimized resource shrinking` × 资源名改写未验证；AGP 9.0 移除 `PostProcessing` 已适配 |
-| [D2 CFF 加固档位](wayfinder/tickets/D2-cff-hardening-level.md) | 关闭 | 选 B：state 拆成两个 XOR share（已实施）；A（FLT 谓词）推后——真实瓶颈是寄存器配额；C/D 未验证 |
-| [D4 static final String](wayfinder/tickets/D4-static-final-string-coverage.md) | 关闭（决定已推翻） | 原选 C（明确不加密并记为限制）；12-14 推翻并落地：class 层 ConstantValue 通道 + 门禁，真机 `const=ok`（见 §6.4、§6.8） |
-| [D1 字符串加密分化](wayfinder/tickets/D1-string-encryption-differentiation.md) | 开放（阻塞于 R4） | 待定：R4 的去重代价 + `decryptVariants` 的处置。12-15 已按 R3 方向落地每类 key、`decryptVariants` 默认 4 并真机验过；真实工程去重数据未到 |
-| [D3 工程化三项](wayfinder/tickets/D3-engineering-items.md) | 开放（阻塞于 R6） | 行号/retrace、明文门禁、R8 交互体检在 1.7 做哪些、按什么顺序，尚未定；R1/R2 已关闭，R6 仍需两次实测 |
+| R1 行号与 retrace | 关闭（1.6 落地） | 两层问题：AGP 默认 keepattributes 不含 `SourceFile`/`LineNumberTable`（实测 mapping 699 条里 686 条原始行号 0:0）——即使不开 CFF 也没行号；CFF 又删 `LineNumberNode`。修复顺序：先补 keepattributes，再修 CFF 保留 LNT。DEX 阶段只能复用 R8 已写入的压缩行号，插入指令复用目标块行号，**不能造新行号/0** |
+| R2 明文泄露门禁 | 关闭（1.6 落地） | 唯一可 fail：以变换自己的选择集为基准，在最终 APK/AAB 的所有 `classes*.dex` 上整值精确匹配，阈值 0。全池匹配只能诊断；**字符统计不能当门禁**；日志计数不是证据（UP-TO-DATE 不打印）；失败语义分层；增量用内容哈希；两个前置缺口（ConstantValue、URL 故意不加密） |
+| R3 常量分化 | 关闭（1.6 落地） | 默认 per-class 独立随机 key，≤5% 高价值串 per-site；实测每串增量 +29 / +40–61 / +328 B；`d0..dN` 同体轮换无收益；白盒性价比差；R8 会把可折叠字符串连根拔掉，`-keep,includecode` 被忽略 |
+| R5 抗 DSE 不透明谓词 | 关闭（D2 采用 B） | 纠正前提：post-R8 注入不会被 R8 删，问题是被符号执行看穿。Z3 5.5.0：`x(x+1)%2!=0` 0.112 s；FLT p=8191（64-bit）>120 s 超时；FLT base 取常量 0.0003 s 即解；hash 型是 48/48 漏报。FLT 约 110–130 指令、450–500 B/站点，需 4–6 个空闲寄存器 |
+| R4 放弃去重代价 | 开放 | 工具已就位（清单 `cnt:` 行 + `scripts/dedup-cost.py`）；sample：30 条明文 / 53 次出现 / 重复 23 → 约 +1.0–1.4 KB。真实工程数据仍未拿到 |
+| R6 R8 交互 | 开放 | 已核实：`-repackageclasses` 写在库构建期规则而非 consumer 规则，不违规；`-applymapping` × AGP 9.1 默认 `repackageclasses` 待验证；`optimized resource shrinking` × 资源名改写未验证；AGP 9.0 移除 `PostProcessing` 已适配 |
+| D2 CFF 加固档位 | 关闭（已实施） | 选 B：state 拆成两个 XOR share；A（FLT 谓词）推后——真实瓶颈是寄存器配额；C/D 未验证 |
+| D4 static final String | 关闭（决定已推翻） | 原选 C（明确不加密并记为限制）；12-14 推翻并落地：class 层 ConstantValue 通道 + 门禁，真机 `const=ok`（见 §6.4、§6.8） |
+| D1 字符串加密分化 | 开放（阻塞于 R4） | 待定：R4 的去重代价 + `decryptVariants` 的处置。12-15 已按 R3 方向落地每类 key、`decryptVariants` 默认 4 并真机验过；真实工程去重数据未到 |
+| D3 工程化三项 | 开放（阻塞于 R6） | 行号/retrace、明文门禁、R8 交互体检在 1.7 做哪些、按什么顺序，尚未定；R1/R2 已关闭，R6 仍需两次实测 |
 
 **仍开放的票**：R4（真实工程去重数据）、R6（两个 AGP 组合实测）、D1（依赖 R4）、D3（依赖 R6）。
 **D4 的旧决定已被实现推翻**，以 §6.4 / §6.8 为准。
 
-**来源材料**：`wayfinder/`（地图 + 10 张票；调研报告的原始链接见 §11）。
+### 10.3 关键证据
+
+**R1 行号与 retrace。** AGP 8.0.2 默认 `proguard-android-optimize.txt` 的 `-keepattributes` 不含
+`SourceFile` / `LineNumberTable`；实际映射 699 条区间里 686 条原始行号是 `0:0`。CFF 另外删除
+`LineNumberNode`。修复顺序不可颠倒：先补 keepattributes，再保留 CFF 行号。DEX 阶段插入指令必须复用
+目标块行号或干脆不写，不能造新行号/0（否则 retrace 静默输出错误行号）；`DebugWriter` 要求地址非降序。
+业界 DexCfgObfuscator 复用原 R8 mapping，不生成第二份 mapping。1.6 已落地 debug-info 覆盖率告警、
+CFF 行号保留、app/AAR 两个 retrace 任务。
+
+**R2 明文泄露门禁。** 可 fail 的只有选择集内整值精确匹配（阈值 0）；全池匹配只做诊断；字符统计不能做
+门禁（molt 策略会跳过 URL/路径和纯标识符，且密文不可打印，统计恒判"未加密"）；日志计数不是证据
+（任务 UP-TO-DATE 时不打印）。失败语义分层：site-scoped 精确命中/覆盖不全/证据缺失或解析失败 → fail；
+全池匹配、资源表与未命中清单的 assets、统计 → warn/report；`gate=fail|warn|off` 显式，warn 写
+`PASS_WITH_WARNINGS`。白名单必须复用变换的同一决策函数。增量用排序后的 dex 哈希 + 配置摘要 +
+工具/gate 版本，不用整包 APK 字节（签名/对齐会变），命中则复用报告，证据缺失/损坏 fail closed。
+门禁一上线就会暴露两个前置缺口：`static final String` 未加密、URL 故意不加密。1.6 已按此落地
+APK/AAB 与 AAR/JAR class-file 两套检查、证据复用与真实泄漏/空清单夹具。
+
+**R3 常量分化。** 实测（R8 9.2.4 合成 app，600 条字符串 / 总 17,031 字符 / 平均 28.4 字符）：
+PerApp 单 key + 共享 helper 50,468 B（+29.4 B/串）；PerClass 20 类各一套 key 69,620 B（+61.3 B/串，
+按串长归一化约 +40 B）；PerSite 每串一个方法 + 3 个 int 数组 229,752 B（+328.2 B/串）；外推到
+5,000 条/100 类约 per-app +145 KB、per-class +200 KB、per-site +1.3–1.6 MB。关键判断：
+per-class 若从同一 seed 派生，秘密仍是 1 份；`d0..dN` 同体轮换没有实质收益；per-site 卡的是工程量，
+它阻止"一份 key 通吃"而不是阻止解密；白盒在字符串场景性价比差（Chow 白盒 AES-128 表约 752 KB、
+约 10× 慢、存在 code lifting）。R8 风险：不会"破解"加密，但会删反射入口/内联 helper/复制 key 引用/
+shrink 未用副本；可折叠字符串会被连根拔掉（实测 DEX 只剩 816 B），`-keep,includecode` 被 R8 9.2.4
+忽略；只能靠产物验证或 R8 之后处理。证据边界：3–10 副本数字未逐字核对、论文针对数值常量、
+DEX 数字来自合成 app。1.6 已落地每类独立 key、per-site、主密钥不进 dex 与产物自检。
+
+**R4 放弃字符串池去重。** 工具：清单 `cnt:<digest>:<count>:<length>` + `scripts/dedup-cost.py`。
+sample googleRelease：30 条去重明文、53 次出现、重复 23 次，全部随机化估算 +1.0–1.4 KB；最大重复
+串出现 19 次（长度 15）。支持 `--keep-high N` 只随机化低频串。真实工程数据仍缺。
+
+**R5 抗 DSE 不透明谓词。** Z3 5.5.0 实测：`x(x+1)%2 != 0` 0.112 s；FLT p=3/7/31 为 0.01/0.03/0.21 s；
+FLT p=8191（32-bit）40.4 s、（64-bit）>120 s；FLT base 取常量 0.0003 s 即解；纯 hash 是 48/48 漏报。
+推荐主力 FLT（p=8191、64 位、13 轮 square-and-multiply，约 110–130 指令/450–500 B 每站）；
+B 位循环 popcount（约 150 指令/600 B）；C 时间/identity 种子只对静态符号执行有效。
+DEX 硬约束：`const-wide` 10 B、`const/16` 4 B、`if-eqz` 偏移仅 ±32K code units；long 算术无立即数；
+最大工程约束是寄存器（FLT 需 4–6 个空闲寄存器，molt flattener 目前只认从未被引用的寄存器）。
+检测工具：DeBogus/CaDeCFF 对 L1 秒删、FLT 大概率超时；Julian 无一手来源，不采信。
+Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查询、未在真实 DEX DSE 工具上复测。
+
+**R6 R8 交互。** 已核实：`-repackageclasses` 在库构建期规则而非 consumer 规则、不违规；
+`-applymapping` × AGP 9.1 默认 `repackageclasses` 需实测；仓库无 `optimizedResourceShrinking`/
+`shrinkResources` 处理，AGP 9.0 起默认开启，与资源名改写交互未验证；AGP 9.0 移除 `PostProcessing`
+已适配。仍 open，需两个组合矩阵实测。
+
+### 10.4 决策票（D1–D4）
+
+- **D2（CFF 加固档位）**：选 B——`state` 拆成 `stateA`/`stateB`，`stateA ^ stateB == 块号`；
+  每次跳转写两条 share，dispatch 处 `ILOAD/ILOAD/IXOR/TABLESWITCH`；`push` 扩到 SIPUSH。
+  已实施，13 例单测含语义与形态验证。A（FLT）、C（多 region）、D（try/catch）未做；A 的前置是
+  寄存器配额。
+- **D4（static final String）**：原选 C（不加密并记为限制）被推翻。最终在 class 层实现
+  ConstantValue 通道（初值换密文 + `<clinit>` 还原），带产物门禁；踩坑记录见 §6.4。
+- **D1（字符串加密分化）**：R3 方向已落地 per-class 独立 key + per-site；真实工程去重数据未到，
+  `decryptVariants`（默认 4）仍作为入口轮换存在；per-replica 未做。
+- **D3（工程化三项）**：R1/R2 已在 1.6 落地；R8 交互体检（R6）待做，1.7 范围/顺序未定。
+
+### 10.5 尚未指定 / Out of scope（原地图）
+
+- 未指定：AAB 时代 arsc 混淆能做到哪一步、assets 加密的运行时读取完备性（待 R6 结论）；
+  flatten 真机验证方案（属 task，依赖设备）；寄存器配额（R5 的 4–6 个与 per-class 密钥插入的冲突）；
+  "入口轮换"的处置；门禁对资源表与 assets 的跨通道覆盖边界；R2 否掉字符统计后是否需要"可刻画性"指标。
+- 范围外：反调试/RASP/反 VM；VMP/代码虚拟化；native 保护与 `.so` 运行时解密加载；
+  动态 DEX 加载/把代码藏进 assets（审核风险与不可控 native 崩溃）。
 
 ## 11. 引用
 
