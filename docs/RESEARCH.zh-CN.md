@@ -1,7 +1,7 @@
 # molt 混淆能力调研汇总（2026-12）
 
-> 这是**结论汇总**，不是过程记录。过程记录见 `RESEARCH-2026-12-obfuscation.zh-CN.md`，
-> 决策票见 `wayfinder/`。
+> 这是调研结论的**唯一汇总**；决策票见 `wayfinder/`。原首轮调研与两份竞品报告已并入本文件
+> （§8/§9；原始来源链接集中在 §11）。
 >
 > 每条结论都标了**使用状态**（采纳 / 否决 / 待定）与**证据等级**：
 > 【实测】本机或本仓库跑出来的、【文档】官方文档/源码明确写的、【论文】一手论文、
@@ -488,10 +488,8 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 
 ## 8. 竞品调研（2026-12）：CFF 与字符串密钥保护
 
-> 两份英文原始报告（逐条 P/S 出处）：
-> `docs/research/2026-12-control-flow-flattening-competitors.md`、
-> `docs/research/2026-12-string-encryption-key-protection.md`。
-> 本节为中文结论摘要；P=一手（文档/源码/AOSP/论文原文），S=二手（独立分析）。
+> 本节为两份英文竞品报告的中文结论摘要（原文件已并入后删除，逐条来源见 §11）。
+> P=一手（文档/源码/AOSP/论文原文），S=二手（独立分析）。
 > 都是文档/源码/论文的桌面研究，没有运行商业工具、也没有做当前版本的独立基准。
 
 ### 8.1 DEX 级 / class 级控制流平坦化
@@ -572,9 +570,8 @@ hook）；(4) 不要把白盒当字符串保护目标；若做，作为独立的
 
 ## 9. 首轮调研（2026-12-11）的结论与去向
 
-> 详细过程见 `RESEARCH-2026-12-obfuscation.zh-CN.md`。那篇的结论大多已并入 §1–§7 与 wayfinder 票
-> （行号、门禁、双 share、FLT、边界、自我纠正等）。这里只补两类：**七项改进的落地现状**，
-> 以及**当时提出、尚未被其他章节吸收**的条目。
+> 原过程记录已并入本文 §1–§7 与本节（行号、门禁、双 share、FLT、边界、自我纠正等）。
+> 这里只补两类：**七项改进的落地现状**，以及**当时提出、尚未被其他章节吸收**的条目。
 
 ### 9.1 首轮七项改进的现状
 
@@ -623,8 +620,7 @@ hook）；(4) 不要把白盒当字符串保护目标；若做，作为独立的
 **仍开放的票**：R4（真实工程去重数据）、R6（两个 AGP 组合实测）、D1（依赖 R4）、D3（依赖 R6）。
 **D4 的旧决定已被实现推翻**，以 §6.4 / §6.8 为准。
 
-**来源材料**：`RESEARCH-2026-12-obfuscation.zh-CN.md`（过程记录）、`research/2026-12-*.md`（两份英文竞品报告）、
-`wayfinder/`（地图 + 10 张票）。
+**来源材料**：`wayfinder/`（地图 + 10 张票；调研报告的原始链接见 §11）。
 
 ## 11. 引用
 
@@ -664,3 +660,87 @@ hook）；(4) 不要把白盒当字符串保护目标；若做，作为独立的
 - R8 retrace 文档 — https://r8.googlesource.com/r8/+/refs/heads/main/doc/retrace.md
 - 阿里云 RUM 符号表说明 — https://www.alibabacloud.com/help/en/cms/cloudmonitor-2-0/symbole-table-file-overview
 - 白盒 code lifting 专利 — https://patents.google.com/patent/US20150312042A1/en
+
+**竞品与首轮调研的原始来源**（原分散报告已并入 §8/§9 后删除；链接取自原报告）
+
+*竞品调研 · 控制流平坦化（原 research/2026-12-control-flow-flattening-competitors.md）*
+- reference card 6.0.24 — http://ftp.icm.edu.pl/packages/Hacked%20Team.git/core-android/RCSAndroid/antlibs/DexGuard6.0.24/docs/refcard.html
+- DexGuard manual — http://ftp.icm.edu.pl/packages/Hacked%20Team.git/core-android/RCSAndroid/antlibs/historic/DexGuard5.5.72/docs/introduction.html
+- Zelix flow obfuscation — http://www.zelix.com/klassmaster/featuresFlowObfuscation.html
+- Allatori flow obfuscation — https://allatori.com/features/flow-obfuscation.html
+- method_verifier.cc — https://android.googlesource.com/platform/art/+/refs/heads/main/runtime/verifier/method_verifier.cc
+- reg_type.cc — https://android.googlesource.com/platform/art/+/refs/heads/main/runtime/verifier/reg_type.cc
+- register_line.cc — https://android.googlesource.com/platform/art/+/refs/heads/main/runtime/verifier/register_line.cc
+- Kumar and Kurian — https://arxiv.org/abs/1809.11037
+- ASM ClassWriter — https://asm.ow2.io/javadoc/org/objectweb/asm/ClassWriter.html
+- d8 — https://developer.android.com/tools/d8
+- SMA 2020 — https://dl.acm.org/doi/10.1145/3426020.3426089
+- JVMS 4.7.4 — https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-4.html#jvms-4.7.4
+- 10.1016/j.cose.2016.05.003 — https://doi.org/10.1016/j.cose.2016.05.003
+- Deoptfuscator — https://doi.org/10.1109/ACCESS.2022.3181373
+- CaDeCFF — https://doi.org/10.1145/3545258.3545269
+- Obfuscapk README — https://github.com/ClaudiuGeorgiu/Obfuscapk
+- BlackObfuscator README — https://github.com/CodingGay/BlackObfuscator
+- FlowObfuscator — https://github.com/CodingGay/BlackObfuscator/blob/master/dex-obfuscator/src/main/java/top/niunaijun/obfuscator/chain/FlowObfuscator.java
+- IfObfuscator.java — https://github.com/CodingGay/BlackObfuscator/blob/master/dex-obfuscator/src/main/java/top/niunaijun/obfuscator/chain/IfObfuscator.java
+- issue #24 — https://github.com/CodingGay/BlackObfuscator/issues/24
+- DexCfgObfuscator docs — https://github.com/w296488320/DexCfgObfuscator/blob/main/doc/README_EN.md
+- CfgFlattener — https://github.com/w296488320/DexCfgObfuscator/blob/main/src/main/groovy/com/hunter/dexcfgobf/CfgFlattener.java
+- ControlFlowFlattener.java — https://github.com/w296488320/DexCfgObfuscator/blob/main/src/main/groovy/com/hunter/dexcfgobf/ControlFlowFlattener.java
+- DexFileObfuscator.java — https://github.com/w296488320/DexCfgObfuscator/blob/main/src/main/groovy/com/hunter/dexcfgobf/DexFileObfuscator.java
+- config — https://github.com/w296488320/DexCfgObfuscator/blob/main/src/main/groovy/com/hunter/dexcfgobf/ObfuscatorConfig.java
+- VerifierTypeSeparator.java — https://github.com/w296488320/DexCfgObfuscator/blob/main/src/main/groovy/com/hunter/dexcfgobf/VerifierTypeSeparator.java
+- IEEE, 2016 — https://ieeexplore.ieee.org/document/7790231
+- IEEE, 2018 — https://ieeexplore.ieee.org/document/8650141
+- abstract — https://oar.a-star.edu.sg/communities-collections/articles/13552
+- DashO control flow obfuscation — https://preemptive.com/dasho/pro/10.0/userguide/en/understanding_obfuscation_control.html
+- PyPI — https://pypi.org/project/deoptfuscator/
+- AOSP — https://source.android.com/docs/core/runtime/dalvik-bytecode
+- DEX format — https://source.android.com/docs/core/runtime/dex-format
+- DEX optimization — https://www.guardsquare.com/blog/dexguard-82-released
+- Dalvik support statement — https://www.guardsquare.com/blog/dexguard-protecting-kotlin-apps-2016
+- factsheet — https://www.guardsquare.com/hubfs/Website/Resources/Fact%20sheets/NEW_factsheet-DexGuard-2024.pdf
+
+*竞品调研 · 字符串加密密钥保护（原 research/2026-12-string-encryption-key-protection.md）*
+- ASTANA — https://arxiv.org/abs/2104.02612
+- product page — https://b.360.net/product-center/360-mobile-security/android
+- Lexfo 2022 — https://blog.lexfo.fr/dexguard.html
+- Android Keystore — https://developer.android.com/privacy-and-security/keystore
+- DexProtector 11 — https://dexprotector.com/blog/dexprotector-11-released
+- LIAPP analysis — https://doi.org/10.34726/hss.2023.113493
+- DCA, 2015/CHES 2016 — https://eprint.iacr.org/2015/753
+- Banik et al. 2017 — https://eprint.iacr.org/2017/183
+- BlackObfuscator README — https://github.com/CodingGay/BlackObfuscator
+- RandomKeyGenerator — https://github.com/MegatronKing/StringFog/blob/master/stringfog-core/src/main/java/com/github/megatronking/stringfog/plugin/kg/RandomKeyGenerator.java
+- XOR implementation — https://github.com/MegatronKing/StringFog/blob/master/stringfog-ext/xor/src/main/java/com/github/megatronking/stringfog/xor/StringFogImpl.java
+- embedded key literal — https://github.com/codenameone/CodenameOne/blob/master/maven/cn1-hardening/src/main/java/com/codename1/hardening/StringEncryptTransform.java#L1477-L1490
+- key derivation — https://github.com/codenameone/CodenameOne/blob/master/maven/cn1-hardening/src/main/java/com/codename1/hardening/StringEncryptTransform.java#L1601-L1608
+- transform source — https://github.com/codenameone/CodenameOne/blob/master/maven/cn1-hardening/src/main/java/com/codename1/hardening/StringEncryptTransform.java#L58-L62
+- README — https://github.com/pangu-immortal/stringfogpro/blob/fac890a09d5a47c485e4ef56ad3f85b531353a5f/README_EN.md
+- String Encryption guide — https://liapp.lockincomp.com/features/obfuscation
+- DexProtector CryptoModule — https://licelus.com/products/dexprotector/cryptomodule
+- docs — https://licelus.com/products/dexprotector/docs/android/introduction-to-dexprotector
+- Stringer — https://licelus.com/products/stringer-java-obfuscator/docs/introduction-to-stringer
+- XTD Whitebox — https://protectmyapp.com/cybersecurity/whitebox-cryptography/
+- Google Play Help — https://support.google.com/googleplay/android-developer/answer/10183279
+- config docs — https://support.preemptive.com/hc/en-us/articles/32026836485393-Configuring-String-Encryption
+- Bangcle — https://www.bangcle.com/news/detail/24/1541.html
+- App Hardening guide — https://www.codenameone.com/developer-guide/app-hardening/
+- Guardsquare 2023 — https://www.guardsquare.com/blog/android-security-misconceptions
+- NDK add-on — https://www.guardsquare.com/blog/dexguard-ndk-add-on-20
+- Guardsquare 2017 — https://www.guardsquare.com/blog/gdpr-and-mobile-application-protection
+- DexGuard page — https://www.guardsquare.com/dexguard
+- factsheet — https://www.guardsquare.com/hubfs/Website/Resources/Fact%20sheets/NEW_factsheet-DexGuard-2024.pdf
+- ProGuard FAQ — https://www.guardsquare.com/manual/faq
+- acquisition announcement — https://www.guardsquare.com/press-release/guardsquare-acquires-verimatrix-xtd
+- pluggable encryption — https://www.guardsquare.com/press-release/guardsquare-introduces-pluggable-encryption
+- iJiami — https://www.ijiami.cn/enwhiteBox
+- UI guide — https://www.preemptive.com/dasho/pro/10.3/userguide/en/ui_main_string_encryption.html
+- Check Point, VB2018 — https://www.virusbulletin.com/uploads/pdf/magazine/2018/VB2018-Moses-Mordekhay.pdf
+
+*首轮调研（原 RESEARCH-2026-12-obfuscation.zh-CN.md）*
+- keep 规则指导 — https://android-developers.googleblog.com/2025/11/configure-and-troubleshoot-r8-keep-rules.html
+- R8 官方优化文档 — https://developer.android.com/topic/performance/app-optimization/enable-app-optimization
+- apk-obfuscation-triage.sh — https://github.com/harshdhamaniya/android-security-handbook/blob/main/40-Obfuscation/scripts/apk-obfuscation-triage.sh
+- Moser 2007 的 3SAT 不透明常量 — https://www.aspire-fp7.eu/sites/default/files/D2.08-ASPIRE-Offline-Code-Protection-Report.pdf
+- 火山引擎文章 — https://www.volcengine.com/article/3398424

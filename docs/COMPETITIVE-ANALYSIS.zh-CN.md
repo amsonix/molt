@@ -159,7 +159,7 @@ DoKit 用 `getIdentifier(名字)` 找工具面板条目，资源名被改名后 
 | `static final String` | ConstantValue 通道在 class 层落地，真机验过 | `f87f86c` / `0b06973` |
 | 产物级门禁 | 清单 `sv:`/`cv:` 标记 + `molt.failOnConstantValueLeak`；空清单守卫 | 同上 / `ed94798` |
 | 启动开销 | 实测：`d()` 1.3–2.6µs/次（不同真机）；4 个 ConstantValue 的 `<clinit>` ≈10µs | `fogbench` 日志 / RESEARCH §6.7 |
-| CFF | class 层是生产路径；dex 层 flatten 暂停（需要 verifier 级类型/生命周期分析） | `docs/research/2026-12-control-flow-flattening-competitors.md` |
+| CFF | class 层是生产路径；dex 层 flatten 暂停（需要 verifier 级类型/生命周期分析） | `docs/RESEARCH.zh-CN.md` §8 |
 | 真机验收 | 进 push/PR CI（api 36）；tag / nightly 仍 30+36 | `.github/workflows/feature-probe.yml` |
 | R4 / D1 | 测量工具就位（清单 `cnt:` 行 + `scripts/dedup-cost.py`），真实工程数据未到 | 工单 R4 / D1 |
 
