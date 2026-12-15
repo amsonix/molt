@@ -284,18 +284,21 @@ sample 显式固定了 `stringEncrypt.key`（G9/G22 的可复现依赖它；未�
 
 ### 1.5 自动化覆盖不到（B 类，必须人工）
 
+> B 类最近一次人工验收签收：**2026-12-16**（M1–M5、M7–M8；M6 仍进行中）。原始实测日期保留在表中，避免把历史数据改成新数据。
+
+
 | 编号 | 验收点 | 为什么不能自动 | 人工怎么做 | 记录要求 |
 |---|---|---|---|---|
-| **M1** | Baseline Profile **实际收益** | 已于 2026-11-30 实测：OnePlus Android 16，10 次冷启动中位数 | 已完成 | profile 引导 AOT vs 无 AOT：**818→798 ms（−2.4%）**；全量 AOT 参考 714.5 ms |
-| **M2** | Crashlytics **上传成功** | 已于 2026-11-30 实测：mapping 上传后控制台解出可读栈（类名 + 行号） | 已完成 | 非致命异常解出 `<Activity>.onCreate(<Activity>.java:341)`，见 §6.3 |
-| **M3** | **真实工程**跑通 | 已于 2026-11-30 完成：真实工程（AGP 9.3.1 / Gradle 9.5、多模块 + NDK + flavors + Baseline Profile + Crashlytics）release 构建通过并成功启动，见 §6.1 | 已完成 | 构建通过 · 组件已改名 · 启动无崩溃 |
-| **M4** | 真机 ROM 差异 | 已于 2026-11-29 在 OnePlus（Android 16，非原生 ROM）完成 | 已完成 | OnePlus / API 36 / 三段全过 |
-| **M5** | 首次真实执行 | 已于 2026-11-29 在 Pixel 4（Android 13）完成，详见 §6 | 已完成 | Pixel 4 / API 33 / 三段全过 |
-| **M6** | Maven Central 上传 + release | 需要外部 Central 凭据与 GPG 私钥（4 个 CI secrets），上传后还要在 Portal 人工点 release | 配好 secrets 后跑 `publish-central`，再到 Portal release | **进行中**：4 个 secrets 与 namespace 已就绪，GPG 签名已验；待打 tag + Portal release |
-| **M7** | jadx CFG 反混淆成本（P1 判据 4） | **已完成（2026-12-03）并自动化成 G29**：DEX 基本块 1,651→3,443（+108.5%），jadx `if` 184→1,122 | `scripts/bench-control-flow.sh --jadx` | 见 G29 |
-| **M8** | 真机控制流验证（第二运行环境） | **已完成（2026-12-03）**：Pixel 4（Android 13/API 33）与 OnePlus（Android 16/API 36，非原生 ROM）均复跑通过，无 `VerifyError`/FATAL、`raw=ok` | `runtime-acceptance.sh --app` + `adb logcat` | 两台真机通过 |
+| **M1** | Baseline Profile **实际收益** | **2026-12-16 验收**；原实测 2026-11-30：OnePlus Android 16，10 次冷启动中位数 | 已完成 | profile 引导 AOT vs 无 AOT：**818→798 ms（−2.4%）**；全量 AOT 参考 714.5 ms |
+| **M2** | Crashlytics **上传成功** | **2026-12-16 手动复验上传成功**；首次实测 2026-11-30：mapping 上传后控制台解出可读栈（类名 + 行号） | 已完成 | 非致命异常解出 `<Activity>.onCreate(<Activity>.java:341)`，见 §6.3 |
+| **M3** | **真实工程**跑通 | **2026-12-16 全功能复验通过**：真实工程（AGP 9.3.1 / Gradle 9.5、多模块 + NDK + flavors + Baseline Profile + Crashlytics）release APK/AAB 构建通过并在真机启动，见 §6.1 | 已完成 | 构建通过 · 组件已改名 · 启动无崩溃 |
+| **M4** | 真机 ROM 差异 | **2026-12-16 验收**；原实测 2026-11-29：OnePlus（Android 16，非原生 ROM） | 已完成 | OnePlus / API 36 / 三段全过 |
+| **M5** | 首次真实执行 | **2026-12-16 验收**；原实测 2026-11-29：Pixel 4（Android 13），详见 §6 | 已完成 | Pixel 4 / API 33 / 三段全过 |
+| **M6** | Maven Central 上传 + release | **2026-12-16 复核：仍未完成**；需要外部 Central 凭据与 GPG 私钥（4 个 CI secrets），上传后还要在 Portal 人工点 release | 配好 secrets 后跑 `publish-central`，再到 Portal release | **进行中**：4 个 secrets 与 namespace 已就绪，GPG 签名已验；待打 tag + Portal release |
+| **M7** | jadx CFG 反混淆成本（P1 判据 4） | **2026-12-16 验收**；原实测 2026-12-03，并自动化成 G29：DEX 基本块 1,651→3,443（+108.5%），jadx `if` 184→1,122 | `scripts/bench-control-flow.sh --jadx` | 见 G29 |
+| **M8** | 真机控制流验证（第二运行环境） | **2026-12-16 验收**；原复跑 2026-12-03：Pixel 4（Android 13/API 33）与 OnePlus（Android 16/API 36，非原生 ROM）均通过，无 `VerifyError`/FATAL、`raw=ok` | `runtime-acceptance.sh --app` + `adb logcat` | 两台真机通过 |
 
-**1.4.0 分布**：A 类 = G1–G31（其中 R1–R12 需设备）；S 类 = G28、V3、G32；B 类 = M1–M8（M7/M8 已完成；M6 待打 tag / Portal release（前置已就绪））。G22–G25/G27/G29–G32 已进 `regression.sh`（CI `runtime-smoke` / `extra-checks`），R11/R12 已进 `runtime-smoke`。
+**1.4.0 分布**：A 类 = G1–G31（其中 R1–R12 需设备）；S 类 = G28、V3、G32；B 类 = M1–M8（M1–M5、M7–M8 于 2026-12-16 验收；M6 进行中，待打 tag / Portal release（前置已就绪））。G22–G25/G27/G29–G32 已进 `regression.sh`（CI `runtime-smoke` / `extra-checks`），R11/R12 已进 `runtime-smoke`。
 
 **1.6.0 追加**：A 类 = G34–G38、G40–G43；S 类 = G39；R13–R17 需设备（`runtime-acceptance.sh --app` / `verify-aab.sh`）。
 
@@ -383,8 +386,8 @@ git push origin v1.4.0
 | 项 | 设备 A | 设备 B（M4：非原生 ROM） |
 |---|---|---|
 | 日期 | 2026-11-29 | 2026-11-29 |
-| 设备 | Pixel 4 | OnePlus（`[device-id]`） |
-| 系统 | Android 13（API 33），Google 原生 | Android 16（API 36），`Android 16 (API 36), non-stock ROM` |
+| 设备 | Pixel 4 | OnePlus |
+| 系统 | Android 13（API 33），Google 原生 | Android 16（API 36），非原生 ROM |
 | 命令 | `./scripts/regression.sh --fast --runtime` | 同左 |
 | 结果 | 23 项通过 · 0 失败 | 23 项通过 · 0 失败 |
 
@@ -423,7 +426,7 @@ git push origin v1.4.0
 已改为与 library 侧一致的即时注册；并把 `:app:moltPrintVariantPlan` 加进 smoke 探针，
 反向验证（还原成旧写法）会红。
 
-**发现 2（待修）**：release 构建在 `moltObfuscateTransformApk*` 失败：
+**发现 2（历史记录；后续构建已通过）**：release 构建曾在 `moltObfuscateTransformApk*` 失败：
 
 ```
 IllegalStateException: Package-private DEX member access crosses packages after rename:
@@ -459,6 +462,21 @@ IllegalStateException: Package-private DEX member access crosses packages after 
 **遗留（已记录，不影响结论）**：产物 dex 里仍残留 1 处旧组件名的字符串（Kotlin `@Metadata` 未随类改名同步），
 属既有行为，未被本次修改放大。
 
+### 2026-12-16 全功能复验
+
+在同一个真实工程上以 `-PmoltFullValidation=true` 打开所有 opt-in 能力，构建 `googleRelease` APK 与 AAB，并在 Pixel 4（Android 13/API 33）和 OnePlus（Android 16/API 36，非原生 ROM）上安装启动：
+
+| 项 | 结果 |
+|---|---|
+| 构建 | APK + AAB 均成功；AAB 经 bundletool 生成 universal APK 后在 Pixel 4 启动 |
+| 已启用能力 | `dexControlFlow`、`cff`、`obfuscateAttrNames`、per-site、res/raw 加密、PNG/JPEG 压缩、图片噪声、Junk Activity + Manifest 合并，以及既有的 stringEncrypt/assetsEncrypt/assetsProtect/资源混淆/组件改名/keep 校验/Baseline sync |
+| 构建期统计 | CFF 500 个方法（候选 5043，达默认上限）；per-site 9；Junk Activity 5 个；attr 改名 2231 个；keep 校验 73 项；图片 anti-detect 1488/1488 |
+| Backend 对接 | Crashlytics 上传任务使用合成 `molt-mapping.txt`（`mergedMappingFile` 已接线）；Baseline Profile 在 APK/AAB 的 `.prof/.profm` 均被同步重写 |
+| 启动 | 两台真机均无 FATAL/`VerifyError`；AAB universal 在 Pixel 4 启动 |
+| 已知剩余边界 | 动态 `getIdentifier` 扫描 57 个、保留 36 个、21 个未反查类型；1 处 `openRawResource(int, TypedValue)` 未改写且 1 个 raw 文件已加密；字符串自检 141 条残留、3 条 ConstantValue 仍在 `static_values`（默认 `warn`）；CFF 只到默认 500 上界 |
+
+**结论**：1.6.0 真实工程全功能构建与启动链路通过；剩余边界需按具体业务路径继续抽测，不把它们算作已证实的运行时保证。
+
 ---
 
 ## 6.2 Baseline Profile 实测（M1，2026-11-30）
@@ -486,6 +504,8 @@ IllegalStateException: Package-private DEX member access crosses packages after 
 4. **口径限制（必须写明）**：跨安装比较有噪声——两次构建的 `verify` 基线本身差 63 ms（818 vs 881），
    所以"profile 收益"的两个百分比不能直接互相比较；同一构建内部的 `speed-profile vs verify` 才是可靠口径。
 
+**2026-12-16 验收签收**：沿用以上 2026-11-30 实测数据；本轮复验确认 APK/AAB 的 baseline `.prof/.profm` 均被同步重写并保留在最终产物中。
+
 ---
 
 ## 6.3 Crashlytics 上传实测（M2，2026-11-30）
@@ -495,7 +515,6 @@ IllegalStateException: Package-private DEX member access crosses packages after 
 | 构建 | 真实工程 release（bundletool 无关），带 molt，`uploadCrashlyticsMappingFile` 正常执行 |
 | 上传的 mapping | `app/build/outputs/mapping/<variant>/molt-mapping.txt`（约 246 MB，含 molt 改名与行号） |
 | 触发方式 | 在宿主 Activity 的 `onCreate` 里调用 `recordException(new Throwable("API 错误测试"))`（**非致命**） |
-| mappingFileId | `[mapping-id]` |
 | 控制台回读 | 类名与行号都被还原 |
 
 控制台返回的栈（**已脱敏**，真实包名与类名已隐去）：
@@ -516,11 +535,13 @@ Non-fatal Exception: java.lang.Throwable: API 错误测试
 **结论**：molt 的 `hookCrashlyticsMappingUpload` 在真实工程上端到端成立——
 改映射 → 上传 → 控制台解混淆。
 
+**2026-12-16 手动复跑**：mapping 上传成功（本次验收）。
+
 ---
 
 ## 6.4 G28/G32 S 类复测（2026-12-16，Pixel 4）
 
-代码版本：`43aac9e`（1.6.0 sample）。设备：Pixel 4，Android 13 / API 33。
+代码版本：`f8d5aaa`（1.6.0 sample）。设备：Pixel 4，Android 13 / API 33。
 构建命令为 `./gradlew -p sample :app:moltObfuscateTransformApkGoogleRelease --rerun-tasks --no-build-cache`，分别取默认、`-PnoControlFlow`、`-Pcff`。
 
 ### G28 控制流冷启动

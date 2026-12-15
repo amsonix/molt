@@ -273,16 +273,18 @@ publishing {
                 }
             }
         }
+        // Internal repository host is supplied via NEXUS_URL; do not hard-code it in the public repo.
+        val nexusUrl = nexusCredential("NEXUS_URL")?.trimEnd('/')
         val nexusUser = nexusCredential("NEXUS_USERNAME")
         val nexusPass = nexusCredential("NEXUS_PASSWORD")
-        if (nexusUser != null && nexusPass != null) {
+        if (nexusUrl != null && nexusUser != null && nexusPass != null) {
             maven {
                 val isSnapshot = version.toString().endsWith("SNAPSHOT")
                 url = uri(
                     if (isSnapshot) {
-                        "https://nexus.example.invalid/repository/gradle-snapshots/"
+                        "$nexusUrl/repository/gradle-snapshots/"
                     } else {
-                        "https://nexus.example.invalid/repository/gradle/"
+                        "$nexusUrl/repository/gradle/"
                     },
                 )
                 credentials {

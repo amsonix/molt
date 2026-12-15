@@ -173,7 +173,7 @@ per-class 若从同一个 seed 派生，秘密仍是 **1**（拿到 seed 全解�
 
 ### 3.3 【否决】`d0..dN` 同体轮换
 
-上一轮已实现 `decryptVariants`（提交 `4e2c9b8`），并声称"hook 一个只拿到 1/N"。
+上一轮已实现 `decryptVariants`（提交 `0b91f5f`），并声称"hook 一个只拿到 1/N"。
 **这个说法在方法体相同时不成立**：攻击者取任意入口即可；反而增加方法数与维护面。
 
 → 要么删除，要么改造成 per-class 独立 key 的载体（每类一个入口、各自密钥）。
@@ -478,7 +478,7 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 
 **验证**
 - `:plugin:test` 435 通过（删掉 3 条 post-R8 死代码测试）
-- 真机 Pixel 4（`[device-id]`）：安装成功，`const=ok`、`lookup=ok`、`flatsem=ok`、
+- 真机 Pixel 4：安装成功，`const=ok`、`lookup=ok`、`flatsem=ok`、
   `flatprobe=ok`、`raw=ok`、`fogbench=3105ns`、无 FATAL
 - JVM 样例两条明文照常打印
 - 清理：post-R8 的 DexBinaryPatchWriter 字符串加密是死代码（`PostR8ConfigFactory`
@@ -864,7 +864,7 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
 
 | # | 版本 | 问题 | 性质 | 1.6.0 结果 |
 |---|---|---|---|---|
-| 1 | 1.5.0 | 资源名混淆 → 运行时按名查找失败，调试面板崩溃 | 兼容性 | P0-1 已修（APK/AAB）；真实工程端到端待验 |
+| 1 | 1.5.0 | 资源名混淆 → 运行时按名查找失败，调试面板崩溃 | 兼容性 | P0-1 已修（APK/AAB）；2026-12-16 真实工程全功能构建/启动通过，21 个动态名称待抽测 |
 | 2 | 1.4.0 | 源码注释含真实接入工程标识，随 sources jar 永久发布 | 工程治理 | P0-2 已修（publish 前置扫描） |
 | 3 | 1.3.0~1.5.0 | 控制流三功能的能力边界与文档描述不一致 | 能力/文档 | P0-3：CFF 默认值修正；`dexPerturb` legacy；flatten 暂停 |
 | 4 | 1.3.0~1.5.0 | 字符串加密把 key 嵌在密文里，强度实际为 0 | 安全 | P0-4 已修（密钥模型 + ChaCha20 + ConstantValue + per-site + 自检） |
@@ -892,16 +892,16 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
   `DEXDUMP` 硬编码成 `$HOME/Library/Android/sdk/build-tools/*/dexdump`（macOS 路径）；
   Linux runner 上为空，连锁导致 G32 / G32b / G32c 三项失败。同处的 `AAPT2` 也改成
   `android_tool` 查找（`ANDROID_HOME` / `ANDROID_SDK_ROOT` / `PATH`）。
-  修复：`8bbef1e`。验证：本地 `regression.sh --consumer` 76/0；CI Feature Probe 与
+  修复：`4933b27`。验证：本地 `regression.sh --consumer` 76/0；CI Feature Probe 与
   AGP Compatibility Probe 均 success（run 49561754602 / 49561754526）。
 - 1.5.0 发版时四个 job 同时红：publish / extra-checks 的 Maven Central 429 已用 GCS 镜像 + 瞬态重试修复；
   `agp-matrix` 冷缓存偶尔耗时偏长。
 - 仍有偶发：`F06-arsc-aab` 与 AGP `Smoke` 同一组合一绿一红，失败点每轮不同，本地同
   `-PtestAgp=8.13.2 -PtestGradle=8.13` 无法复现；倾向共享基础设施（依赖下载、runner 资源），
-  根因未定位。AGP Compatibility Probe 在 `a9bf21d` 的 unit 单次失败、下一提交同代码通过，
+  根因未定位。AGP Compatibility Probe 在 `062daf1` 的 unit 单次失败、下一提交同代码通过，
   也按偶发记录。
-- 诊断：公开仓库的 job logs API 需要登录；`ffe3e76` 让 runtime-smoke 各子命令日志落盘并写
-  annotation，`a099f94` 让失败项单独写入 annotation（并在 artifact 保留日志）。
+- 诊断：公开仓库的 job logs API 需要登录；`4f12bb8` 让 runtime-smoke 各子命令日志落盘并写
+  annotation，`12a72b0` 让失败项单独写入 annotation（并在 artifact 保留日志）。
   `continue-on-error` 掩盖 conclusion 的问题已由 probe gate 打印 outcome 补齐。
 - 决策仍为：**不加重试、不把 runtime-smoke/agp-matrix 移出 release-gate**；偶发问题等有进一步诊断再动。
 

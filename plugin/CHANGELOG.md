@@ -40,6 +40,8 @@
   not cryptography against a determined analyst; the per-class key constants still live in the dex.
 
 ### Changed
+- **Snapshot repository configuration.** Internal snapshot publishing takes its repository base URL
+  from `NEXUS_URL` (Gradle property or environment variable).
 - **`dexPerturb` is legacy / deprecated (1.6).** It only injects `nop`; it changes neither control
   flow nor decompiler IR (jadx output is identical). Enabling it now logs a migration warning
   pointing at `dexControlFlow`; behaviour is kept for one release.

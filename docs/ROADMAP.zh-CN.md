@@ -20,7 +20,7 @@
 | ~~配置内联化~~（已否决：保护强度不增——解密函数同在 dex 可提取；字符串常量常驻内存 GC 不回收、dex 膨胀。assets 加密按需解密内存可控，保留为唯一方案） | — | — | 已否决 |
 | ~~全插件 java.util.logging → Gradle logger 收编~~ | 告警可见性 | 半天 | ✅ 1.4.0 完成（`BuildLog` 显式注入，5 处 JUL 清零） |
 | ~~cross-agp 9.3.0 探针行升 gate~~ | 兼容性回归 | 半小时 | ✅ 1.4.0 完成（`feature-probe-cross-agp` 纳入 PR） |
-| **资源名混淆的运行时查找安全**（扫描 dex 里 `getIdentifier` 的常量，自动保留对应资源名） | 真实工程兼容性 | 2–3 天（自动推导）/ 半天（预设 + 告警） | **1.6.0 已完成 P0-1**（真实工程端到端待验），见 releases/1.6.0.md；用于消除 `Resources$NotFoundException: String resource ID #0x0` 这类运行时崩溃 |
+| **资源名混淆的运行时查找安全**（扫描 dex 里 `getIdentifier` 的常量，自动保留对应资源名） | 真实工程兼容性 | 2–3 天（自动推导）/ 半天（预设 + 告警） | **1.6.0 已完成 P0-1**（2026-12-16 真实工程全功能构建/启动通过；21 个动态名称待业务路径抽测），见 releases/1.6.0.md；用于消除 `Resources$NotFoundException: String resource ID #0x0` 这类运行时崩溃 |
 | **发布产物敏感信息门禁**（发布前扫 `jar` / `sources.jar`） | 发版安全 | 半天 | **1.6.0 已完成 P0-2**，见 releases/1.6.0.md |
 | **CFF 覆盖率修复**（`includeClasses` 缺省取工程包；`maxInstructions` 120→1000；`maxBlocks` 12→100） | 真实工程的控制流覆盖 | 0.5–1 天 | **1.6.0 已完成 P0-3**，见 releases/1.6.0.md |
 | **字符串加密强度**（当前 key 随密文一起输出，任意字符串可自解；先把 key 移到 dex 侧，再跨类隐藏，可选 ChaCha20 + 流式扩散） | 安全 | 0.5 + 1–2 + 1–2 天 | **1.6.0 已完成 P0-4**，见 releases/1.6.0.md |

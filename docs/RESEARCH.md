@@ -170,7 +170,7 @@ Only suitable for hardened SDKs with a total of <1,000 strings.
 
 ### 3.3 [Rejected] `d0..dN` identical-body rotation
 
-The previous round implemented `decryptVariants` (commit `4e2c9b8`) and claimed "hooking one only gets 1/N".
+The previous round implemented `decryptVariants` (commit `0b91f5f`) and claimed "hooking one only gets 1/N".
 **This claim does not hold when the method bodies are identical**: the attacker can pick any entry point; it only adds methods and maintenance surface.
 
 → Either delete it, or turn it into a carrier for per-class independent keys (one entry per class, each with its own key).
@@ -475,7 +475,7 @@ package name alone; the A/B/C split is just misdirection.
 
 **Verification**
 - `:plugin:test` 435 pass (deleted 3 post-R8 dead-code tests)
-- Real device Pixel 4 (`[device-id]`): installed successfully, `const=ok`, `lookup=ok`, `flatsem=ok`,
+- Real device Pixel 4: installed successfully, `const=ok`, `lookup=ok`, `flatsem=ok`,
   `flatprobe=ok`, `raw=ok`, `fogbench=3105ns`, no FATAL
 - The JVM sample prints both plaintexts as usual
 - Cleanup: post-R8 `DexBinaryPatchWriter` string encryption is dead code (`PostR8ConfigFactory`
@@ -861,7 +861,7 @@ The 1.3.0 lesson was "sample stayed green for months; the first real project exp
 
 | # | Version | Problem | Nature | 1.6.0 result |
 |---|---|---|---|---|
-| 1 | 1.5.0 | Resource-name obfuscation → runtime lookup by name failed, debug panel crashed | Compatibility | P0-1 fixed (APK/AAB); real-project end-to-end pending verification |
+| 1 | 1.5.0 | Resource-name obfuscation → runtime lookup by name failed, debug panel crashed | Compatibility | P0-1 fixed (APK/AAB); real-project full-feature build/startup passed 2026-12-16; 21 dynamic names need business-path checks |
 | 2 | 1.4.0 | Source comments contained real integration-project identifiers, permanently published with the sources jar | Engineering governance | P0-2 fixed (pre-publish scan) |
 | 3 | 1.3.0~1.5.0 | Capability boundaries of the three control-flow features inconsistent with the documentation | Capability/docs | P0-3: CFF defaults corrected; `dexPerturb` legacy; flatten paused |
 | 4 | 1.3.0~1.5.0 | String encryption embedded the key in the ciphertext, actual strength 0 | Security | P0-4 fixed (key model + ChaCha20 + ConstantValue + per-site + self-check) |
@@ -889,7 +889,7 @@ The 1.3.0 lesson was "sample stayed green for months; the first real project exp
   group in `scripts/regression.sh` hardcoded `DEXDUMP` to
   `$HOME/Library/Android/sdk/build-tools/*/dexdump` (a macOS path); it was empty on the Linux
   runner, cascading into G32 / G32b / G32c failures. The `AAPT2` lookup now also goes through
-  `android_tool` (`ANDROID_HOME` / `ANDROID_SDK_ROOT` / `PATH`). Fixed in `8bbef1e`.
+  `android_tool` (`ANDROID_HOME` / `ANDROID_SDK_ROOT` / `PATH`). Fixed in `4933b27`.
   Verified: local `regression.sh --consumer` 76/0; CI Feature Probe and AGP Compatibility Probe
   both succeeded (runs 49561754602 / 49561754526).
 - At the 1.5.0 release, four jobs were red at the same time: Maven Central 429 for publish / extra-checks was fixed with a GCS mirror + transient retries;
@@ -897,9 +897,9 @@ The 1.3.0 lesson was "sample stayed green for months; the first real project exp
 - Remaining intermittent failures: `F06-arsc-aab` and AGP `Smoke` in the same combination are one green and one red,
   the failure point differs each round, and it cannot be reproduced locally with the same `-PtestAgp=8.13.2 -PtestGradle=8.13`;
   this leans toward shared infrastructure (dependency downloads, runner resources), root cause not yet determined.
-  The single unit failure in AGP Compatibility Probe for `a9bf21d` also passed on the next commit with the same code and is recorded as intermittent.
-- Diagnostics: the public job-logs API requires a login; `ffe3e76` makes each runtime-smoke substep
-  write its log and an annotation, and `a099f94` adds a separate annotation for failing checks
+  The single unit failure in AGP Compatibility Probe for `062daf1` also passed on the next commit with the same code and is recorded as intermittent.
+- Diagnostics: the public job-logs API requires a login; `4f12bb8` makes each runtime-smoke substep
+  write its log and an annotation, and `12a72b0` adds a separate annotation for failing checks
   (logs are also kept in the artifact). The `continue-on-error` conclusion issue is covered by
   probe gate printing each step's outcome.
 - The decision remains: **do not add retries and do not move runtime-smoke/agp-matrix out of the release gate**; wait for more diagnostics on the intermittent failures.

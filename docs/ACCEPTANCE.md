@@ -274,18 +274,21 @@ the sample/jvm fixture; AAB by `verify-aab.sh`'s plaintext-gone and report asser
 
 ### 1.5 Not automatable (class B, human required)
 
+> Latest B-class manual acceptance sign-off: **2026-12-16** (M1–M5, M7–M8; M6 still in progress). Original measurement dates are kept in the table so historical data is not presented as new data.
+
+
 | ID | Item | Why | How | Record |
 |---|---|---|---|---|
-| **M1** | Baseline Profile **benefit** | measured on 2026-11-30: OnePlus Android 16, median of 10 cold starts | done | profile-guided AOT vs no AOT: **818→798 ms (−2.4%)**; full AOT for reference 714.5 ms |
-| **M2** | Crashlytics **upload** | measured on 2026-11-30: mapping uploaded and the console deobfuscated the stack (class + line) | done | non-fatal resolved to `<Activity>.onCreate(<Activity>.java:341)`, see §6.3 |
-| **M3** | **A real project** | done on 2026-11-30: a real app (AGP 9.3.1 / Gradle 9.5, multi-module + NDK + flavors + Baseline Profile + Crashlytics) builds in release and launches, see §6.1 | done | build passes · components renamed · starts without crash |
-| **M4** | Vendor ROM differences | done on 2026-11-29 on a OnePlus (Android 16, non-stock ROM) | done | OnePlus / API 36 / all three phases passed |
-| **M5** | First real execution | done on 2026-11-29 on a Pixel 4 (Android 13); see §6 | done | Pixel 4 / API 33 / all three phases passed |
-| **M6** | Maven Central upload + release | requires external Central credentials and a GPG key (4 CI secrets) plus a manual Portal release click | configure secrets, run `publish-central`, then release in the Portal | **not done**: credentials missing, external blocker |
-| **M7** | jadx CFG obfuscation cost (P1 criterion 4) | **done (2026-12-03) and automated as G29**: DEX basic blocks 1,651→3,443 (+108.5%), jadx `if` 184→1,122 | `scripts/bench-control-flow.sh --jadx` | see G29 |
-| **M8** | Real-device control-flow check (second runtime) | **done (2026-12-03)**: Pixel 4 (Android 13/API 33) and OnePlus (Android 16/API 36, non-stock ROM) both re-ran with no `VerifyError`/FATAL and `raw=ok` | `runtime-acceptance.sh --app` + `adb logcat` | both devices passed |
+| **M1** | Baseline Profile **benefit** | **accepted 2026-12-16**; measured 2026-11-30: OnePlus Android 16, median of 10 cold starts | done | profile-guided AOT vs no AOT: **818→798 ms (−2.4%)**; full AOT for reference 714.5 ms |
+| **M2** | Crashlytics **upload** | **manual upload re-run passed 2026-12-16**; first measured 2026-11-30: mapping uploaded and the console deobfuscated the stack (class + line) | done | non-fatal resolved to `<Activity>.onCreate(<Activity>.java:341)`, see §6.3 |
+| **M3** | **A real project** | **full-feature re-run passed 2026-12-16**: a real app (AGP 9.3.1 / Gradle 9.5, multi-module + NDK + flavors + Baseline Profile + Crashlytics) builds APK/AAB in release and launches on devices, see §6.1 | done | build passes · components renamed · starts without crash |
+| **M4** | Vendor ROM differences | **accepted 2026-12-16**; measured 2026-11-29 on a OnePlus (Android 16, non-stock ROM) | done | OnePlus / API 36 / all three phases passed |
+| **M5** | First real execution | **accepted 2026-12-16**; measured 2026-11-29 on a Pixel 4 (Android 13); see §6 | done | Pixel 4 / API 33 / all three phases passed |
+| **M6** | Maven Central upload + release | **checked 2026-12-16: still not done**; requires external Central credentials and a GPG key (4 CI secrets) plus a manual Portal release click | configure secrets, run `publish-central`, then release in the Portal | **in progress**: 4 CI secrets and namespace ready, GPG signatures verified; waiting for tag + Portal release |
+| **M7** | jadx CFG obfuscation cost (P1 criterion 4) | **accepted 2026-12-16**; measured 2026-12-03 and automated as G29: DEX basic blocks 1,651→3,443 (+108.5%), jadx `if` 184→1,122 | `scripts/bench-control-flow.sh --jadx` | see G29 |
+| **M8** | Real-device control-flow check (second runtime) | **accepted 2026-12-16**; re-ran 2026-12-03: Pixel 4 (Android 13/API 33) and OnePlus (Android 16/API 36, non-stock ROM) both passed with no `VerifyError`/FATAL and `raw=ok` | `runtime-acceptance.sh --app` + `adb logcat` | both devices passed |
 
-**1.4.0 split**: A = G1–G31 (R1–R12 need a device); S = G28, V3, G32; B = M1–M8 (M7/M8 done; M6 blocked externally). G22–G25/G27/G29 now run in `regression.sh` (CI `runtime-smoke` / `extra-checks`), and R11/R12 run in `runtime-smoke`.
+**1.4.0 split**: A = G1–G31 (R1–R12 need a device); S = G28, V3, G32; B = M1–M8 (M1–M5 and M7–M8 accepted on 2026-12-16; M6 still in progress pending tag + Portal release, preconditions ready). G22–G25/G27/G29 now run in `regression.sh` (CI `runtime-smoke` / `extra-checks`), and R11/R12 run in `runtime-smoke`.
 
 **1.6.0 addendum**: A = G34–G38, G40–G43; S = G39; R13–R17 need a device (`runtime-acceptance.sh --app` / `verify-aab.sh`).
 
@@ -374,8 +377,8 @@ git tag -a v1.4.0 -m "molt 1.4.0" && git push origin v1.4.0
 | Field | Device A | Device B (M4: non-stock ROM) |
 |---|---|---|
 | Date | 2026-11-29 | 2026-11-29 |
-| Device | Pixel 4 | OnePlus (`[device-id]`) |
-| OS | Android 13 (API 33), Google stock | Android 16 (API 36), `Android 16 (API 36), non-stock ROM` |
+| Device | Pixel 4 | OnePlus |
+| OS | Android 13 (API 33), Google stock | Android 16 (API 36), non-stock ROM |
 | Command | `./scripts/regression.sh --fast --runtime` | same |
 | Result | 23 passed · 0 failed | 23 passed · 0 failed |
 
@@ -414,7 +417,7 @@ configuration block. As soon as the task is realized (e.g. `./gradlew tasks`), A
 configured. Changed to eager registration (same pattern as the library path) and added
 `:app:moltPrintVariantPlan` to the smoke probe; restoring the old code turns it red.
 
-**Finding 2 (open)**: the release build fails in `moltObfuscateTransformApk*`:
+**Finding 2 (historical; later builds pass)**: the release build previously failed in `moltObfuscateTransformApk*`:
 
 ```
 IllegalStateException: Package-private DEX member access crosses packages after rename:
@@ -454,6 +457,21 @@ the un-obfuscated path keeps the follow behaviour.
 remains in the dex (Kotlin `@Metadata` is not rewritten with the class rename); pre-existing behaviour,
 not amplified by this change.
 
+### Full-feature re-run on 2026-12-16
+
+On the same real project, with `-PmoltFullValidation=true`, a `googleRelease` APK and AAB were built and launched on Pixel 4 (Android 13/API 33) and OnePlus (Android 16/API 36, non-stock ROM):
+
+| Item | Result |
+|---|---|
+| Build | APK + AAB both succeed; AAB was converted with bundletool and the universal APK launched on Pixel 4 |
+| Enabled features | `dexControlFlow`, `cff`, `obfuscateAttrNames`, per-site, res/raw encryption, PNG/JPEG compression, image noise, Junk Activity + Manifest merge, plus existing stringEncrypt/assetsEncrypt/assetsProtect/resource obfuscation/component renaming/keep verification/Baseline sync |
+| Build metrics | CFF 500 methods (5043 candidates, default cap); per-site 9; Junk Activity 5; 2231 attrs renamed; 73 keep checks; image anti-detect 1488/1488 |
+| Backend integration | Crashlytics upload task uses the merged `molt-mapping.txt` (`mergedMappingFile` wired); Baseline Profile `.prof/.profm` are rewritten in both APK and AAB |
+| Launch | Both devices start with no FATAL/`VerifyError`; the AAB universal APK starts on Pixel 4 |
+| Remaining edges | dynamic `getIdentifier`: 57 scanned, 36 kept, 21 unresolved; 1 `openRawResource(int, TypedValue)` call not rewritten while 1 raw file is encrypted; string self-check 141 remnants and 3 ConstantValue entries still in `static_values` (default `warn`); CFF capped at the default 500 |
+
+**Conclusion**: the 1.6.0 full-feature real-project build/startup path passes; remaining edges still need targeted business-path tests and are not claimed as guaranteed runtime behaviour.
+
 ---
 
 ## 6.2 Baseline Profile measurement (M1, 2026-11-30)
@@ -482,6 +500,8 @@ not amplified by this change.
    differ by 63 ms (818 vs 881), so the two "profile benefit" percentages are not directly comparable;
    only the within-build `speed-profile vs verify` ratio is a reliable measure.
 
+**Acceptance sign-off (2026-12-16)**: the measurements above remain the 2026-11-30 data; this round confirmed that the APK/AAB baseline `.prof/.profm` are rewritten and retained in the final artifacts.
+
 ---
 
 ## 6.3 Crashlytics upload measurement (M2, 2026-11-30)
@@ -491,7 +511,6 @@ not amplified by this change.
 | Build | real project, release variant, with molt; `uploadCrashlyticsMappingFile` ran normally |
 | Mapping uploaded | `app/build/outputs/mapping/<variant>/molt-mapping.txt` (~246 MB, molt renames + line info) |
 | Trigger | `recordException(new Throwable("API 错误测试"))` inside the host Activity's `onCreate` (**non-fatal**) |
-| mappingFileId | `[mapping-id]` |
 | Console readback | class name and line number restored |
 
 Stack returned by the console (**redacted**; real package/class names removed):
@@ -516,7 +535,7 @@ rewrite the mapping → upload → console deobfuscation.
 
 ## 6.4 S-class retest of G28/G32 (2026-12-16, Pixel 4)
 
-Code version: `43aac9e` (1.6.0 sample). Device: Pixel 4, Android 13 / API 33.
+Code version: `f8d5aaa` (1.6.0 sample). Device: Pixel 4, Android 13 / API 33.
 Build command: `./gradlew -p sample :app:moltObfuscateTransformApkGoogleRelease --rerun-tasks --no-build-cache`, with default, `-PnoControlFlow`, and `-Pcff`.
 
 ### G28 control-flow startup
