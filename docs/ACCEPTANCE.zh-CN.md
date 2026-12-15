@@ -294,11 +294,11 @@ sample 显式固定了 `stringEncrypt.key`（G9/G22 的可复现依赖它；未�
 | **M3** | **真实工程**跑通 | **2026-12-16 全功能复验通过**：真实工程（AGP 9.3.1 / Gradle 9.5、多模块 + NDK + flavors + Baseline Profile + Crashlytics）release APK/AAB 构建通过并在真机启动，见 §6.1 | 已完成 | 构建通过 · 组件已改名 · 启动无崩溃 |
 | **M4** | 真机 ROM 差异 | **2026-12-16 验收**；原实测 2026-11-29：OnePlus（Android 16，非原生 ROM） | 已完成 | OnePlus / API 36 / 三段全过 |
 | **M5** | 首次真实执行 | **2026-12-16 验收**；原实测 2026-11-29：Pixel 4（Android 13），详见 §6 | 已完成 | Pixel 4 / API 33 / 三段全过 |
-| **M6** | Maven Central 上传 + release | **2026-12-16 复核：仍未完成**；需要外部 Central 凭据与 GPG 私钥（4 个 CI secrets），上传后还要在 Portal 人工点 release | 配好 secrets 后跑 `publish-central`，再到 Portal release | **进行中**：4 个 secrets 与 namespace 已就绪，GPG 签名已验；待打 tag + Portal release |
+| **M6** | Maven Central 上传 + release | **2026-12-16 复核：仍未完成**；需要外部 Central 凭据与 GPG 私钥（4 个 CI secrets），上传后还要在 Portal 人工点 release | 配好 secrets 后跑 `publish-central`，再到 Portal release | **进行中**：4 个 secrets 与 namespace 已就绪，GPG 签名已验；tag 1.6.0 已推，待 Portal release |
 | **M7** | jadx CFG 反混淆成本（P1 判据 4） | **2026-12-16 验收**；原实测 2026-12-03，并自动化成 G29：DEX 基本块 1,651→3,443（+108.5%），jadx `if` 184→1,122 | `scripts/bench-control-flow.sh --jadx` | 见 G29 |
 | **M8** | 真机控制流验证（第二运行环境） | **2026-12-16 验收**；原复跑 2026-12-03：Pixel 4（Android 13/API 33）与 OnePlus（Android 16/API 36，非原生 ROM）均通过，无 `VerifyError`/FATAL、`raw=ok` | `runtime-acceptance.sh --app` + `adb logcat` | 两台真机通过 |
 
-**1.4.0 分布**：A 类 = G1–G31（其中 R1–R12 需设备）；S 类 = G28、V3、G32；B 类 = M1–M8（M1–M5、M7–M8 于 2026-12-16 验收；M6 进行中，待打 tag / Portal release（前置已就绪））。G22–G25/G27/G29–G32 已进 `regression.sh`（CI `runtime-smoke` / `extra-checks`），R11/R12 已进 `runtime-smoke`。
+**1.4.0 分布**：A 类 = G1–G31（其中 R1–R12 需设备）；S 类 = G28、V3、G32；B 类 = M1–M8（M1–M5、M7–M8 于 2026-12-16 验收；M6 进行中，tag 1.6.0 已推，待 Portal release（前置已就绪））。G22–G25/G27/G29–G32 已进 `regression.sh`（CI `runtime-smoke` / `extra-checks`），R11/R12 已进 `runtime-smoke`。
 
 **1.6.0 追加**：A 类 = G34–G38、G40–G43；S 类 = G39；R13–R17 需设备（`runtime-acceptance.sh --app` / `verify-aab.sh`）。
 
