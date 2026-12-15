@@ -290,6 +290,10 @@ jobs:
             if [ -n "$line" ]; then
               echo "::error title=runtime-smoke $(basename "$log")::$line"
             fi
+            fails=$(grep -a '❌' "$log" | tail -20 || true)
+            if [ -n "$fails" ]; then
+              echo "::error title=runtime-smoke $(basename "$log") failures::$fails"
+            fi
           done
 
       - name: Upload runtime smoke results on failure
