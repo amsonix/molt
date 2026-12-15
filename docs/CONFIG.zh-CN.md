@@ -236,7 +236,7 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 | `decryptVariants` | `Int` | `4` | 解密入口数量（`d0..dN-1`），调用点按密文哈希分配。hook 单个入口最多拿到最大一档（sample 观测：33 条去重明文的 30–36%，随随机 key 变动） | — |
 | `key` | `String` | 未设置 → 每次构建随机 | 128-bit 主密钥（32 位十六进制）。显式设置才能在 CI 复现产物；未设置会打 warning | — |
 | `perSitePatterns` | `List<String>` | 空 | 命中正则的每个**站点**用独立 key（KDF(类 key, 站点序号)）；密文互不相同、失去该串的跨站点/跨类去重。只给少量高价值串用 | — |
-| `leakGate` | `String` | `warn` | 自检门禁：`fail` / `warn` / `off`。报告写到 `string-gate-report.txt`（含 `status=PASS/PASS_WITH_WARNINGS/FAIL` 与 `evidence`）；证据未变时跳过重扫。旧的 `molt.failOnConstantValueLeak=true` 等价 `fail` | — |
+| `leakGate` | `String` | `warn` | 自检门禁：`fail` / `warn` / `off`。报告写到 `string-gate-report.txt`（含 `status=PASS/PASS_WITH_WARNINGS/FAIL` 与 `evidence`）；证据未变时跳过重扫。旧的 `molt.failOnConstantValueLeak=true` 等价 `fail`；AAR/JAR 的 class-file 自检同样支持 evidence 复用与这个旧开关 | — |
 
 密钥由 `stringEncrypt.key` 派生（每类一份）；同明文同类同密文、跨类不同密文。**复现产物需显式设置 `stringEncrypt.key`**（未设置时每次构建随机）。`seed` 只影响类名/其它随机化。注意：开启 Crashlytics 时每次构建的 mapping file id 不同，产物不可字节级复现（见 README 注意事项 8）。
 
@@ -249,6 +249,8 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 （AAB 为 `string-gate-report-aab.txt`），含
 `status=PASS|PASS_WITH_WARNINGS|FAIL`、各项计数和 `evidence=<sha256>`；manifest 与最终
 `classes*.dex` 哈希未变时直接复用（跳过重扫）。`molt.failOnConstantValueLeak=true` 等价于 `fail`。
+AAR/JAR 以 class 条目摘要为 evidence 做同样的复用（AAR 会跨 outputDir 清理保留上一轮报告）；
+旧的 `molt.failOnConstantValueLeak=true` 对四条产物通道都等价于 `fail`。
 
 ## retrace 栈还原任务
 

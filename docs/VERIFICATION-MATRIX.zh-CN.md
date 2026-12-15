@@ -1,6 +1,6 @@
 # 验证覆盖矩阵（app 回归 + library 验收）
 
-> 对应 main（2026-12-15）。当前自动化测试：**453 项，0 失败（14 skipped）**（AGP 8.13.2 / Gradle 8.13 默认矩阵）。
+> 对应 main（2026-12-15）。当前自动化测试：**454 项，0 失败（14 skipped）**（AGP 8.13.2 / Gradle 8.13 默认矩阵）。
 > 1.6.0 新增功能另有验收条目（G34–G42 / R13–R15），见 `ACCEPTANCE.zh-CN.md` §1.3.1。
 
 ## 1. 能力 × 测试覆盖
@@ -24,7 +24,7 @@
 | 运行时按名查找保留（1.6） | `RuntimeLookupResourceScannerTest`（5）；真机 `lookup=ok`；AGP 矩阵每档构建 | AAB 扫描（`base/dex` + `base/resources.pb`） | 真实工程端到端 |
 | 字符串密文算法（1.6） | `StringFogStrengthTest`（ChaCha20、篡改、错误 key）；真机 `fogbench` | AAR 通道同引擎 | — |
 | ConstantValue 通道（1.6） | `StaticConstantRuntimeTest`；真机 `const=ok` | AAR 的 `visitField` 通道 | 真实工程里 `static final String` 比例未测 |
-| 字符串自检门禁（1.6） | `StringLeakGateTest`（4）+ `ClassStringLeakGateTest`（6）；sample 真实泄漏（`-PleakProbe`）+ 空清单（`-PleakGateEmpty`）回归覆盖 fail/warn/off；AAB 报告由 `verify-aab.sh` 断言；AAR/JAR 有自己的 class-file 报告（`string-gate-report-aar/jar.txt`）；所有 F 行断言 gate 报告 | AAR/JAR 已有 class-file 扫描 | AAR sample 有一处 `hello` 残留（PASS_WITH_WARNINGS）；真实工程阈值仍需数据 |
+| 字符串自检门禁（1.6） | `StringLeakGateTest`（4）+ `ClassStringLeakGateTest`（7）；sample 真实泄漏（`-PleakProbe`）+ 空清单（`-PleakGateEmpty`）回归覆盖 fail/warn/off；AAB 报告由 `verify-aab.sh` 断言；AAR/JAR 有自己的 class-file 报告（`string-gate-report-aar/jar.txt`）与 evidence 复用；旧 `molt.failOnConstantValueLeak` 对 AAR/JAR 也等价 fail；所有 F 行断言 gate 报告 | AAR/JAR 已有 class-file 扫描 | AAR sample 有一处 `hello` 残留（PASS_WITH_WARNINGS）；真实工程阈值仍需数据 |
 | 字符串密钥模型（1.6） | `StringFogStrengthTest`（per-class、per-site、无内嵌 key）；`StringEncryptorTest`；`AarClassTransformVisitorsTest`（per-site）；sample `PerSiteFixture` + 真机 `perseite=ok`；`-PnoSampleKey` 回归覆盖未设置告警 | AAR `LibraryEncryptProbe` 反射；JVM `JarStringEncryptTest` | 密钥提取仍是已知边界 |
 | 输出 DEX 结构校验（1.6） | `DexStructureVerifierTest`（4）；sample 构建日志；AGP 矩阵每档断言日志 | — | 不覆盖 ART 类型验证（见 RESEARCH） |
 | retrace 任务（1.6） | `regression.sh`：app `sample/retrace-probe.txt` 断言内联帧；AAR `sample/library-retrace-probe.txt` 断言 a→readStyleable | AAR 通过 `retraceReleaseAarStackTrace` | JAR 无 R8 mapping，不适用 |
@@ -43,7 +43,7 @@
 ./gradlew :plugin:test
 ```
 
-覆盖 453 项：引擎单测 + library AAR 端到端 smoke + app/library 同构建行为回归。
+覆盖 454 项：引擎单测 + library AAR 端到端 smoke + app/library 同构建行为回归。
 
 ### 第二层：app 回归（feature probe / E2E）
 

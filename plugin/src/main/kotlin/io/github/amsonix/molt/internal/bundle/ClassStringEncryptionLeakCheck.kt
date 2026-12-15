@@ -127,6 +127,16 @@ internal fun warnIfClassStringEncryptionLeaks(
     val warnings = ArrayList<String>()
     var hasFindings = false
     var result: StringEncryptionLeakCheck.Result? = null
+    val evidence = classGateEvidence(artifact, manifest, shouldFail)
+    if (reportFile != null && reportFile.isFile) {
+        val lines = reportFile.readLines(Charsets.UTF_8)
+        val previousEvidence = lines.firstOrNull { it.startsWith("evidence=") }?.removePrefix("evidence=")
+        val previousStatus = lines.firstOrNull { it.startsWith("status=") }?.removePrefix("status=")
+        if (previousEvidence == evidence && previousStatus != "FAIL") {
+            logger.lifecycle("molt: 字符串加密自检证据复用（manifest 与产物未变），跳过重扫")
+            return
+        }
+    }
 
     if (manifest.isEmpty) {
         if (stringEncryptEnabled) {
@@ -150,6 +160,10 @@ internal fun warnIfClassStringEncryptionLeaks(
                 "molt: 字符串加密自检：${manifest.size} 条已加密明文中，${computed.leakedDigests.size} 条仍能在产物" +
                     "中找到明文（扫描 ${computed.scanned} 条）。",
             )
+            if (computed.leakedByClass.isNotEmpty()) {
+                val top = computed.leakedByClass.entries.joinToString("，") { "${it.key}×${it.value}" }
+                logger.lifecycle("      残留分布（出现次数最多的 ${computed.leakedByClass.size} 个类）：$top")
+            }
             warnings += "molt: 字符串加密自检：${computed.leakedDigests.size} 条已加密明文仍在产物中"
         }
         if (computed.cipherOutsideClinit > 0) {
@@ -178,7 +192,7 @@ internal fun warnIfClassStringEncryptionLeaks(
         reportFile.writeText(buildString {
             appendLine("status=$status")
             appendLine("gate=$mode")
-            appendLine("evidence=${classGateEvidence(artifact, manifest)}")
+            appendLine("evidence=$evidence")
             appendLine("stringEncryptEnabled=$stringEncryptEnabled")
             appendLine("manifestEntries=${manifest.size}")
             result?.let { r ->
@@ -193,18 +207,37 @@ internal fun warnIfClassStringEncryptionLeaks(
     if (failing) throw GradleException(failures.joinToString("\n"))
 }
 
-private fun classGateEvidence(artifact: File, manifest: StringEncryptionLeakCheck.Manifest): String {
+private fun classGateEvidence(
+    artifact: File,
+    manifest: StringEncryptionLeakCheck.Manifest,
+    shouldFail: Boolean,
+): String {
     val md = MessageDigest.getInstance("SHA-256")
     md.update("molt-class-string-gate-v1".toByteArray(Charsets.UTF_8))
+    md.update((if (shouldFail) "fail" else "warn").toByteArray(Charsets.UTF_8))
     manifest.digests.sorted().forEach { md.update(it.toByteArray(Charsets.UTF_8)) }
     manifest.constantValueDigests.sorted().forEach { md.update(it.toByteArray(Charsets.UTF_8)) }
     manifest.constantCipherDigests.sorted().forEach { md.update(it.toByteArray(Charsets.UTF_8)) }
-    artifact.inputStream().use { input ->
-        val buffer = ByteArray(8192)
-        while (true) {
-            val n = input.read(buffer)
-            if (n < 0) break
-            md.update(buffer, 0, n)
+    // 只对 class 条目（名字 + 解压后的字节）做摘要，避免 zip 时间戳等容器元数据
+    // 让 evidence 每次漂移（AAR/JAR 产物本身未必字节级可复现）。
+    try {
+        JarFile(artifact).use { jar ->
+            jar.entries().asSequence()
+                .filter { !it.isDirectory && it.name.endsWith(".class") }
+                .sortedBy { it.name }
+                .forEach { entry ->
+                    md.update(entry.name.toByteArray(Charsets.UTF_8))
+                    md.update(jar.getInputStream(entry).use { it.readBytes() })
+                }
+        }
+    } catch (_: Exception) {
+        artifact.inputStream().use { input ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                md.update(buffer, 0, n)
+            }
         }
     }
     return md.digest().joinToString("") { "%02x".format(it) }

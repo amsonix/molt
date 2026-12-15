@@ -115,6 +115,24 @@ class ClassStringLeakGateTest {
     }
 
     @Test
+    fun evidenceReuseSkipsRescanWhenEvidenceIsUnchanged() {
+        val dir = File.createTempFile("classleak-reuse", "").apply { delete(); mkdirs() }
+        val jar = classJar("reuse", "secret-in-jar")
+        val manifest = manifest("secret-in-jar")
+        val report = File(dir, "string-gate-report.txt")
+        warnIfClassStringEncryptionLeaks(
+            artifact = jar, manifest = manifest, logger = logger,
+            stringEncryptEnabled = true, gate = "warn", reportFile = report,
+        )
+        report.appendText("marker=1\n")
+        warnIfClassStringEncryptionLeaks(
+            artifact = jar, manifest = manifest, logger = logger,
+            stringEncryptEnabled = true, gate = "warn", reportFile = report,
+        )
+        assertTrue("reuse should leave the previous report untouched", report.readText().contains("marker=1"))
+    }
+
+    @Test
     fun gateWarnWritesPassWithWarningsForEmptyManifest() {
         val dir = File.createTempFile("classleak-warn", "").apply { delete(); mkdirs() }
         val report = File(dir, "string-gate-report.txt")

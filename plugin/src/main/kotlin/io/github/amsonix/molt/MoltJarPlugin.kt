@@ -62,7 +62,13 @@ class MoltJarPlugin : Plugin<Project> {
                 ext.key.map { it.lowercase() }.orElse(project.provider { generatedKey.value }),
             )
             perSitePatterns.set(ext.perSitePatterns)
-            leakGate.set(ext.leakGate)
+            if (project.providers.gradleProperty("molt.failOnConstantValueLeak")
+                    .orNull?.toBoolean() == true
+            ) {
+                leakGate.set("fail")
+            } else {
+                leakGate.set(ext.leakGate)
+            }
             seed.set(ext.seed)
             projectPackagePrefixes.set(ext.projectPackagePrefixes)
             renameClasses.set(ext.renameClasses)

@@ -244,7 +244,8 @@ is lost; use only for a few high-value strings. Non-matching strings still use t
 (channel-level findings fail the build), `warn` (default, log only), `off` (skip). The report goes to
 `string-gate-report.txt` next to the manifest (AAB: `string-gate-report-aab.txt`), with `status=PASS|PASS_WITH_WARNINGS|FAIL`, counts, and `evidence=<sha256>`;
 when the manifest and final `classes*.dex` hashes are unchanged the evidence is reused (scan skipped).
-`molt.failOnConstantValueLeak=true` is equivalent to `fail`.
+AAR/JAR use class-entry digests as evidence and reuse it the same way (the AAR report is preserved across outputDir cleanup).
+`molt.failOnConstantValueLeak=true` is equivalent to `fail` on all four artifact channels.
 
 **Key model (since 12-15).**
 - `stringEncrypt.key` is a 128-bit master key (32 hex chars). **When unset, a random key is generated per build** (with a warning; artifacts are not reproducible). Previously the key was derived from `seed`, whose default is `applicationId.hashCode()` (public), and `deriveKey` only had 4×16-bit entropy — the key was computable from the package name.

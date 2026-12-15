@@ -265,6 +265,9 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     @TaskAction
     fun run() {
         val outputDir = outputDirectory.get().asFile
+        // 保留上一轮的 class-file 门禁报告：outputDir 会被清空，而 evidence 复用需要读旧报告。
+        val previousGateReport = File(outputDir, "string-gate-report-aar.txt")
+            .takeIf { it.isFile }?.readText(Charsets.UTF_8)
         outputDir.deleteRecursively()
         outputDir.mkdirs()
 
@@ -342,7 +345,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         }
 
         // 2) 一次 classes.jar 改写：类名 + R 字段 + 字符串加密 + 扰动 + assets 调用点
-        applyCodeAndAssetProtections(outputAar, workDir, componentPlan?.merged())
+        applyCodeAndAssetProtections(outputAar, workDir, componentPlan?.merged(), previousGateReport)
 
         // 3) manifest / res XML 里的全类名引用
         if (componentPlan != null) rewriteFqcnReferences(outputAar, componentPlan)
@@ -853,7 +856,12 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         return rewritten
     }
 
-    private fun applyCodeAndAssetProtections(aar: File, workDir: File, codeMapping: RenameMapping?): AarClassRenamer.Result? {
+    private fun applyCodeAndAssetProtections(
+        aar: File,
+        workDir: File,
+        codeMapping: RenameMapping?,
+        previousGateReport: String? = null,
+    ): AarClassRenamer.Result? {
         val rewritten = rewriteClasses(aar, workDir, codeMapping)
         if (assetsProtectEnabled.get() && assetsProtectFilePatterns.get().isNotEmpty()) {
             AssetsProtectionEngine.patchZipInPlace(
@@ -892,13 +900,17 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
                 }
             }
             if (classesJar.isFile) {
+                val reportFile = File(aar.parentFile, "string-gate-report-aar.txt")
+                if (!reportFile.isFile && previousGateReport != null) {
+                    reportFile.writeText(previousGateReport, Charsets.UTF_8)
+                }
                 warnIfClassStringEncryptionLeaks(
                     artifact = classesJar,
                     manifest = manifest,
                     logger = logger,
                     stringEncryptEnabled = true,
                     gate = stringEncryptGate.get(),
-                    reportFile = File(aar.parentFile, "string-gate-report-aar.txt"),
+                    reportFile = reportFile,
                 )
                 classesJar.delete()
             }

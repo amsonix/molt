@@ -407,8 +407,8 @@ if "$GRADLEW" -p "$SAMPLE" :jvm:jar --rerun-tasks --console=plain \
     if grep -qa "moltObfuscateJar" /tmp/molt-regression-jvm.log && grep -qa "molt: jar 混淆完成" /tmp/molt-regression-jvm.log; then
       ok "moltObfuscateJar 任务触发（统一 id 分流到 JAR 通道）"
       JVM_GATE_REPORT="$SAMPLE/jvm/build/libs/string-gate-report-jar.txt"
-      if [ -f "$JVM_GATE_REPORT" ] && grep -q '^status=PASS$' "$JVM_GATE_REPORT"; then
-        ok "1.6 JAR class-file 自检：status=PASS"
+      if [ -f "$JVM_GATE_REPORT" ] && grep -q '^status=PASS$' "$JVM_GATE_REPORT" && grep -q '^gate=fail$' "$JVM_GATE_REPORT"; then
+        ok "1.6 JAR class-file 自检：status=PASS、legacy fail 档"
       else
         bad "1.6 JAR class-file 自检缺失或非 PASS → $JVM_GATE_REPORT"
       fi
@@ -552,8 +552,8 @@ if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \
     unzip -p "$AAR" R.txt > /tmp/molt-fat-rtxt.txt 2>/dev/null
     unzip -p "$AAR" proguard.txt > /tmp/molt-fat-proguard.txt 2>/dev/null
     AAR_GATE_REPORT="$SAMPLE/library/build/molt-aar/release/string-gate-report-aar.txt"
-    if [ -f "$AAR_GATE_REPORT" ] && grep -q '^gate=warn$' "$AAR_GATE_REPORT" && ! grep -q '^status=FAIL$' "$AAR_GATE_REPORT"; then
-      ok "1.6 AAR class-file 自检：gate=warn、非 FAIL"
+    if [ -f "$AAR_GATE_REPORT" ] && grep -q '^gate=fail$' "$AAR_GATE_REPORT" && ! grep -q '^status=FAIL$' "$AAR_GATE_REPORT"; then
+      ok "1.6 AAR class-file 自检：legacy fail 档、非 FAIL"
     else
       bad "1.6 AAR class-file 自检缺失或 FAIL → $AAR_GATE_REPORT"
     fi

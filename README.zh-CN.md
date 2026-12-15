@@ -208,7 +208,7 @@ molt {
 | `decryptVariants` | `4` | 解密入口数量（`d0..dN-1`），调用点按密文哈希分配；hook 单个入口只拿到它覆盖的那部分明文 |
 | `key` | 未设置 → 每次随机（告警） | 128-bit 主密钥（32 位十六进制）；属性和 Android 的 `stringEncrypt.key` 同义；CI 固定后产物可复现 |
 | `perSitePatterns` | 空 | 命中正则的每个站点用独立 key（per-site；1.6 新增，JAR 通道） |
-| `leakGate` | `warn` | 1.6：class-file 自检门禁（`fail` / `warn` / `off`）；报告 `string-gate-report-jar.txt` |
+| `leakGate` | `warn` | 1.6：class-file 自检门禁（`fail` / `warn` / `off`）；报告 `string-gate-report-jar.txt`；旧 `molt.failOnConstantValueLeak=true` 等价 `fail` |
 | `projectPackagePrefixes` | 空 | 只有这些包下的类参与字符串加密 |
 | `renameClasses` | `false` | 对显式映射的类做 ASM 改名；所有类都会重写以保持引用同步 |
 | `classMapping` | 空 | `internal 名 -> internal 名`；不自动生成 |

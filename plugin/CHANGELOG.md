@@ -29,7 +29,9 @@
   `evidence` key derived from the manifest and final `classes*.dex`. Unchanged evidence skips the
   rescan; a previous FAIL is never reused. The legacy `molt.failOnConstantValueLeak=true` maps to
   `fail`. AAR and JAR artifacts get the same check over their class files
-  (`string-gate-report-aar.txt` / `string-gate-report-jar.txt`; JAR option `leakGate`).
+  (`string-gate-report-aar.txt` / `string-gate-report-jar.txt`; JAR option `leakGate`),
+  including evidence reuse (AAR preserves the previous report across outputDir cleanup) and the
+  legacy `molt.failOnConstantValueLeak=true` override.
 - **Per-site key option.** `stringEncrypt.perSitePatterns` gives each matching call site its own
   KDF-derived key (same plaintext → different ciphertexts; dedup lost for those strings). Off by
   default; recommended for a small set of high-value strings only. Also exposed on the JVM/JAR
