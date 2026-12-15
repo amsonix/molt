@@ -112,7 +112,7 @@
 > **运行时查找的资源自动保留（APK 与 AAB 通道）。** 改名之前，molt 会扫描 dex 中
 > `Resources.getIdentifier("...")` 的调用点，并把对应的资源名加入保留列表（APK 用 `resources.arsc`、
 > AAB 用 `base/resources.pb` 反查类型）。没有这一步，这些查找在改名后返回 0，调用方抛
-> `Resources$NotFoundException`（见 PLAN-1.6 §3）。范围：只认得出**编译期常量**参数；扫描失败
+> `Resources$NotFoundException`（见 releases/1.6.0.md）。范围：只认得出**编译期常量**参数；扫描失败
 > 降级为告警而不阻塞构建。
 >
 > **注意（运行时按名查找）：** 资源名混淆会重写最终 `resources.arsc` 里的条目名。
@@ -148,7 +148,7 @@ monitor、JSR/RET 与超限方法。局部变量在入口按 ASM Analyzer 推断
 
 **关于 keep 规则**：显式模式下插件为每个列出的类生成 `-keep,allowobfuscation`。自动模式下
 具体类集合只有任务执行期才知道，因此不生成精确 keep，R8 可能内联掉部分状态机
-（已知限制，见 PLAN-1.6 §5.3）。
+（已知限制，见 releases/1.6.0.md）。
 
 | 选项 | 类型 | 默认 | 说明 |
 |------|------|------|------|
@@ -198,7 +198,7 @@ R8 完成后对 DEX 做控制流混淆（与 `dexPerturb` 的 nop 注入不同�
 > **dex 层基本块平坦化（`flatten`）是实验性、未暴露的。** 内部 Gradle 属性
 > `-Pmolt.dexControlFlow.flatten=true` 可打开（默认关、无 DSL）；12-15 真机验收发现
 > ART 会在共享 dispatcher 的跨块类型合并上报 VerifyError，目前只有 narrow/wide/ref
-> 的保守守卫（引用类型合并未覆盖）。详见 `PLAN-1.6` §5.2B。
+> 的保守守卫（引用类型合并未覆盖）。详见 `RESEARCH.zh-CN.md` §12.2。
 
 ## `stringEncrypt { }`
 
@@ -224,7 +224,7 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 之外说明 R8 做了常量传播。非零明文通常**不是加密失效**，而是覆盖率损耗——同一字符串也出现在
 加密范围外的类里。`molt.failOnConstantValueLeak=true` 会把这两类通道级发现变成构建失败。
 
-**能挡什么、挡不住什么。** 能挡住 `strings` / grep / 无目标搜索的批量离线解密。它**不是密码学强度的加密**：主密钥不在 dex，但每个类的 key 常量与解密函数都在 dex 里——定向分析把类 key 找出来一样能解；应把它当作"防 grep + 提高类间隔离"，而不是"抗有意分析"。白盒与 native 方案明确不做（见 `PLAN-1.6` §6）。
+**能挡什么、挡不住什么。** 能挡住 `strings` / grep / 无目标搜索的批量离线解密。它**不是密码学强度的加密**：主密钥不在 dex，但每个类的 key 常量与解密函数都在 dex 里——定向分析把类 key 找出来一样能解；应把它当作"防 grep + 提高类间隔离"，而不是"抗有意分析"。白盒与 native 方案明确不做（见 `releases/1.6.0.md`）。
 
 **内置安全过滤：** 类全名、dex 描述符（`L...;`）、纯标识符、含 `/` 的字符串（路径/URL）一律不加密——反射、Intent 组件名等不受影响。真实工程请结合 `keepStrings` 迭代并做运行时验证。
 

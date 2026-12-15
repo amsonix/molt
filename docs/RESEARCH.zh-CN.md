@@ -486,7 +486,7 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 
 | 项 | 状态 / 解阻条件 |
 |---|---|
-| D1 字符串加密分化 | **仍开放**：per-class 已在 12-15 落地（§6.8）；per-site（≤5% 高价值串）未做；R4 的真实工程去重数据仍缺 |
+| D1 字符串加密分化 | **per-class/per-site 已落地**（12-15，§6.8）；R4 的真实工程去重数据仍缺；per-replica 未做 |
 | D2 CFF 加固档位 | **已关闭**（选 B：双 XOR share 已实施）。FLT 已实现但默认关（`predicateTier=flt`）；寄存器配额（4–6 个）未解，默认启用仍待定 |
 | D3 工程化三项顺序 | **仍开放**，待 R6 两个组合实测 |
 | D4 `static final String` | **已解决**：class 层 ConstantValue 通道 + 门禁，真机 `const=ok`（§6.4 / §6.8） |
@@ -773,3 +773,59 @@ hook）；(4) 不要把白盒当字符串保护目标；若做，作为独立的
 - apk-obfuscation-triage.sh — https://github.com/harshdhamaniya/android-security-handbook/blob/main/40-Obfuscation/scripts/apk-obfuscation-triage.sh
 - Moser 2007 的 3SAT 不透明常量 — https://www.aspire-fp7.eu/sites/default/files/D2.08-ASPIRE-Offline-Code-Protection-Report.pdf
 - 火山引擎文章 — https://www.volcengine.com/article/3398424
+
+---
+
+## 12. 1.6.0 工程记录（原 PLAN-1.6 归档）
+
+> 原 `docs/PLAN-1.6.md` 已删除。1.6.0 的实现/升级/验证说明在
+> [releases/1.6.0.md](releases/1.6.0.md)，这里保留规划中仍有价值的背景、调查与未完成项。
+
+### 12.1 背景：真实工程暴露的问题
+
+1.3.0 的经验是 "sample stayed green for months; the first real project exposed 3 problems in one day"。
+1.5.0 又暴露四条未修问题，它们构成本版目标：
+
+| # | 版本 | 问题 | 性质 | 1.6.0 结果 |
+|---|---|---|---|---|
+| 1 | 1.5.0 | 资源名混淆 → 运行时按名查找失败，调试面板崩溃 | 兼容性 | P0-1 已修（APK/AAB）；真实工程端到端待验 |
+| 2 | 1.4.0 | 源码注释含真实接入工程标识，随 sources jar 永久发布 | 工程治理 | P0-2 已修（publish 前置扫描） |
+| 3 | 1.3.0~1.5.0 | 控制流三功能的能力边界与文档描述不一致 | 能力/文档 | P0-3：CFF 默认值修正；`dexPerturb` legacy；flatten 暂停 |
+| 4 | 1.3.0~1.5.0 | 字符串加密把 key 嵌在密文里，强度实际为 0 | 安全 | P0-4 已修（密钥模型 + ChaCha20 + ConstantValue + per-site + 自检） |
+
+### 12.2 DEX 层 flatten 调查与暂停（shelved）
+
+- 实现已接入内部开关 `molt.dexControlFlow.flatten`（默认关），DSL 未暴露；`goto` 与条件跳转均可改写，
+  有逐方法回退与 7 类 skip 计数。
+- 第一次真机验收失败：平坦化作用到插件生成的 ChaCha20 helper，ART 报
+  `VerifyError ... register v11 has type Conflict but expected Integer`。
+- 加生成包排除（`shell/fog` / `shell/fogassets` / `shell/junk`）后 sample 上平坦化=0；
+  加 keep 住的 `FlattenProbe` 后 `flatprobe=ok`、`flatsem=ok`，首次在 ART 上跑通简单方法。
+- 根因确认：共享 dispatcher 让所有块互为前驱，ART 在 label 处合并寄存器类型——
+  narrow 与 wide 混用会 Conflict。已加 `mixed-register-kinds` 守卫，并把 `invoke-*` 改为按签名判参数种类
+  （J/D 占两格、L/[ 为引用）加 `move-exception`。守卫后真机复验全绿。
+- **仍暂停**：剩余风险是引用类型的类层次合并未覆盖（String vs Integer 合并后当具体类型用），
+  要继续需要 verifier 级类型/生命周期分析或换设计（寄存器溢出 / 仅原语方法）。
+  重启条件：有证据表明 R8 会破坏/绕过 class 层 CFF，或用户明确需要 R8 之后的平坦化。
+- 价值侧也无数据支撑: class 层 CFF 已提供平坦化能力且真机验过，DEX 层 flatten 的增量收益未测。
+
+### 12.3 CI 稳定性（P1-1）
+
+- 1.5.0 发版时四个 job 同时红：publish / extra-checks 的 Maven Central 429 已用 GCS 镜像 + 瞬态重试修复；
+  `agp-matrix` 冷缓存与 `runtime-smoke` 模拟器仍偶发。
+- 2026-12-11 起 CI 基本转绿，但仍有偶发：`F06-arsc-aab` 与 AGP `Smoke` 同组合一绿一红，
+  失败点每轮不同，本地同 `-PtestAgp=8.13.2 -PtestGradle=8.13` 无法复现；倾向共享基础设施
+  （依赖下载、runner 资源）偶发，**不是代码回归**，但根因尚未确定（缺失败 run 日志）。
+- 已把探针日志落到固定 `plugin/build/probe-<feature>.log`，失败时 tail 输出并上传 artifact；
+  发现 `continue-on-error: true` 会把 `conclusion` 改写成 success（只有 `outcome` 保留真实失败），
+  已让 `Fail if required row incomplete` 打印各步骤 outcome。
+- 当前决策：**不加重试、不把 runtime-smoke/agp-matrix 移出 release-gate**；先用新诊断拿到一次失败日志。
+  下一步需要一次带上述诊断的失败 run。
+
+### 12.4 P1-2 与 backlog
+
+- **第三个真实工程**（ROADMAP §8）：Compose / JNI-heavy / KMP 尚未做；建议优先 Compose。
+  验收沿用 ROADMAP §6 的五条门槛。
+- **P2 backlog（未排期）**：Full L2 substitution（需活跃变量分析）、`java.util.logging` 8 处收敛、
+  PNG lossless 压缩（纯体积）、per-replica（需 R4 数据）、3SAT 不透明常量（大概率不选）。
+- **不在 1.6 范围**：VMP / native / RASP 等新混淆类别（见 ROADMAP §4）。

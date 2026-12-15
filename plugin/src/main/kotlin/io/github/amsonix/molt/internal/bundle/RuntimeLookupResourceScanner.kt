@@ -17,7 +17,7 @@ import java.util.zip.ZipFile
  * 为什么需要：资源名混淆重写 `resources.arsc` 的条目名之后，任何
  * `Resources.getIdentifier("dk_category_platform", ...)` 都会返回 0，
  * 接着 `getString(0)` 抛 `Resources$NotFoundException`。1.5.0 的真实工程
- * 就是这样让调试面板崩掉的（详见 PLAN-1.6 §3）。
+ * 就是这样让调试面板崩掉的（详见 docs/releases/1.6.0.md）。
  *
  * 做法：扫描 dex 里 `getIdentifier` 调用的**常量参数**，再与 arsc 里的资源名求交，
  * 命中即生成 ResChiper 白名单规则（不改名）。

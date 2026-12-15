@@ -112,7 +112,7 @@ Compile-time resource overlay (image rewrite, XML injection, etc.).
 > dex for `Resources.getIdentifier("...")` call sites and keeps the matching resource names
 > (resolved against `resources.arsc` for APKs, `base/resources.pb` for AABs, so the type is known).
 > Without this, such lookups return 0 after renaming and the caller crashes with
-> `Resources$NotFoundException` (see PLAN-1.6 §3). Scope: only **compile-time constant** arguments
+> `Resources$NotFoundException` (see releases/1.6.0.md). Scope: only **compile-time constant** arguments
 > are detectable, and a scan failure degrades to a warning rather than failing the build.
 >
 > **Note (runtime name lookups):** resource-name obfuscation renames entries in the final `resources.arsc`.
@@ -167,7 +167,7 @@ Prefix matching respects `/` boundaries, and the plugin's own junk package
 
 **Note on keep rules**: in explicit mode the plugin emits `-keep,allowobfuscation` for each listed
 class. In auto mode the set is only known at task execution time, so no precise keep is emitted and
-R8 may inline part of the state machine (known limitation; see PLAN-1.6 §5.3).
+R8 may inline part of the state machine (known limitation; see releases/1.6.0.md).
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
@@ -228,7 +228,7 @@ Post-R8 control-flow obfuscation (unlike `dexPerturb`'s nop injection, this actu
 > enabled only through the internal Gradle property `-Pmolt.dexControlFlow.flatten=true`
 > (default off, no DSL). Device verification on 12-15 found ART rejects the shared dispatcher
 > with VerifyError on cross-block register type merges; the conservative narrow/wide/ref guard
-> does not cover reference-type merges yet. See `PLAN-1.6` §5.2B.
+> does not cover reference-type merges yet. See `RESEARCH.zh-CN.md` §12.2.
 
 ## `stringEncrypt { }`
 
@@ -269,7 +269,7 @@ outside `<clinit>` means R8 propagated the constant. A non-zero plaintext count 
 *coverage loss* (the same literal also occurs in classes outside the encrypted scope), not a broken
 cipher. `molt.failOnConstantValueLeak=true` turns the two channel-level findings into a build failure.
 
-**What this buys and what it does not.** It defeats `strings` / grep / bulk offline decryption without a targeted search. It is **not** cryptography-grade: the master key is absent from the dex, but every class's key constant and the decryptor are in the dex — a targeted analyst who extracts them can still decrypt. Treat it as anti-grep plus per-class isolation, not as encryption against a determined analyst. White-box and native approaches are explicitly out of scope (see `PLAN-1.6` §6).
+**What this buys and what it does not.** It defeats `strings` / grep / bulk offline decryption without a targeted search. It is **not** cryptography-grade: the master key is absent from the dex, but every class's key constant and the decryptor are in the dex — a targeted analyst who extracts them can still decrypt. Treat it as anti-grep plus per-class isolation, not as encryption against a determined analyst. White-box and native approaches are explicitly out of scope (see `releases/1.6.0.md`).
 
 **Safety filters (built-in):** class-name FQCNs, dex descriptors (`L...;`), identifiers, and strings containing `/` (paths / URLs) are never encrypted, so reflection / Intent component names keep working. Iterate with `keepStrings` on real apps and verify at runtime.
 

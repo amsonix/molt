@@ -371,7 +371,7 @@ ${fogDecryptMethodSource(variants)}
     /**
      * 密文格式 `[4-char nonce][密文 char]`，与 [fogDecryptMethodSource] 严格互逆。
      *
-     * 第三步（PLAN-1.6 §6.3）：ChaCha20 流 + 流式扩散 `c[i] = p[i] ^ ks[i] ^ c[i-1]`。
+     * 第三步（docs/releases/1.6.0.md）：ChaCha20 流 + 流式扩散 `c[i] = p[i] ^ ks[i] ^ c[i-1]`。
      * - 已知一对明密文不再能"同长度照抄"——keystream 由 key+nonce 生成，不随明文走；
      * - 改任一密文字节，后面全崩（扩散），不再逐字节独立。
      *
