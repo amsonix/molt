@@ -109,9 +109,10 @@ run_row() {
         echo "SKIP"
         return 0
       fi
-      if ./gradlew :plugin:moltObfuscateSampleAssemble --no-daemon -q; then
+      if ./gradlew :plugin:moltObfuscateSampleAssemble --no-daemon -q > /tmp/molt-feature-probe-sample.log 2>&1; then
         echo "PASS"
       else
+        tail -60 /tmp/molt-feature-probe-sample.log >&2
         echo "FAIL"
       fi
       ;;

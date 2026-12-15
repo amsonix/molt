@@ -830,7 +830,7 @@ object AgpTestFixture {
         )
     }
 
-    fun configureApkTransformFixture(root: File, enableRename: Boolean) {
+    fun configureApkTransformFixture(root: File, enableRename: Boolean, syncBaselineProfile: Boolean = false) {
         val appGradle = File(root, "app/build.gradle")
         var text = appGradle.readText()
         if (!enableRename) {
@@ -845,7 +845,7 @@ object AgpTestFixture {
             """
             molt {
                 allowUnsignedOutput.set(true)
-                syncBaselineProfile.set(false)
+                syncBaselineProfile.set(${syncBaselineProfile})
             }
             """.trimIndent()
         } else {

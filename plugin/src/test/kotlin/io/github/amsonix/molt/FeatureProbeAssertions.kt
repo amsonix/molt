@@ -18,18 +18,18 @@ object FeatureProbeAssertions {
             "F03-overlay-noise" -> assertOverlayNoiseSmoke(root)
             "F04-junk-activity" -> assertJunkActivitySmoke(root, buildOutput)
             "F14-variant-config" -> assertVariantConfigSmoke(root)
-            "F15-shrink-keep" -> assertShrinkKeepSmoke(buildOutput)
+            "F15-shrink-keep" -> assertShrinkKeepSmoke(root, buildOutput)
         }
     }
 
-    fun assertAfterApk(row: FeatureProbeMatrix.Row, root: File, agpVersion: String) {
+    fun assertAfterApk(row: FeatureProbeMatrix.Row, root: File, agpVersion: String, buildOutput: String) {
         when (row.preset) {
             "arsc-dir", "arsc-file" -> assertArscMapping(root, row.preset)
-            "keep-verify" -> assertKeepVerifyApk(root, agpVersion)
+            "keep-verify" -> assertKeepVerifyApk(root, agpVersion, buildOutput)
             "assets-encrypt" -> assertAssetsEncrypt(root)
             "dex-perturb" -> assertDexPerturbApk(root)
-            "baseline-sync", "rename-full" -> if (row.featureId == "F13-baseline-sync") {
-                assertBaselineSyncApk(root)
+            "baseline-sync" -> if (row.featureId == "F13-baseline-sync") {
+                assertBaselineSyncApk(root, agpVersion, buildOutput)
             }
         }
     }
@@ -42,9 +42,9 @@ object FeatureProbeAssertions {
         }
     }
 
-    fun assertAfterApkRename(row: FeatureProbeMatrix.Row, root: File) {
+    fun assertAfterApkRename(row: FeatureProbeMatrix.Row, root: File, buildOutput: String) {
         if (row.featureId == "F13-baseline-sync") {
-            assertBaselineSyncApk(root)
+            assertBaselineSyncApk(root, row.agp, buildOutput)
         }
         if (row.featureId == "F16-string-fog-assets") {
             assertStringFogAssets(root)
@@ -157,11 +157,15 @@ object FeatureProbeAssertions {
         )
     }
 
-    private fun assertShrinkKeepSmoke(buildOutput: String) {
+    private fun assertShrinkKeepSmoke(root: File, buildOutput: String) {
         assertTrue(
             "shrink keep merge should mention generateShrinkKeepXmlGoogleRelease",
             buildOutput.contains("generateShrinkKeepXmlGoogleRelease") ||
                 buildOutput.contains("mergeShrinkKeepXml", ignoreCase = true),
+        )
+        assertTrue(
+            "shrink keep generate task should write app/build/generated/shrink-resources/googleRelease/res/raw/keep.xml",
+            File(root, "app/build/generated/shrink-resources/googleRelease/res/raw/keep.xml").isFile,
         )
     }
 
@@ -175,16 +179,13 @@ object FeatureProbeAssertions {
         }
     }
 
-    private fun assertKeepVerifyApk(root: File, agpVersion: String) {
+    private fun assertKeepVerifyApk(root: File, agpVersion: String, buildOutput: String) {
         val apk = AgpTestFixture.findReleaseApk(root, agpVersion)
         assertTrue("APK should exist for keep-verify probe", apk != null)
-        ZipFile(apk!!).use { zip ->
-            val layoutEntries = zip.entries().asSequence()
-                .map { it.name }
-                .filter { it.startsWith("res/layout/") && it.endsWith(".xml") }
-                .toList()
-            assertTrue("APK should still contain a layout entry after keep verify", layoutEntries.isNotEmpty())
-        }
+        assertTrue(
+            "APK keep verify should report success; build output:\n${buildOutput.takeLast(2500)}",
+            buildOutput.contains("APK keep verify passed"),
+        )
     }
 
     private fun assertKeepVerifyAab(root: File, agpVersion: String) {
@@ -445,14 +446,33 @@ object FeatureProbeAssertions {
         }
     }
 
-    private fun assertBaselineSyncApk(root: File) {
-        val profmCandidates = listOf(
-            File(root, "app/build/intermediates/baselineprofiles/googleRelease/baseline.profm"),
-            File(root, "app/build/intermediates/binary_art_profile/googleRelease/baseline.profm"),
-            File(root, "app/build/intermediates/merged_art_profile/googleRelease/baseline.profm"),
+    private fun assertBaselineSyncApk(root: File, agpVersion: String, buildOutput: String) {
+        val apk = AgpTestFixture.findReleaseApk(root, agpVersion)
+        assertTrue("APK should exist for baseline-sync probe", apk != null)
+        val originalApk = File(root, "app/build/intermediates/apk").walkTopDown()
+            .filter { it.isFile && it.extension == "apk" && it.path.contains("packageGoogleRelease") }
+            .firstOrNull()
+        assertTrue("pre-transform APK should exist for baseline-sync probe", originalApk != null)
+        val originalProfm = zipEntryBytes(originalApk!!, "assets/dexopt/baseline.profm")
+        val finalProfm = zipEntryBytes(apk!!, "assets/dexopt/baseline.profm")
+        assertTrue("APK should carry assets/dexopt/baseline.profm", finalProfm != null)
+        assertTrue(
+            "pre-transform APK should carry assets/dexopt/baseline.profm",
+            originalProfm != null,
         )
-        val found = profmCandidates.any { it.isFile } ||
-            File(root, "app/build").walkTopDown().any { it.name == "baseline.profm" && it.isFile }
-        assertTrue("baseline.profm should be produced or updated after baseline-sync probe", found)
+        assertTrue(
+            "baseline.profm must be recompiled by baseline sync; " +
+                "build output:\n${buildOutput.takeLast(2500)}",
+            originalProfm != null && finalProfm != null && !originalProfm.contentEquals(finalProfm),
+        )
+        assertTrue(
+            "APK should carry assets/dexopt/baseline.prof",
+            zipEntryBytes(apk, "assets/dexopt/baseline.prof") != null,
+        )
     }
+
+    private fun zipEntryBytes(apk: File, entryName: String): ByteArray? =
+        ZipFile(apk).use { zip ->
+            zip.getEntry(entryName)?.let { entry -> zip.getInputStream(entry).use { it.readBytes() } }
+        }
 }

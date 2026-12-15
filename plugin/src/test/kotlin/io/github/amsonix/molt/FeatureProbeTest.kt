@@ -126,9 +126,9 @@ class FeatureProbeTest {
             assertApkTransformSuccess(result, context.projectDir, config, enableRename)
             FeatureProbeAssertions.assertStringGateReport(row, context.projectDir)
             if (enableRename) {
-                FeatureProbeAssertions.assertAfterApkRename(row, context.projectDir)
+                FeatureProbeAssertions.assertAfterApkRename(row, context.projectDir, result.output)
             } else {
-                FeatureProbeAssertions.assertAfterApk(row, context.projectDir, config.agpVersion)
+                FeatureProbeAssertions.assertAfterApk(row, context.projectDir, config.agpVersion, result.output)
             }
         } finally {
             AgpTestFixture.cleanup(context)
@@ -399,7 +399,7 @@ class FeatureProbeTest {
         when {
             row.preset == "rename-full" || row.preset == "baseline-sync" ->
                 if (apk) {
-                    AgpTestFixture.configureApkTransformFixture(root, enableRename = true)
+                    AgpTestFixture.configureApkTransformFixture(root, enableRename = true, syncBaselineProfile = row.preset == "baseline-sync")
                 } else {
                     AgpTestFixture.configureAabTransformFixture(root, enableRename = true)
                 }

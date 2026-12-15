@@ -100,10 +100,9 @@ object FeatureProbeProfiles {
     private fun applyBaselineSync(root: File) {
         AgpTestFixture.write(
             root,
-            "app/src/googleRelease/generated/baselineProfiles/baseline-prof.txt",
+            "app/src/main/baseline-prof.txt",
             """
             Lfixture/app/MainActivity;
-            PLfixture/app/MainActivity;
             """.trimIndent(),
         )
         appendMoltBlock(
@@ -111,6 +110,7 @@ object FeatureProbeProfiles {
             """
             syncBaselineProfile.set(true)
             failOnBaselineProfileSyncFailure.set(true)
+            baselineProfileHumanReadable.set(file('src/main/baseline-prof.txt'))
             """.trimIndent(),
         )
     }
@@ -140,7 +140,15 @@ object FeatureProbeProfiles {
 
             tasks.register('generateShrinkKeepXmlGoogleRelease') {
                 doLast {
-                    def keep = file('src/googleRelease/generated/shrink-resources/googleRelease/res/raw/keep.xml')
+                    def keep = file('build/generated/shrink-resources/googleRelease/res/raw/keep.xml')
+                    keep.parentFile.mkdirs()
+                    keep.text = '''<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@layout/base" />'''
+                }
+            }
+            tasks.register('generateShrinkKeepXmlSamsungRelease') {
+                doLast {
+                    def keep = file('build/generated/shrink-resources/samsungRelease/res/raw/keep.xml')
                     keep.parentFile.mkdirs()
                     keep.text = '''<?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@layout/base" />'''

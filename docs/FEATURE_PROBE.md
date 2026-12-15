@@ -86,9 +86,10 @@ Preset = 在 `AgpTestFixture.writeFixture` 之上的 **声明式覆盖**（`Feat
 | F05/F06 default 基线 | task SUCCESS + 产物存在（APK/AAB transform 对照基线） |
 | F07/F08 arsc-* | `resources-mapping.txt` 非空；mode 特定 entry |
 | F09-rename-apk | 合成 mapping 存在；组件改名落地 APK |
-| F11-keep-verify | 验包 task 无 fail；关键 `@layout/` 仍在 APK |
-| F13-baseline-sync | `baseline.profm` 产物更新 |
+| F11-keep-verify | APK 验包 task 无 fail；构建日志出现 `APK keep verify passed`（资源名混淆会改 `res/` 路径，不能按 `res/layout/` 判断） |
+| F13-baseline-sync | 预转换 APK 与最终 APK 均有 `assets/dexopt/baseline.prof` / `.profm`，且 sync 后 `.profm` 字节发生变化（HRF 源为 `app/src/main/baseline-prof.txt`） |
 | F14-variant-config | googleRelease 使用 heavy junk 规模 |
+| F15-shrink-keep | Google / Samsung 两个 `generateShrinkKeepXml*Release` 任务存在，并输出到 `build/generated/shrink-resources/<variant>/res/raw/keep.xml` |
 | F16/F17 string-fog-assets | DEX 明文残留 0；Fog 解密类存在；assets JSON 假字段 + 假文件 |
 | F20 assets-encrypt | 命中 assets 密文；`AssetManager.open` 调用点改写；运行时可解密 |
 | F21 dex-perturb | 方法体含注入 nop；seed 确定性 |
