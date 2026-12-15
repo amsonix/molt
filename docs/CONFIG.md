@@ -228,7 +228,7 @@ Post-R8 control-flow obfuscation (unlike `dexPerturb`'s nop injection, this actu
 > enabled only through the internal Gradle property `-Pmolt.dexControlFlow.flatten=true`
 > (default off, no DSL). Device verification on 12-15 found ART rejects the shared dispatcher
 > with VerifyError on cross-block register type merges; the conservative narrow/wide/ref guard
-> does not cover reference-type merges yet. See `RESEARCH.zh-CN.md` §12.2.
+> does not cover reference-type merges yet. See `RESEARCH.md` §12.2.
 
 ## `stringEncrypt { }`
 
