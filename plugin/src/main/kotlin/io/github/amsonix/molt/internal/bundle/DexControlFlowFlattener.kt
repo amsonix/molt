@@ -22,6 +22,7 @@ import org.jf.dexlib2.iface.instruction.SwitchPayload
 import org.jf.dexlib2.iface.instruction.ThreeRegisterInstruction
 import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction
 import org.jf.dexlib2.iface.instruction.WideLiteralInstruction
+import org.jf.dexlib2.iface.reference.MethodReference
 import org.jf.dexlib2.iface.instruction.formats.*
 import org.jf.dexlib2.builder.instruction.BuilderInstruction21s
 import org.jf.dexlib2.builder.instruction.BuilderInstruction22t
@@ -289,6 +290,11 @@ internal object DexControlFlowFlattener {
     ): Boolean {
         val kinds = IntArray(impl.registerCount)
         for (instruction in instructions) {
+            val methodRef = (instruction as? ReferenceInstruction)?.reference as? MethodReference
+            if (methodRef != null && instruction.opcode.name.startsWith("invoke-")) {
+                recordInvokeKinds(instruction, methodRef, kinds)
+                continue
+            }
             val kind = kindOf(instruction)
             if (kind < 0) continue
             for (r in registerOperands(instruction)) {
@@ -297,6 +303,47 @@ internal object DexControlFlowFlattener {
         }
         return kinds.any { Integer.bitCount(it) > 1 }
     }
+
+    /**
+     * invoke 的参数种类按**方法签名**判定（而不是按 opcode 名字猜）——
+     * `invoke-*` 既可能传 int 也可能传引用，之前整类跳过，等于漏判。
+     * 宽类型（J/D）占两个寄存器，两个都要记。
+     */
+    private fun recordInvokeKinds(
+        instruction: Instruction,
+        reference: MethodReference,
+        kinds: IntArray,
+    ) {
+        val regs = registerOperands(instruction)
+        if (regs.isEmpty()) return
+        val isStatic = instruction.opcode.name.startsWith("invoke-static")
+        var index = 0
+        if (!isStatic) {
+            mark(kinds, regs[0], KIND_REF)
+            index = 1
+        }
+        for (type in reference.parameterTypes) {
+            if (index >= regs.size) break
+            val kind = when {
+                type == "J" || type == "D" -> KIND_WIDE
+                type.startsWith("L") || type.startsWith("[") -> KIND_REF
+                else -> KIND_NARROW
+            }
+            mark(kinds, regs[index], kind)
+            if (kind == KIND_WIDE && index + 1 < regs.size) {
+                mark(kinds, regs[index + 1], KIND_WIDE)
+            }
+            index += if (kind == KIND_WIDE) 2 else 1
+        }
+    }
+
+    private fun mark(kinds: IntArray, register: Int, kind: Int) {
+        if (register in kinds.indices) kinds[register] = kinds[register] or (1 shl kind)
+    }
+
+    private const val KIND_NARROW = 0
+    private const val KIND_WIDE = 1
+    private const val KIND_REF = 2
 
     /** 0 = narrow(int 类)，1 = wide(long/double 占两格)，2 = ref，-1 = 不参与判断。 */
     private fun kindOf(instruction: Instruction): Int {
@@ -311,7 +358,7 @@ internal object DexControlFlowFlattener {
                 name == "check-cast" || name == "instance-of" ||
                 name == "new-instance" || name == "new-array" ||
                 name.startsWith("filled-new-array") || name == "array-length" ||
-                name == "fill-array-data" || name == "throw" ||
+                name == "fill-array-data" || name == "move-exception" || name == "throw" ||
                 name.startsWith("monitor-") -> 2
             else -> 0
         }

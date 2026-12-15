@@ -12,6 +12,8 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21s
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10t
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction35c
+import org.jf.dexlib2.immutable.reference.ImmutableMethodReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -142,6 +144,28 @@ class DexControlFlowFlattenerTest {
             instructions = listOf(
                 ImmutableInstruction21t(Opcode.IF_EQZ, 0, 2),
                 ImmutableInstruction21s(Opcode.CONST_WIDE_16, 0, 1),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+        )
+
+        val result = flatten(m)
+
+        assertTrue(result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
+    }
+
+    /**
+     * invoke 的参数要看方法签名定种类：同一寄存器既当 int（if-eqz）又当 Object 实参
+     * （invoke-static）→ 合并会 Conflict，必须跳过。之前 invoke 整类跳过 → 漏判。
+     */
+    @Test
+    fun invokeArgumentKindsAreChecked() {
+        val target = ImmutableMethodReference("Lp/X;", "m", listOf("Ljava/lang/Object;"), "V")
+        val m = method(
+            registerCount = 2,
+            instructions = listOf(
+                ImmutableInstruction21t(Opcode.IF_EQZ, 0, 2),
+                ImmutableInstruction35c(Opcode.INVOKE_STATIC, 1, 0, 0, 0, 0, 0, target),
                 ImmutableInstruction10x(Opcode.RETURN_VOID),
             ),
         )

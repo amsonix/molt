@@ -234,6 +234,9 @@ A：2–3 天；B：0.5 天。
 > 守卫：方法里任一寄存器既当 narrow 又当 wide/ref 就跳过平坦化（`mixed-register-kinds`）。
 > 验证：临时去掉 Fog 的包级排除，平坦化 5 → 1（4 个 ks* 被守卫拦下），真机验收全绿；
 > 包级排除已恢复作纵深防御。DSL 仍未暴露。
+> **12-15 补充**：`invoke-*` 原来整类跳过、属于漏判；现按方法签名逐参数判种类
+> （J/D 占两格、L/[ 为引用），并补 move-exception。单测加 invokeArgumentKindsAreChecked。
+> 真机（R3CXC0AM45A）复验仍全绿（flatprobe=ok）。
 >
 > 7 例单测：6 例锁定"不该动的方法一个都不动"，1 例验证 `goto` 改写后指令结构合法且能序列化成 dex。
 当前 `dexControlFlow` 只有 L1/L2 两类**局部**变换，不改变整体 CFG 结构。dex 层缺少的是与 CFF 等价的**全局平坦化**：CFG 切块 → 状态变量 → `packed-switch`/`sparse-switch` dispatch。
