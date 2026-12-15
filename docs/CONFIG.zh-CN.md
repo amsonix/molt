@@ -258,6 +258,9 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 
 用法：把堆栈放进 `build/molt/retrace/<variant>/stacktrace.txt`（或 `-Pmolt.stacktrace=<file>`），
 运行 `./gradlew :app:retrace<Variant>DexStackTrace`；输出在 `build/molt/retrace/<variant>/retraced.txt`。
+AAR package 变体另注册 `retrace<Variant>AarStackTrace`（如 `retraceReleaseAarStackTrace`），
+输入 `build/molt/retrace-aar/<variant>/stacktrace.txt`（或 `-Pmolt.aarStacktrace=<file>`），
+输出 `build/molt/retrace-aar/<variant>/retraced.txt`；使用 `build/molt-aar/<variant>/r8-mapping.txt`。
 未开 `minifyEnabled`（没有 mapping）或输入缺失时任务给出明确错误。
 
 ## `assetsProtect { }`

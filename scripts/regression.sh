@@ -581,6 +581,19 @@ JAVA
     else
       bad "1.6 AAR 反射验证失败 → /tmp/molt-aar-probe.log"
     fi
+    # G41 AAR retrace：AAR package 的 R8 mapping 还原被改名的方法（a -> readStyleable）。
+    if "$GRADLEW" -p "$SAMPLE" :library:retraceReleaseAarStackTrace \
+        -Pmolt.aarStacktrace="$ROOT/sample/library-retrace-probe.txt" --console=plain \
+        > /tmp/molt-aar-retrace.log 2>&1; then
+      AAR_RETRACED="$SAMPLE/library/build/molt/retrace-aar/release/retraced.txt"
+      if [ -f "$AAR_RETRACED" ] && grep -q "LibraryView.readStyleable" "$AAR_RETRACED"; then
+        ok "G41 AAR retrace 还原改名方法（a -> readStyleable）"
+      else
+        bad "G41 AAR retrace 输出不符 → $AAR_RETRACED"
+      fi
+    else
+      bad "G41 AAR retrace 任务失败 → /tmp/molt-aar-retrace.log"
+    fi
     file_exists "$SAMPLE/library/build/molt-aar/release/resource-mapping.txt" "资源 mapping 产出"
     # 可复现性：同一输入连跑两次，APK 必须字节相同
     # （假文件注入若用"当前时间"当条目时间戳，这里立刻会红）

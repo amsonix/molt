@@ -289,8 +289,12 @@ R8 Retrace shipped with AGP at runtime; no extra r8 dependency is added.
 
 Usage: put the stack trace in `build/molt/retrace/<variant>/stacktrace.txt` (or pass
 `-Pmolt.stacktrace=<file>`), then run `./gradlew :app:retrace<Variant>DexStackTrace`; the output is
-`build/molt/retrace/<variant>/retraced.txt`. Missing mapping (no minify) or missing input produces a
-clear error.
+`build/molt/retrace/<variant>/retraced.txt`.
+
+AAR package variants also register `retrace<Variant>AarStackTrace` (e.g. `retraceReleaseAarStackTrace`).
+Input: `build/molt/retrace-aar/<variant>/stacktrace.txt` (or `-Pmolt.aarStacktrace=<file>`); output:
+`build/molt/retrace-aar/<variant>/retraced.txt`; it reads `build/molt-aar/<variant>/r8-mapping.txt`.
+Missing mapping (no minify) or missing input produces a clear error.
 
 ## `assetsProtect { }`
 

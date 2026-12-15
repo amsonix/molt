@@ -46,3 +46,5 @@
   `-Pmolt.stacktrace` + `sample/retrace-probe.txt` 验证 retrace。
 - 门禁真实场景：`-PleakProbe`（同值明文残留）与 `-PleakGateEmpty`（空清单）配合
   `-PmoltLeakGate=warn|off` 验证 fail/warn/off 三态；见 `scripts/regression.sh`。
+- AAR retrace：`./gradlew -p sample :library:retraceReleaseAarStackTrace -Pmolt.aarStacktrace=sample/library-retrace-probe.txt`
+  （输入里的 `LibraryView.a` 还原为 `readStyleable`）。

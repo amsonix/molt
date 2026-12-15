@@ -107,7 +107,9 @@
   mapping and retraces a stack trace (including inlined frames), reusing the R8 Retrace shipped
   with AGP at runtime (no extra r8 dependency). Input defaults to
   `build/molt/retrace/<variant>/stacktrace.txt` (or `-Pmolt.stacktrace=<file>`); output is
-  `retraced.txt`.
+  `retraced.txt`. AAR package variants register `retrace<Variant>AarStackTrace` over
+  `build/molt-aar/<variant>/r8-mapping.txt` (`-Pmolt.aarStacktrace=<file>`, output under
+  `build/molt/retrace-aar/`); the sample regression verifies a renamed method is restored.
 
 - **1.6 coverage across AGP/AAB/AAR/JAR and feature-probe matrices.** The AGP matrix now runs
   `smoke_1_6StringEncryptionAgainstConfiguredAgp` on every AGP row (per-site, gate report,

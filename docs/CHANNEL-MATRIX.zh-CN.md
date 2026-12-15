@@ -99,6 +99,6 @@ grep -n "@get:Input" plugin/src/main/kotlin/io/github/amsonix/molt/MoltObfuscate
 | per-site key (`perSitePatterns`) | ✅ | ✅ | ✅（1.6 新增） | APK `perseite=ok`；AAB/AAR 明文消失；JAR 单测 + sample 夹具 |
 | 自检门禁/报告/证据复用 | ✅ APK/AAB | ❌ | ❌ | sample 默认 fail + `-PmoltLeakGate=warn\|off` 回归；AAB `verify-aab.sh` 报告断言 |
 | 输出 DEX 结构重解析校验 | ✅ APK/AAB | —（无 DEX） | —（无 DEX） | sample 构建；AGP 矩阵 4 档逐档断言 |
-| retrace 任务 | ✅ app variants | ❌ | ❌ | `sample/retrace-probe.txt` + `regression.sh`，断言内联帧 |
+| retrace 任务 | ✅ app variants | ✅ AAR package（1.6） | ❌（无 R8 mapping） | app `sample/retrace-probe.txt`；AAR `sample/library-retrace-probe.txt`（a→readStyleable） |
 | 运行时按名查找保留 | ✅ APK/AAB | ❌（app 侧处理） | — | APK `lookup=ok`；AAB 构建扫描 |
 | 发布产物敏感扫描 | 插件级，不按通道 | | | `verifyPublishArtifacts`（G35） |

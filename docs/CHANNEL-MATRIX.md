@@ -99,6 +99,6 @@ Only an `@Input` that the task actually reads affects the artifact. A DSL proper
 | per-site keys (`perSitePatterns`) | ✅ | ✅ | ✅ (new in 1.6) | APK `perseite=ok`; AAB/AAR plaintext gone; JAR unit + sample fixture |
 | Self-check gate/report/evidence reuse | ✅ APK/AAB | ❌ | ❌ | sample default fail + `-PmoltLeakGate=warn\|off` regression; AAB `verify-aab.sh` report assertion |
 | Output DEX structural verification | ✅ APK/AAB | — (no DEX) | — (no DEX) | sample build; AGP matrix (4 rows) |
-| Retrace task | ✅ app variants | ❌ | ❌ | `sample/retrace-probe.txt` + `regression.sh`, asserts inlined frame |
+| Retrace task | ✅ app variants | ✅ AAR package (1.6) | ❌ (no R8 mapping) | app `sample/retrace-probe.txt`; AAR `sample/library-retrace-probe.txt` (a→readStyleable) |
 | Runtime name-lookup keep | ✅ APK/AAB | ❌ (handled on app side) | — | APK `lookup=ok`; AAB build scan |
 | Publish-artifact sensitive scan | plugin-level, not per channel | | | `verifyPublishArtifacts` (G35) |

@@ -67,7 +67,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **G38** | String self-check gate `leakGate` (1.6) | `fail\|warn\|off`; report `string-gate-report.txt` (AAB: `-aab.txt`) with `status=PASS/PASS_WITH_WARNINGS/FAIL` and `evidence`; evidence reused when unchanged; channel-level findings fail the build under `fail`; `StringLeakGateTest` (4); sample regression covers `-PmoltLeakGate=warn` and `off`; `verify-aab.sh` asserts the AAB report | **A · auto** | sample reports + `:plugin:test` |
 | **G39** | Key model (1.6 P0+P1; optional per-site) | `stringEncrypt.key` unset → random 128-bit with warning; explicit key reproducible; Fog source has no A/B/C/KEY; per-class key = KDF(master key, class), master key never in dex; `perSitePatterns` gives each site its own key (sample `PerSiteFixture` + device `perseite=ok`; AAR/JAR fixtures too); `-PnoSampleKey` regression asserts the unset-key warning | **S · semi-auto** (logs/source inspection + unit) | sample build log + `StringFogStrengthTest` |
 | **G40** | Output DEX structural re-parse verification (1.6) | Build log `DEX 结构校验通过（N 个方法）`; structural errors (registers, branch targets, payload, try/handler) throw; `DexStructureVerifierTest` (4); each AGP matrix row's `smoke_1_6StringEncryptionAgainstConfiguredAgp` asserts this log | **A · auto** | sample build log + `:plugin:test` + AGP matrix |
-| **G41** | Retrace task (1.6) | `./gradlew :app:retrace<Variant>DexStackTrace` writes `build/molt/retrace/<variant>/retraced.txt` and resolves inlined frames; `regression.sh` asserts the inlined `ShapeFixture` frame via `sample/retrace-probe.txt` | **A · auto** | `regression.sh` |
+| **G41** | Retrace task (1.6) | app: `retrace<Variant>DexStackTrace` asserts the inlined `ShapeFixture` frame via `sample/retrace-probe.txt`; AAR package: `retrace<Variant>AarStackTrace` asserts the renamed method `a` maps back to `readStyleable` via `sample/library-retrace-probe.txt` | **A · auto** | `regression.sh` |
 | **G42** | `dexPerturb` legacy (1.6) | Enabling it logs a legacy warning (nop changes no control flow/IR; use `dexControlFlow`); behavior kept for one release | **A · auto** | sample build log |
 | **G43** | Gate real leak / channel failure (1.6) | `-PleakProbe` makes a real plaintext leak: `gate=fail`, `status=PASS_WITH_WARNINGS`, `leaked>0` (warn-only by design); `-PleakGateEmpty` emits empty manifest: `gate=fail` fails the build with `status=FAIL`, `gate=warn` succeeds with `PASS_WITH_WARNINGS`; `off` skips | **A · auto** | `regression.sh` (see §1.3.1) |
 
@@ -208,7 +208,9 @@ cd sample
 ./gradlew :app:bundleGoogleRelease --rerun-tasks
 # report: …/string-gate-report-aab.txt
 
-# 4. retrace (G41)
+# 4. retrace (G41; app + AAR)
+# AAR: ./gradlew -p sample :library:retraceReleaseAarStackTrace -Pmolt.aarStacktrace=sample/library-retrace-probe.txt
+#      output sample/library/build/molt/retrace-aar/release/retraced.txt
 mkdir -p app/build/molt/retrace/googleRelease
 printf 'java.lang.RuntimeException: boom\n\tat com.example.shell.sample.MainActivity.onCreate(MainActivity.java:23)\n' \
   > app/build/molt/retrace/googleRelease/stacktrace.txt

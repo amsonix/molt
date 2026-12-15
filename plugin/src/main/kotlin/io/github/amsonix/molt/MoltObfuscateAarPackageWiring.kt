@@ -63,7 +63,7 @@ internal object MoltObfuscateAarPackageWiring {
         }
         val bundleTaskName = "bundle${variantCapitalizedName(variant.name)}Aar"
 
-        return project.tasks.register<MoltObfuscateAarPackageTask>("moltAarPackage$capitalized") {
+        val packageTask = project.tasks.register<MoltObfuscateAarPackageTask>("moltAarPackage$capitalized") {
             description = "Merge ${namespace} and its embedded dependencies into one protected AAR"
             group = "molt"
             this.namespace.set(namespace)
@@ -229,6 +229,30 @@ internal object MoltObfuscateAarPackageWiring {
             // 本来就是上游模块 bundle 任务的依赖，所以不必在这里列出闭包。
             dependsOn(declaredEmbedPaths.map { "$it:$bundleTaskName" })
         }
+        project.tasks.register("retrace${capitalized}AarStackTrace", MoltRetraceTask::class.java) {
+            description = "按 AAR package 的 R8 mapping 还原堆栈（含内联帧）；" +
+                "输入 build/molt/retrace-aar/${variant.name}/stacktrace.txt 或 -Pmolt.aarStacktrace=<file>"
+            mappingFile.set(project.layout.buildDirectory.file("molt-aar/${variant.name}/r8-mapping.txt"))
+            stackTraceFile.set(
+                project.layout.file(
+                    project.provider {
+                        val override = project.providers.gradleProperty("molt.aarStacktrace").orNull
+                        if (override != null) {
+                            java.io.File(override)
+                        } else {
+                            java.io.File(
+                                project.layout.buildDirectory.get().asFile,
+                                "molt/retrace-aar/${variant.name}/stacktrace.txt",
+                            )
+                        }
+                    },
+                ),
+            )
+            retracedFile.set(
+                project.layout.buildDirectory.file("molt/retrace-aar/${variant.name}/retraced.txt"),
+            )
+        }
+        return packageTask
     }
 
     /** 把整包产物拷进本地 Maven 仓库（`~/.m2/repository` 或 `-Dmaven.repo.local`）。 */

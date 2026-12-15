@@ -27,7 +27,7 @@
 | 字符串自检门禁（1.6） | `StringLeakGateTest`（4）；sample 真实泄漏（`-PleakProbe`）+ 空清单（`-PleakGateEmpty`）回归覆盖 fail/warn/off；AAB 报告由 `verify-aab.sh` 断言；所有 F 行断言 gate 报告 | AAR/JAR 未接线 | 真实工程噪声/阈值仍需数据 |
 | 字符串密钥模型（1.6） | `StringFogStrengthTest`（per-class、per-site、无内嵌 key）；`StringEncryptorTest`；`AarClassTransformVisitorsTest`（per-site）；sample `PerSiteFixture` + 真机 `perseite=ok`；`-PnoSampleKey` 回归覆盖未设置告警 | AAR `LibraryEncryptProbe` 反射；JVM `JarStringEncryptTest` | 密钥提取仍是已知边界 |
 | 输出 DEX 结构校验（1.6） | `DexStructureVerifierTest`（4）；sample 构建日志；AGP 矩阵每档断言日志 | — | 不覆盖 ART 类型验证（见 RESEARCH） |
-| retrace 任务（1.6） | `regression.sh`：`sample/retrace-probe.txt` + `retraceGoogleReleaseDexStackTrace`，断言内联帧 | — | 无 AAB/AAR 版本任务 |
+| retrace 任务（1.6） | `regression.sh`：app `sample/retrace-probe.txt` 断言内联帧；AAR `sample/library-retrace-probe.txt` 断言 a→readStyleable | AAR 通过 `retraceReleaseAarStackTrace` | JAR 无 R8 mapping，不适用 |
 | 发布产物敏感扫描（1.6） | `verifyPublishArtifacts` + `scripts/scan_publish_artifacts.py`（注入词实测 FAILED） | — | 真实标识需外部注入才验证 |
 | Feature probe F 行（1.6） | F16/F17 断言 APK/AAB dex 无 `feature-probe-constant-24680` / `feature-per-site-probe-value`；F19 真机断言 `const=ok`、`perseite=ok`；除 assets-encrypt/dex-perturb 外所有 F 行断言 gate 报告存在且非 FAIL | F17 走 AAB 断言 | F11/F12 keep-verify 仍受既有 layout 断言问题影响（与 1.6 无关，待查） |
 | AGP 矩阵 1.6 smoke（1.6） | `smoke_1_6StringEncryptionAgainstConfiguredAgp`：4 档 CI 矩阵 + 18 行矩阵全部通过（18/18 只跑 1.6 probe）；断言 perSite、gate 报告 PASS、DEX 结构校验日志 | — | 18 行矩阵的其余 5 个 probe 仍为历史基线，未在本轮重跑 |

@@ -1,0 +1,2 @@
+java.lang.RuntimeException: aar-retrace-probe
+	at com.example.shell.lib.LibraryView.a(LibraryView.java:1)
