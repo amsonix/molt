@@ -1,10 +1,9 @@
 # molt 多维度竞品分析与能力层级定位
 
-> **数据来源声明**：本轮联网检索不可用（检索端点失效、直连外网不通），**无法更新竞品最新状态**。
-> 本文竞品能力来自 ① `docs/ROADMAP.md` 的「竞品定位」，
-> ② 上一次联网核实后沉淀的对比结论，均为**此前快照**；
+> **数据来源声明**：2026-12-16 已对竞品做多维度外部刷新，见
+> [最新竞品刷新](COMPETITIVE-REFRESH-2026-12-16.zh-CN.md)。本页保留此前的分层分析与历史快照；
+> 竞品版本、维护状态和能力边界以最新刷新及其一手来源为准。
 > molt 自身数据来自 `docs/CONFIG.md` / `docs/ACCEPTANCE.md` / `docs/PERFORMANCE.md` / `plugin/CHANGELOG.md`。
-> 因此本文回答"能力层级"是可靠的，竞品版本号/活跃度可能已过时，需联网恢复后复核。
 
 ## 1. 竞品分层（先定赛道，再比能力）
 
@@ -96,16 +95,13 @@
 
 molt 的价值主张是**免费、构建期、可验证、工程化友好**——在这四点上有明确位置，不该被拿来和 VMP 比"谁更强"。
 
-## 5. 需要联网复核的点（本轮无法完成）
+## 5. 竞品状态复核（2026-12-16 部分完成）
 
-联网恢复后应核实并更新：
-
-1. DexGuard 当前版本与新增特性（9.x 之后是否有变化）
-2. AndResGuard / AabResGuard 的维护状态与最新 commit（历史快照为"upstream dormant + community fork"）
-3. Obfuscapk 归档状态（历史快照 2024-07 archived）
-4. 国内四代加固的最新能力边界
-
-这些只影响"竞品当前状态"，不影响上文的层级判断（层级基于位置与能力类型，不基于版本号）。
+2026-12-16 的外部刷新结果见
+[COMPETITIVE-REFRESH-2026-12-16.zh-CN.md](COMPETITIVE-REFRESH-2026-12-16.zh-CN.md)。
+DexGuard 的商业能力、AabResGuard/Obfuscapk 的归档状态、AndResGuard 社区 fork、
+StringFogPro 的字符串加密和 Codename One Hardening 的覆盖范围已更新到该笔记；
+仍未完整核实的是 DexGuard 当前版本号/报价/内部实现、国内四代加固的最新边界，以及跨产品同工程基准。
 
 ---
 

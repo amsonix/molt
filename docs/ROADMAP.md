@@ -55,10 +55,11 @@ Discussed directions and their status (including the 1.6.0 closure), ordered by 
 | Competitor | Status | Relevance to molt |
 |---|---|---|
 | R8 | Active, built into AGP | **Layering target**, not an opponent |
-| DexGuard | Active (9.x) | VMP / native / RASP / resource content encryption; commercial, no public pricing |
-| AndResGuard | Upstream dormant, community fork 2.0.4 | APK-only; ineffective once AAB is mandatory on Play |
-| AabResGuard | Upstream dormant, community fork supports Gradle 9 | AAB-only |
+| DexGuard | Active commercial product | VMP / code virtualization / native / RASP / resource encryption; app bundles supported; commercial, no public pricing |
+| AndResGuard | Old upstream, active community fork 2.0.4 | APK-only; ineffective once AAB is mandatory on Play |
+| AabResGuard | Archived upstream (2025-04-08) | AAB-only; unmaintained |
 | Obfuscapk | Archived 2024-07 | Research-grade, no threat |
+| StringFogPro | Active (2026-11) | Class-level string encryption; resources/CFF out of scope |
 | Chinese packers (Bangcle/iJiami/360/LeGu) | Active, 4th-gen VMP | Runtime hardening, different track |
 
 **Positioning**: build-time, free, verifiable. **Only dimension with a clear lead**: verifiability (unit tests / artifact assertions / device assertions / cross-version matrix / mutation checks — competitors are mostly black boxes). **Explicitly not pursued**: VMP, native `.so` protection, RASP (see above).

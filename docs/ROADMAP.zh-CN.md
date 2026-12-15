@@ -55,10 +55,11 @@
 | 竞品 | 生态状态 | 对 molt 的意义 |
 |---|---|---|
 | R8 | 活跃，AGP 内置 | **叠加对象**，不是对手 |
-| DexGuard | 活跃（9.x） | 有 VMP / native / RASP / 资源内容加密；商业授权，无公开报价 |
-| AndResGuard | 官方停更，社区 fork 2.0.4 | APK-only；AAB 强制后对 Play 上架失效 |
-| AabResGuard | 官方停更，社区 fork 支持 Gradle 9 | AAB-only |
+| DexGuard | 活跃商业产品 | 有 VMP / code virtualization / native / RASP / 资源加密；支持 app bundles；商业授权，无公开报价 |
+| AndResGuard | 上游较旧，社区 fork 2.0.4 活跃 | APK-only；AAB 强制后对 Play 上架失效 |
+| AabResGuard | 官方已归档（2025-04-08） | AAB-only；不再维护 |
 | Obfuscapk | 2024-07 归档 | 研究型，无威胁 |
+| StringFogPro | 活跃（2026-11） | class 层字符串加密；资源/CFF 不在定位内 |
 | 国产加固（梆梆/爱加密/360/乐固） | 活跃，第四代 VMP | 运行时加固，不同赛道 |
 
 **定位**：构建期、免费、可验证。**唯一确定领先的维度**：可验证性（单测 / 产物断言 / 真机断言 / 跨版本矩阵 / 变异检验，竞品基本是黑盒）。**明确不追**：VMP、native so 保护、RASP（见上节）。
