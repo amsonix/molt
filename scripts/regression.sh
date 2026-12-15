@@ -611,24 +611,51 @@ JAVA
     else
       bad "1.6 key 未设置构建失败 → /tmp/molt-1.6-key-unset.log"
     fi
-    if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease \
-        -Pmolt.failOnConstantValueLeak=false -PmoltLeakGate=warn \
+    GATE_REPORT="$SAMPLE/app/build/intermediates/molt-strenc/googleRelease/string-gate-report.txt"
+    # 真实明文残留（-PleakProbe）：LeakProbe 与已加密 per-site 串同值且被排除加密。
+    if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -PleakProbe \
         --rerun-tasks --no-build-cache --console=plain -Dorg.gradle.jvmargs=-Xmx3g \
-        > /tmp/molt-1.6-gate-warn.log 2>&1; then
-      if grep -q '^gate=warn$' "$SAMPLE/app/build/intermediates/molt-strenc/googleRelease/string-gate-report.txt"; then
-        ok "1.6 leakGate=warn 报告 gate=warn"
+        > /tmp/molt-1.6-real-leak.log 2>&1; then
+      if grep -q '^gate=fail$' "$GATE_REPORT" && grep -q '^status=PASS_WITH_WARNINGS$' "$GATE_REPORT" \
+          && grep -qE '^leaked=[1-9][0-9]*$' "$GATE_REPORT"; then
+        ok "1.6 真实明文泄漏：gate=fail 只告警（status=PASS_WITH_WARNINGS, leaked>0）"
       else
-        bad "1.6 leakGate=warn 报告没有 gate=warn"
+        bad "1.6 真实明文泄漏没有按预期记录（见 $GATE_REPORT）"
       fi
     else
-      bad "1.6 leakGate=warn 构建失败 → /tmp/molt-1.6-gate-warn.log"
+      bad "1.6 真实明文泄漏构建失败（应只告警）→ /tmp/molt-1.6-real-leak.log"
     fi
-    if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease \
+    # 通道级失效（空清单）：fail 必须让构建失败；warn 只写 PASS_WITH_WARNINGS。
+    if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -PleakGateEmpty \
+        --rerun-tasks --no-build-cache --console=plain -Dorg.gradle.jvmargs=-Xmx3g \
+        > /tmp/molt-1.6-gate-empty-fail.log 2>&1; then
+      bad "1.6 空清单 + gate=fail 本应失败，但构建成功"
+    else
+      if grep -q "自检清单为空" /tmp/molt-1.6-gate-empty-fail.log \
+          && grep -q '^status=FAIL$' "$GATE_REPORT"; then
+        ok "1.6 空清单 + gate=fail 构建失败并写 status=FAIL"
+      else
+        bad "1.6 空清单 + gate=fail 失败原因不符 → /tmp/molt-1.6-gate-empty-fail.log"
+      fi
+    fi
+    if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -PleakGateEmpty \
+        -Pmolt.failOnConstantValueLeak=false -PmoltLeakGate=warn \
+        --rerun-tasks --no-build-cache --console=plain -Dorg.gradle.jvmargs=-Xmx3g \
+        > /tmp/molt-1.6-gate-empty-warn.log 2>&1; then
+      if grep -q '^gate=warn$' "$GATE_REPORT" && grep -q '^status=PASS_WITH_WARNINGS$' "$GATE_REPORT"; then
+        ok "1.6 空清单 + leakGate=warn 只告警（gate=warn, PASS_WITH_WARNINGS）"
+      else
+        bad "1.6 空清单 + leakGate=warn 报告不符（见 $GATE_REPORT）"
+      fi
+    else
+      bad "1.6 空清单 + leakGate=warn 构建失败 → /tmp/molt-1.6-gate-empty-warn.log"
+    fi
+    if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -PleakProbe \
         -Pmolt.failOnConstantValueLeak=false -PmoltLeakGate=off \
         --rerun-tasks --no-build-cache --console=plain -Dorg.gradle.jvmargs=-Xmx3g \
         > /tmp/molt-1.6-gate-off.log 2>&1; then
       if grep -q "gate=off" /tmp/molt-1.6-gate-off.log; then
-        ok "1.6 leakGate=off 跳过自检"
+        ok "1.6 真实泄漏 + leakGate=off 跳过自检"
       else
         bad "1.6 leakGate=off 没有跳过日志"
       fi

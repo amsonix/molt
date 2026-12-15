@@ -223,6 +223,23 @@ object FeatureProbeAssertions {
         }
     }
 
+    /** 1.6: 对所有未关闭字符串加密的 F 行，artifact 必须产出 PASS/PASS_WITH_WARNINGS 的 gate 报告。 */
+    fun assertStringGateReport(row: FeatureProbeMatrix.Row, root: File) {
+        if (row.preset == "assets-encrypt" || row.preset == "dex-perturb") return
+        val reports = File(root, "app/build/intermediates/molt-strenc").walkTopDown()
+            .filter { it.isFile && it.name.startsWith("string-gate-report") }
+            .toList()
+        assertTrue("string gate report should exist for ${row.featureId} (found ${reports.size})", reports.isNotEmpty())
+        assertTrue(
+            "string gate report should never be FAIL for ${row.featureId}: ${reports.joinToString { it.readText().take(200) }}",
+            reports.none { it.readText().contains("status=FAIL") },
+        )
+        assertTrue(
+            "string gate report should have status=PASS for ${row.featureId}",
+            reports.any { it.readText().contains("status=PASS") },
+        )
+    }
+
     private fun assertStringFogAssets(root: File) {
         val apk = File(root, "app/build").walkTopDown()
             .filter { it.isFile && it.name.endsWith(".apk") && !it.name.startsWith("mapping-rewrite-") }

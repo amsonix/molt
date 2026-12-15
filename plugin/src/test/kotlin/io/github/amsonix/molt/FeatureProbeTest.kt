@@ -124,6 +124,7 @@ class FeatureProbeTest {
             )
 
             assertApkTransformSuccess(result, context.projectDir, config, enableRename)
+            FeatureProbeAssertions.assertStringGateReport(row, context.projectDir)
             if (enableRename) {
                 FeatureProbeAssertions.assertAfterApkRename(row, context.projectDir)
             } else {
@@ -159,6 +160,7 @@ class FeatureProbeTest {
 
             assertAabTransformSuccess(result, context.projectDir, config, enableRename)
             FeatureProbeAssertions.assertAfterAab(row, context.projectDir, config.agpVersion)
+            FeatureProbeAssertions.assertStringGateReport(row, context.projectDir)
         } finally {
             AgpTestFixture.cleanup(context)
         }

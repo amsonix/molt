@@ -69,6 +69,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **G40** | Output DEX structural re-parse verification (1.6) | Build log `DEX 结构校验通过（N 个方法）`; structural errors (registers, branch targets, payload, try/handler) throw; `DexStructureVerifierTest` (4); each AGP matrix row's `smoke_1_6StringEncryptionAgainstConfiguredAgp` asserts this log | **A · auto** | sample build log + `:plugin:test` + AGP matrix |
 | **G41** | Retrace task (1.6) | `./gradlew :app:retrace<Variant>DexStackTrace` writes `build/molt/retrace/<variant>/retraced.txt` and resolves inlined frames; `regression.sh` asserts the inlined `ShapeFixture` frame via `sample/retrace-probe.txt` | **A · auto** | `regression.sh` |
 | **G42** | `dexPerturb` legacy (1.6) | Enabling it logs a legacy warning (nop changes no control flow/IR; use `dexControlFlow`); behavior kept for one release | **A · auto** | sample build log |
+| **G43** | Gate real leak / channel failure (1.6) | `-PleakProbe` makes a real plaintext leak: `gate=fail`, `status=PASS_WITH_WARNINGS`, `leaked>0` (warn-only by design); `-PleakGateEmpty` emits empty manifest: `gate=fail` fails the build with `status=FAIL`, `gate=warn` succeeds with `PASS_WITH_WARNINGS`; `off` skips | **A · auto** | `regression.sh` (see §1.3.1) |
 
 ```bash
 ./scripts/regression.sh --consumer --aab    # G1–G19 (~8 min, needs network)
@@ -225,6 +226,18 @@ cat app/build/molt/retrace/googleRelease/retraced.txt
 ./scripts/regression.sh --agp-matrix  # 4 AGP rows; each includes the 1.6 string-gate smoke
 # 18-row AGP matrix (6 probes): AGP_COMPAT_MATRIX=... ./tools/agp-compat.sh
 
+# 6.1 leakGate real scenarios (regression runs these)
+./gradlew -p sample :app:moltObfuscateTransformApkGoogleRelease -PleakProbe --rerun-tasks
+# expect: build succeeds; report gate=fail / status=PASS_WITH_WARNINGS / leaked>0
+./gradlew -p sample :app:moltObfuscateTransformApkGoogleRelease -PleakGateEmpty --rerun-tasks
+# expect: build fails with 自检清单为空; report status=FAIL
+./gradlew -p sample :app:moltObfuscateTransformApkGoogleRelease -PleakGateEmpty \
+    -Pmolt.failOnConstantValueLeak=false -PmoltLeakGate=warn --rerun-tasks
+# expect: build succeeds; report gate=warn / status=PASS_WITH_WARNINGS
+./gradlew -p sample :app:moltObfuscateTransformApkGoogleRelease -PleakProbe \
+    -Pmolt.failOnConstantValueLeak=false -PmoltLeakGate=off --rerun-tasks
+# expect: log gate=off skip
+
 # 7. Feature-probe 1.6 assertions (F16/F17 at build time; F19 needs a device)
 RUN_SHELL_TRANSFORM_E2E=1 MOLT_FEATURE_PROBE=F16-string-fog-assets \
   ./gradlew :plugin:moltObfuscateFeatureProbeTest -PmoltFeature=F16-string-fog-assets
@@ -232,8 +245,10 @@ RUN_SHELL_TRANSFORM_E2E=1 MOLT_FEATURE_PROBE=F19-runtime-smoke \
   ./gradlew :plugin:moltObfuscateFeatureProbeTest -PmoltFeature=F19-runtime-smoke
 ```
 F16/F17 now assert that `feature-probe-constant-24680` and `feature-per-site-probe-value` are absent from the
-APK/AAB dex; F19 asserts `const=ok` / `perseite=ok` on a device. When a device is present, `verify-aab.sh`
-installs the bundletool-restored universal APK and runs the 1.6 runtime probes (R17); without a device it skips.
+APK/AAB dex; F19 asserts `const=ok` / `perseite=ok` on a device. Apart from `assets-encrypt` and
+`dex-perturb`, every F row also asserts that `string-gate-report*.txt` exists and is not FAIL
+(`FeatureProbeAssertions.assertStringGateReport`). When a device is present, `verify-aab.sh` installs
+the bundletool-restored universal APK and runs the 1.6 runtime probes (R17); without a device it skips.
 
 G39 is **semi-automatic**: inspect the sample build log and the generated `Fog.java` (it must have no
 A/B/C/KEY), together with `StringFogStrengthTest`'s `generatedSourceDoesNotContainAnyKey` /
@@ -269,7 +284,7 @@ the sample/jvm fixture; AAB by `verify-aab.sh`'s plaintext-gone and report asser
 
 **1.4.0 split**: A = G1–G31 (R1–R12 need a device); S = G28, V3, G32; B = M1–M8 (M7/M8 done; M6 blocked externally). G22–G25/G27/G29 now run in `regression.sh` (CI `runtime-smoke` / `extra-checks`), and R11/R12 run in `runtime-smoke`.
 
-**1.6.0 addendum**: A = G34–G38, G40–G42; S = G39; R13–R17 need a device (`runtime-acceptance.sh --app` / `verify-aab.sh`).
+**1.6.0 addendum**: A = G34–G38, G40–G43; S = G39; R13–R17 need a device (`runtime-acceptance.sh --app` / `verify-aab.sh`).
 
 ---
 

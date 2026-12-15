@@ -24,13 +24,13 @@
 | 运行时按名查找保留（1.6） | `RuntimeLookupResourceScannerTest`（5）；真机 `lookup=ok`；AGP 矩阵每档构建 | AAB 扫描（`base/dex` + `base/resources.pb`） | 真实工程端到端 |
 | 字符串密文算法（1.6） | `StringFogStrengthTest`（ChaCha20、篡改、错误 key）；真机 `fogbench` | AAR 通道同引擎 | — |
 | ConstantValue 通道（1.6） | `StaticConstantRuntimeTest`；真机 `const=ok` | AAR 的 `visitField` 通道 | 真实工程里 `static final String` 比例未测 |
-| 字符串自检门禁（1.6） | `StringLeakGateTest`（4）；sample 默认 fail + `-PmoltLeakGate=warn/off` 回归；AAB 报告 `string-gate-report-aab.txt` 由 `verify-aab.sh` 断言 | AAR/JAR 未接线 | 真实工程噪声/阈值仍需数据 |
+| 字符串自检门禁（1.6） | `StringLeakGateTest`（4）；sample 真实泄漏（`-PleakProbe`）+ 空清单（`-PleakGateEmpty`）回归覆盖 fail/warn/off；AAB 报告由 `verify-aab.sh` 断言；所有 F 行断言 gate 报告 | AAR/JAR 未接线 | 真实工程噪声/阈值仍需数据 |
 | 字符串密钥模型（1.6） | `StringFogStrengthTest`（per-class、per-site、无内嵌 key）；`StringEncryptorTest`；`AarClassTransformVisitorsTest`（per-site）；sample `PerSiteFixture` + 真机 `perseite=ok`；`-PnoSampleKey` 回归覆盖未设置告警 | AAR `LibraryEncryptProbe` 反射；JVM `JarStringEncryptTest` | 密钥提取仍是已知边界 |
 | 输出 DEX 结构校验（1.6） | `DexStructureVerifierTest`（4）；sample 构建日志；AGP 矩阵每档断言日志 | — | 不覆盖 ART 类型验证（见 RESEARCH） |
 | retrace 任务（1.6） | `regression.sh`：`sample/retrace-probe.txt` + `retraceGoogleReleaseDexStackTrace`，断言内联帧 | — | 无 AAB/AAR 版本任务 |
 | 发布产物敏感扫描（1.6） | `verifyPublishArtifacts` + `scripts/scan_publish_artifacts.py`（注入词实测 FAILED） | — | 真实标识需外部注入才验证 |
-| Feature probe F16/F17/F19（1.6） | F16/F17 断言 APK/AAB dex 无 `feature-probe-constant-24680` / `feature-per-site-probe-value`；F19 真机断言 `const=ok`、`perseite=ok` | F17 走 AAB 断言 | 其余 F 行未加 1.6 断言 |
-| AGP 矩阵 1.6 smoke（1.6） | `smoke_1_6StringEncryptionAgainstConfiguredAgp`：4 档 AGP 各跑，断言 perSite、gate 报告 PASS、DEX 结构校验日志；`tools/agp-compat.sh` 18 行矩阵加第 6 个 probe | — | 18 行矩阵本轮未重跑 |
+| Feature probe F 行（1.6） | F16/F17 断言 APK/AAB dex 无 `feature-probe-constant-24680` / `feature-per-site-probe-value`；F19 真机断言 `const=ok`、`perseite=ok`；除 assets-encrypt/dex-perturb 外所有 F 行断言 gate 报告存在且非 FAIL | F17 走 AAB 断言 | F11/F12 keep-verify 仍受既有 layout 断言问题影响（与 1.6 无关，待查） |
+| AGP 矩阵 1.6 smoke（1.6） | `smoke_1_6StringEncryptionAgainstConfiguredAgp`：4 档 CI 矩阵 + 18 行矩阵全部通过（18/18 只跑 1.6 probe）；断言 perSite、gate 报告 PASS、DEX 结构校验日志 | — | 18 行矩阵的其余 5 个 probe 仍为历史基线，未在本轮重跑 |
 | AAB 1.6 断言（1.6） | `verify-aab.sh` 断言报告 PASS、ConstantValue/per-site 明文消失；有设备时安装 universal APK 跑 `const/lookup/perseite/fogbench`（R17） | AAB 往返走 bundletool | CI extra-checks 无设备时跳过 R17；`runtime-smoke` 已跑 |
 | AAR 1.6 夹具（1.6） | `LibraryEncryptProbe` + JVM 反射读回 per-site/ConstantValue/LDC；classes.jar 明文消失 | AAR package（merge） | AAR 无运行时宿主断言 |
 | JAR per-site（1.6） | `JarStringEncryptTest.perSiteKeyGivesEachOccurrenceItsOwnCiphertextAndDecrypts`；sample/jvm 夹具；`-PjvmKey` 决定性 | — | 无 per-site 的 JVM 运行时专用探针（greeting 覆盖路径） |

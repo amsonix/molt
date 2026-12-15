@@ -116,7 +116,10 @@
   plaintexts are gone; with a device it installs the bundletool-restored APK and runs the 1.6
   runtime probes. The sample AAR has a `LibraryEncryptProbe` read back by JVM reflection; the JAR
   channel supports and tests `perSitePatterns`. Feature probes F16/F17/F19 now carry 1.6
-  ConstantValue/per-site assertions (F19 on a device).
+  ConstantValue/per-site assertions (F19 on a device), and every F row (except the two that
+  disable string encryption) asserts the string-gate report exists and is not FAIL. The sample
+  gained deliberate real-leak (`-PleakProbe`) and empty-manifest (`-PleakGateEmpty`) fixtures so
+  the fail/warn/off semantics are exercised end to end instead of only with a clean build.
 
 - **runtime-smoke is now a regular gate.** It runs on push/PR (API 36 only) as well as tags and
   nightly (API 30+36), with the sample assertions `const=ok` / `lookup=ok` / `fogbench=` /

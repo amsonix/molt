@@ -30,6 +30,9 @@ android {
             if (fdProbeEnabled) {
                 java.srcDirs += "$buildDir/generated/fdProbe/java"
             }
+            if (project.hasProperty('leakProbe')) {
+                java.srcDirs += 'src/leakProbe/java'
+            }
         }
     }
 
@@ -116,6 +119,14 @@ molt {
     // -PmoltLeakGate=warn|off 覆盖 sample 默认（gradle.properties 的 fail）。
     if (project.hasProperty('moltLeakGate')) {
         stringEncrypt.leakGate.set(project.property('moltLeakGate').toString())
+    }
+    // 1.6 门禁夹具：-PleakProbe 编入一个故意不加密的同值类（真实明文残留）；
+    // -PleakGateEmpty 则把所有类排除出加密范围，触发"自检清单为空"的通道级失败。
+    if (project.hasProperty('leakProbe')) {
+        stringEncrypt.excludePatterns.set(['com.example.shell.sample.LeakProbe'])
+    }
+    if (project.hasProperty('leakGateEmpty')) {
+        stringEncrypt.excludePatterns.set(['*'])
     }
     // 1.6 per-site key 夹具：同一明文命中 pattern 的每个站点各用独立 key。
     stringEncrypt.perSitePatterns.set(['per-site-probe'])

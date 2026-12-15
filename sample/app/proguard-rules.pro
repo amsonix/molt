@@ -34,3 +34,6 @@
     public static java.lang.String second();
     public static boolean ok();
 }
+
+# 1.6 门禁夹具：只由 -PleakProbe 编入；保活才能让明文真的留在产物里。
+-keep class com.example.shell.sample.LeakProbe { *; }

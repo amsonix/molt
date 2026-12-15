@@ -70,6 +70,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **G40** | 输出 DEX 结构重解析校验（1.6） | 构建日志 `DEX 结构校验通过（N 个方法）`；寄存器越界/分支目标/payload/try/handler 结构错误抛异常；`DexStructureVerifierTest` 4 例；AGP 矩阵每档 `smoke_1_6StringEncryptionAgainstConfiguredAgp` 断言该日志 | **A 类·自动** | sample 构建日志 + `:plugin:test` + AGP 矩阵 |
 | **G41** | 栈还原任务（1.6） | `./gradlew :app:retrace<Variant>DexStackTrace` 产出 `build/molt/retrace/<variant>/retraced.txt`，可还原内联帧；`regression.sh` 用 `sample/retrace-probe.txt` 断言 `ShapeFixture` 内联帧 | **A 类·自动** | `regression.sh` |
 | **G42** | `dexPerturb` legacy（1.6） | 开启时构建日志有 legacy 告警（nop 不改控制流/不进 IR，建议 `dexControlFlow`）；行为保留一个版本 | **A 类·自动** | sample 构建日志 |
+| **G43** | 门禁真实泄漏/通道失效（1.6） | `-PleakProbe` 造真实明文残留：`gate=fail`、`status=PASS_WITH_WARNINGS`、`leaked>0`（按设计只告警）；`-PleakGateEmpty` 造空清单：`gate=fail` 构建失败并写 `status=FAIL`，`gate=warn` 构建成功写 `PASS_WITH_WARNINGS`；`off` 跳过 | **A 类·自动** | `regression.sh`（见 §1.3.1） |
 
 **运行入口（本地一条命令）**：
 
@@ -239,6 +240,18 @@ cat app/build/molt/retrace/googleRelease/retraced.txt
 ./scripts/regression.sh --agp-matrix  # 4 档 AGP；每档含 1.6 字符串门禁 smoke
 # 18 行 AGP 矩阵（6 probes）：AGP_COMPAT_MATRIX=... ./tools/agp-compat.sh
 
+# 6.1 leakGate 真实场景（regression 自动跑）
+./gradlew -p sample :app:moltObfuscateTransformApkGoogleRelease -PleakProbe --rerun-tasks
+# 期望：构建成功，报告 gate=fail / status=PASS_WITH_WARNINGS / leaked>0
+./gradlew -p sample :app:moltObfuscateTransformApkGoogleRelease -PleakGateEmpty --rerun-tasks
+# 期望：构建失败，日志含“自检清单为空”，报告 status=FAIL
+./gradlew -p sample :app:moltObfuscateTransformApkGoogleRelease -PleakGateEmpty \
+    -Pmolt.failOnConstantValueLeak=false -PmoltLeakGate=warn --rerun-tasks
+# 期望：构建成功，报告 gate=warn / status=PASS_WITH_WARNINGS
+./gradlew -p sample :app:moltObfuscateTransformApkGoogleRelease -PleakProbe \
+    -Pmolt.failOnConstantValueLeak=false -PmoltLeakGate=off --rerun-tasks
+# 期望：日志出现 gate=off——跳过
+
 # 7. Feature probe 的 1.6 断言（F16/F17 构建期；F19 需设备）
 RUN_SHELL_TRANSFORM_E2E=1 MOLT_FEATURE_PROBE=F16-string-fog-assets \
   ./gradlew :plugin:moltObfuscateFeatureProbeTest -PmoltFeature=F16-string-fog-assets
@@ -246,7 +259,8 @@ RUN_SHELL_TRANSFORM_E2E=1 MOLT_FEATURE_PROBE=F19-runtime-smoke \
   ./gradlew :plugin:moltObfuscateFeatureProbeTest -PmoltFeature=F19-runtime-smoke
 ```
 F16/F17 现在断言 `feature-probe-constant-24680` 与 `feature-per-site-probe-value` 不在 APK/AAB 的 dex；
-F19 真机断言 `const=ok`、`perseite=ok`。`verify-aab.sh` 在有设备时把 AAB 还原的 universal APK
+F19 真机断言 `const=ok`、`perseite=ok`；除 `assets-encrypt`/`dex-perturb` 外的所有 F 行都会断言
+`string-gate-report*.txt` 存在且不是 FAIL（`FeatureProbeAssertions.assertStringGateReport`）。`verify-aab.sh` 在有设备时把 AAB 还原的 universal APK
 安装并跑 1.6 运行时探针（R17），无设备时明确跳过。
 
 G39 的检查是**半自动**：看 sample 构建日志与生成的 `Fog.java`（应无 A/B/C/KEY），并配合
@@ -262,7 +276,7 @@ sample 显式固定了 `stringEncrypt.key`（G9/G22 的可复现依赖它；未�
 
 | 编号 | 验收点 | 判定标准 | 方式 | 执行入口 |
 |---|---|---|---|---|
-| **V1** | AGP 兼容矩阵 | CI 四档（8.0.2 / 8.5.1 / 8.13.2 / 9.3.1）各跑：整包合并 + library/app 装配 + arsc 改名边界 + **single 模式跨模块拦截** + CFF + 1.6 字符串门禁 smoke（固定 key/per-site/报告/DEX 校验）；`tools/agp-compat.sh` 18 行矩阵也已加第 6 个 probe（本轮未重跑 18 行） | **自动**（本地/定时/发版 tag） | `regression.sh --agp-matrix` / `tools/agp-compat.sh` |
+| **V1** | AGP 兼容矩阵 | CI 四档（8.0.2 / 8.5.1 / 8.13.2 / 9.3.1）各跑：整包合并 + library/app 装配 + arsc 改名边界 + **single 模式跨模块拦截** + CFF + 1.6 字符串门禁 smoke（固定 key/per-site/报告/DEX 校验）；`tools/agp-compat.sh` 18 行矩阵也已加第 6 个 probe（本轮 18 行 × 1.6 smoke 全部通过；其余 5 个 probe 仍是历史基线，未在本轮重跑） | **自动**（本地/定时/发版 tag） | `regression.sh --agp-matrix` / `tools/agp-compat.sh` |
 | **V2** | 发版闸门 | `release-gate` 绿（unit + feature-probe-gate + runtime-smoke + mutation-check + extra-checks + agp-matrix）；runtime-smoke 自 12-15 起也在 push/PR 跑（api 36 单档） | **自动**（CI） | 打 `v*` tag |
 | **V3** | 打包版本号 | `moltVersion` / sample 插件版本 / CHANGELOG 三处一致 | **S 类·半自动**（三处 grep，脚本未做） | `grep moltVersion gradle.properties` |
 
@@ -281,7 +295,7 @@ sample 显式固定了 `stringEncrypt.key`（G9/G22 的可复现依赖它；未�
 
 **1.4.0 分布**：A 类 = G1–G31（其中 R1–R12 需设备）；S 类 = G28、V3、G32；B 类 = M1–M8（M7/M8 已完成；M6 待打 tag / Portal release（前置已就绪））。G22–G25/G27/G29–G32 已进 `regression.sh`（CI `runtime-smoke` / `extra-checks`），R11/R12 已进 `runtime-smoke`。
 
-**1.6.0 追加**：A 类 = G34–G38、G40–G42；S 类 = G39；R13–R17 需设备（`runtime-acceptance.sh --app` / `verify-aab.sh`）。
+**1.6.0 追加**：A 类 = G34–G38、G40–G43；S 类 = G39；R13–R17 需设备（`runtime-acceptance.sh --app` / `verify-aab.sh`）。
 
 ---
 
