@@ -21,7 +21,7 @@ title: molt 能力提升调研
 **结论汇总**：`docs/RESEARCH.zh-CN.md`（每条标了采纳/否决/待定与证据等级，是本图的单一入口）。
 
 **既有结论（不是本图的产出，作为背景）**：
-- 2026-12 两轮调研：`docs/RESEARCH-2026-12-obfuscation.md`
+- 2026-12 两轮调研：`docs/RESEARCH-2026-12-obfuscation.zh-CN.md`
 - 已实施：CFF 上限放宽 + 包覆盖 + `skipLoops` 默认 false（6f95789）；字符串密钥三段拆分（5b96dcc）；
   解密入口轮换已实现但默认关（4e2c9b8）；dex 平坦化已实现但默认关、未验证（e364e7d）
 - 已知定位：与 DexGuard 差在 VMP/白盒/全量 CFF；与开源同赛道持平

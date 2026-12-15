@@ -1,6 +1,6 @@
 # molt 混淆能力调研汇总（2026-12）
 
-> 这是**结论汇总**，不是过程记录。过程记录见 `RESEARCH-2026-12-obfuscation.md`，
+> 这是**结论汇总**，不是过程记录。过程记录见 `RESEARCH-2026-12-obfuscation.zh-CN.md`，
 > 决策票见 `wayfinder/`。
 >
 > 每条结论都标了**使用状态**（采纳 / 否决 / 待定）与**证据等级**：
@@ -32,7 +32,7 @@
 | 19 | FLT（`p=8191`, 64 位）让求解器 >120 s 超时 | **待定** | 【实测】 |
 | 20 | hash/单向函数型谓词是**漏报**而非超时，不构成硬度 | **否决** | 【论文】+【实测】 |
 | 21 | CaDeCFF 用数据流分析锁定 state 变量 | **采纳** | 【论文】 |
-| 22 | 双 XOR share / 多 region dispatcher | **待定** | 【二手】 |
+| 22 | 双 XOR share / 多 region dispatcher | **部分实施**（双 XOR share 已做，D2；多 region 待定） | 【二手】 |
 | 23 | VMP / native / RASP / 反调试 / 动态加载 | **否决** | 【文档】 |
 | 24 | LLM 驱动 CFF 去混淆正在出现 | **采纳** | 【论文】 |
 | 25 | 最终产物应重解析校验（寄存器/分支/payload/handler/try range） | **采纳** | 【文档】 |
@@ -570,7 +570,39 @@ hook）；(4) 不要把白盒当字符串保护目标；若做，作为独立的
 - 这些结论来自文档/源码/论文的桌面研究：没有运行任何商业工具，也没有对当前版本做独立基准。
 - 大多数公开技术细节早于 2024；当前版本可能不同。
 
-## 9. 决策票结论（wayfinder）
+## 9. 首轮调研（2026-12-11）的结论与去向
+
+> 详细过程见 `RESEARCH-2026-12-obfuscation.zh-CN.md`。那篇的结论大多已并入 §1–§7 与 wayfinder 票
+> （行号、门禁、双 share、FLT、边界、自我纠正等）。这里只补两类：**七项改进的落地现状**，
+> 以及**当时提出、尚未被其他章节吸收**的条目。
+
+### 9.1 首轮七项改进的现状
+
+| # | 当时建议（2026-12-11） | 现状 |
+|---|---|---|
+| 1 | 保留行号 + retrace 支持 | **已落地**：CFF 保留行号（行号随原指令走）；产物缺调试信息时提示加 `-keepattributes SourceFile,LineNumberTable` |
+| 2 | 明文泄露门禁 | **已落地**：自检 + `molt.failOnConstantValueLeak`（R2） |
+| 3 | L1 谓词改为抗 DSE 形态 | **已实现，opt-in**：`predicateTier=flt`（需 4–6 空闲寄存器；默认仍 `xorShare`） |
+| 4 | state 改双 XOR share | **已实施**（D2） |
+| 5 | 多 region dispatcher | 未做（D2 的 C 项，收益未验证） |
+| 6 | 支持 try/catch 方法平坦化 | 未做（class 层 CFF 跳过；DEX 层 flatten 暂停） |
+| 7 | payload 重定位（fill-array-data / switch） | 未做（flatten 跳过 switch 方法） |
+
+### 9.2 尚未被其他章节吸收的条目
+
+- **alias/trampoline 路径**：DexCfgObfuscator 用"可达的等价 alias/trampoline 路径"替代死分支；
+  molt 的 L1 仍是死分支（`const v,0; if-eqz`）或 FLT。收益未验证，记**待定**。
+- **switch key 随机化 + padding**：DexCfgObfuscator 对 switch key 做 32 位随机编码并加 padding；
+  molt 不处理，且 flatten 跳过 switch 方法。
+- **3SAT 不透明常量**（Moser 2007）：把常量变成"求解需要解 3SAT"的形式；当时判断是
+  "知道有这条路，但大概率不选"（运行时计算 + 体积）。
+- **R8 配置分析器**：官方提供 config analyzer 统计过宽 keep 规则；molt 没接这个反馈回路。
+- **R8 full mode**：确认文档未引导用户保留 `android.enableR8.fullMode=false`。
+- **增量证据 + checksum + 覆盖率/体积 CI gate**：其中自检/泄露门禁已有；覆盖率/体积 gate 还没有。
+- **攻击者 triage 的字符统计**：首轮建议把它当门禁维度；已被 R2 否定（对 molt 恒判"未加密"），
+  只保留为取证分诊（见 §2.3 / §6.2）。
+
+## 10. 决策票结论（wayfinder）
 
 > `docs/wayfinder/MAP.md` 是地图入口；结论以 `docs/wayfinder/tickets/` 的票为准。这里做一页纸
 > 汇总，按票列出状态与结论。
@@ -591,10 +623,10 @@ hook）；(4) 不要把白盒当字符串保护目标；若做，作为独立的
 **仍开放的票**：R4（真实工程去重数据）、R6（两个 AGP 组合实测）、D1（依赖 R4）、D3（依赖 R6）。
 **D4 的旧决定已被实现推翻**，以 §6.4 / §6.8 为准。
 
-**来源材料**：`RESEARCH-2026-12-obfuscation.md`（过程记录）、`research/2026-12-*.md`（两份英文竞品报告）、
+**来源材料**：`RESEARCH-2026-12-obfuscation.zh-CN.md`（过程记录）、`research/2026-12-*.md`（两份英文竞品报告）、
 `wayfinder/`（地图 + 10 张票）。
 
-## 10. 引用
+## 11. 引用
 
 **官方文档**
 - DEX 格式 — https://source.android.google.cn/docs/core/runtime/dex-format
