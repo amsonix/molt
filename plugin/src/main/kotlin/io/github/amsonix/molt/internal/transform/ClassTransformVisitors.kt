@@ -51,6 +51,14 @@ internal class StringEncryptVisitor(
     val encryptedConstants = linkedSetOf<String>()
 
     /**
+     * 每个明文被加密的**次数**（LDC 站点 + 字段初值）。
+     *
+     * R4 问的是"放弃字符串池去重要多付多少体积"：同明文每多出现一次，随机化后就会多一个
+     * 字符串池条目。这个表就是那份分母。
+     */
+    val plaintextCounts = linkedMapOf<String, Int>()
+
+    /**
      * 各解密入口的调用点计数（d0=12, d1=15, …）。
      *
      * 这是"hook 一个方法能拿到多少明文"的**直方图**：最大那一档占总数的比例，
@@ -127,6 +135,7 @@ internal class StringEncryptVisitor(
             // 用独立 nonce 域：产物里"这个密文只可能来自字段初值"，传播检测才成立。
             val cipher = StringEncryptor.encrypt(value, key, StringEncryptor.CONSTANT_VALUE_DOMAIN)
             encryptedPlaintexts += value
+            plaintextCounts.merge(value, 1, Int::plus)
             encryptedConstants += value
             encryptedConstantCiphers += cipher
             constantTargets[fieldName] = cipher
@@ -152,6 +161,7 @@ internal class StringEncryptVisitor(
                 if (value is String && StringEncryptor.shouldEncrypt(value, filterConfig)) {
                     val cipher = StringEncryptor.encrypt(value, key)
                     encryptedPlaintexts += value
+                    plaintextCounts.merge(value, 1, Int::plus)
                     super.visitLdcInsn(cipher)
                     // 入口名必须与生成端用同一函数算，否则运行时 NoSuchMethodError。
                     val entry = StringEncryptor.decryptMethodName(cipher, decryptVariants)
