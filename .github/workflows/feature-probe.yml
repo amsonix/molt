@@ -290,7 +290,7 @@ jobs:
             if [ -n "$line" ]; then
               echo "::error title=runtime-smoke $(basename "$log")::$line"
             fi
-            fails=$(grep -a '❌' "$log" | tail -20 || true)
+            fails=$(grep -a '❌' "$log" | tail -20 | tr '\n' ' ' || true)
             if [ -n "$fails" ]; then
               echo "::error title=runtime-smoke $(basename "$log") failures::$fails"
             fi

@@ -106,7 +106,7 @@ if "$GRADLEW" -p "$SAMPLE" :app:assembleGoogleRelease :app:bundleGoogleRelease \
     unzip -p "$APK" resources.arsc > /tmp/molt-app.arsc 2>/dev/null
     unzip -p "$APK" classes.dex > /tmp/molt-app.dex 2>/dev/null
     # 用 aapt2 解析资源表（arsc 是二进制，strings/grep 会误判）
-    AAPT2="${ANDROID_HOME:-$HOME/Library/Android/sdk}/build-tools/${AAPT2_VERSION:-36.1.0}/aapt2"
+    AAPT2="$(android_tool aapt2 || true)"
     if [ -x "$AAPT2" ]; then
       "$AAPT2" dump resources "$APK" > /tmp/molt-app-res.txt 2>/dev/null
       absent  /tmp/molt-app-res.txt "color/color_2E79B8"      "资源名混淆生效（color_2E79B8 已消失）"
@@ -251,7 +251,7 @@ else
     fi
     CFF_APK="$SAMPLE/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk"
     CFF_MAP="$SAMPLE/app/build/outputs/mapping/googleRelease/mapping.txt"
-    DEXDUMP="$(ls "$HOME"/Library/Android/sdk/build-tools/*/dexdump 2>/dev/null | tail -1)"
+    DEXDUMP="$(android_tool dexdump || true)"
     if [ -f "$CFF_APK" ] && [ -n "$DEXDUMP" ] && [ -f "$CFF_MAP" ]; then
       unzip -p "$CFF_APK" classes.dex > /tmp/molt-cff-g32.dex
       "$DEXDUMP" -d /tmp/molt-cff-g32.dex 2>/dev/null | python3 "$ROOT/scripts/dex_cfg.py" > /tmp/molt-cff-g32.json
