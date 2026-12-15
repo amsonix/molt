@@ -20,7 +20,7 @@
 | 7 | **字符统计不能做门禁**（对 molt 恒判"未加密"） | **否决** | 【实测】+【推断】 |
 | 8 | 日志计数不是证据（UP-TO-DATE 时不打印） | **采纳** | 【文档】 |
 | 9 | `static final String` 完全没被加密（无 `visitField`） | **已解决**（12-14，见 §6.4：class 层 ConstantValue 通道 + 门禁） | 【实测】 |
-| 10 | 加密粒度：per-class 独立随机 key 优于现状 per-app | **采纳** | 【实测】 |
+| 10 | 加密粒度：per-class 独立随机 key 优于现状 per-app | **已实施**（12-15，见 §6.8） | 【实测】 |
 | 11 | `d0..dN` 同体轮换没有实质收益 | **否决** | 【推断】 |
 | 12 | 全量 per-site（+328 B/串）不划算 | **否决** | 【实测】 |
 | 13 | 白盒 T-box 在字符串场景性价比差（752 KB 表 + code lifting） | **否决** | 【论文】+【二手】 |
@@ -37,6 +37,9 @@
 | 24 | LLM 驱动 CFF 去混淆正在出现 | **采纳** | 【论文】 |
 | 25 | 最终产物应重解析校验（寄存器/分支/payload/handler/try range） | **采纳** | 【文档】 |
 | 26 | AGP 9.0 `optimized resource shrinking` / 9.1 `repackageclasses` 与 molt 的交互 | **待定** | 【文档】+【推断】 |
+| 27 | 公开证据不支持"商业工具普遍做 post-R8 DEX 平坦化"（class 层 CFF 才是被证据支持的路径） | **采纳**（§8.1） | 【文档】+【论文】 |
+| 28 | 白盒不是字面量加密的缺失门槛（DexGuard 无白盒字符串加密证据；更高门槛是 native/动态加载） | **采纳**（§8.2） | 【文档】+【二手】 |
+| 29 | 旧实现的默认 `seed` = `applicationId.hashCode()`、`deriveKey` 4×16-bit → 密钥可从包名推导 | **已解决**（12-15，见 §6.8） | 【实测】 |
 
 ---
 
@@ -437,6 +440,40 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 **新引入的字面量**：`MessageDigest.getInstance("SHA-256")` 的算法名出现在每个 Fog 类里，
 会与 app 里同名明文组成一条假残留——已加入 `GeneratedLiterals` 跳过名单。
 
+## 6.8 12-15：P0+P1 密钥模型（主密钥与 seed 解耦、每类一份 key）
+
+**发现（调研 + 读代码）**：`stringEncrypt` 的 key 由 `seed` 派生，而 `seed` 默认是
+`applicationId.hashCode()`（library 是 `namespace.hashCode()`，JVM 通道默认 7）；`deriveKey`
+只产出 4 个 16-bit 值（`SeedRandom(seed)`，共 32-bit 种子熵）。所以默认配置下，密钥可以只凭
+包名推出来，A/B/C 拆分只是障眼法。
+
+**P0（已实施）**
+- 新增 `stringEncrypt.key`（32 位 hex = 128-bit 主密钥）。未设置 → 每次构建随机生成 128-bit
+  并打 warning（产物不可复现）；CI 要复现就显式固定。
+- 四条通道都接：Android class 层加密、GenerateFog、AAR 打包、JVM jar。`seed` 仍决定
+  Fog 类名与其它随机化，但不再决定密钥。
+- Android/JAR 侧未显式设置时的旧行为（从 seed 派生）只在直接构造任务的测试路径保留。
+
+**P1（已实施）**
+- `类key = SHA-256(主密钥 ‖ 类名)` 前 16 字节 → `chachaKeyHex`（再 SHA-256 展开的 32 字节）。
+- Fog 解密入口签名从 `dN(String)` 改成 `dN(String 密文, String keyHex)`；Fog 里不再有
+  A/B/C/KEY。主密钥不进 dex。
+- 代价：同明文跨类密文不同 → 跨类字符串池去重丢失（类内保留）。
+
+**测量（Pixel 4，`fogbench` 4 万次循环）**
+- P1 初版（每次解密做一次 SHA-256，传 16-byte key）：**7837ns**
+- 改传展开后的 32-byte key（Fog 不再 hash）：**5710ns**
+- 再把 `Integer.parseInt(substring)` 换成无分配的 hex 解码：**3105ns**
+  → 与 6.7 的 2570ns 同一量级；剩余差值是 64 位 hex 解析的固定成本。
+
+**验证**
+- `:plugin:test` 435 通过（删掉 3 条 post-R8 死代码测试）
+- 真机 Pixel 4（`[device-id]`）：安装成功，`const=ok`、`lookup=ok`、`flatsem=ok`、
+  `flatprobe=ok`、`raw=ok`、`fogbench=3105ns`、无 FATAL
+- JVM 样例两条明文照常打印
+- 清理：post-R8 的 DexBinaryPatchWriter 字符串加密是死代码（`PostR8ConfigFactory`
+  早已 `stringEncrypt = null`），其单参 `d(String)` 与新签名不兼容；删除实现与相关测试。
+
 ## 7. 待定项与解阻条件
 
 | 待定项 | 解阻条件 |
@@ -449,7 +486,91 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 
 ---
 
-## 8. 引用
+## 8. 竞品调研（2026-12）：CFF 与字符串密钥保护
+
+> 两份英文原始报告（逐条 P/S 出处）：
+> `docs/research/2026-12-control-flow-flattening-competitors.md`、
+> `docs/research/2026-12-string-encryption-key-protection.md`。
+> 本节为中文结论摘要；P=一手（文档/源码/AOSP/论文原文），S=二手（独立分析）。
+> 都是文档/源码/论文的桌面研究，没有运行商业工具、也没有做当前版本的独立基准。
+
+### 8.1 DEX 级 / class 级控制流平坦化
+
+**结论**：公开证据不支持"商业 Android 工具普遍在 R8 之后平坦化 DEX"。DexGuard 的
+"control-flow obfuscation" 历史手册描述的是 class 文件流水线（shrink/optimize/obfuscate →
+转 DEX）；独立分析（Deoptfuscator，IEEE Access 2022）把它描述为 level-3 不透明变量/不透明谓词，
+没有 dispatcher/state-machine 的描述，也没有 post-R8 DEX flatten 的公开证据。2018 年对
+DashO / Allatori / Zelix 的系统研究同样把 CFF 归为"文献里有、工具没落地"。
+
+| 工具 | 层级/时机 | 机制 | 公开的边界 |
+|---|---|---|---|
+| **DexGuard** | class 文件（R8 前）为主；后续版本对 Dalvik 的处理未说明阶段 | "control flow obfuscation"；独立分析为 level-3 不透明变量 + 不透明谓词 | 无 dispatcher 证据、无 post-R8 flatten 证据；覆盖/限制不公开 |
+| **BlackObfuscator** | DEX 级（成品 dex，经改过的 dex2jar IR） | 方法级 flatten：`lookup-switch` 分派 + String 状态（hash 后 XOR 常量） | 含 try/异常处理器或 `<init>` 的方法直接跳过；无类型分析；公开 issue #24 是引用类型 VerifyError（`Object` 当 `a.c6` 用） |
+| **DexCfgObfuscator** v0.1.2 | post-R8 DEX | 2–4 个独立 sparse-switch 区、双 XOR state、可选 verifier 类型/生命周期分离 | 强路径要求类型分离或静态纯 int/void 白名单；try/switch 只做块重排；类型分离拒绝 try/switch/monitor/`new-instance`/`check-cast`/`<init>` invoke/wide/float/long；分析器是 dexlib2 的 `MethodAnalyzer`（NOT_ART），无 ART/coverage 验证 |
+| **Obfuscapk** | APK（smali） | 无 CFF（ArithmeticBranch/Goto/Reorder/CallIndirection） | 已归档；无 flatten |
+| **商业 Java 工具**（2018 研究） | class 文件 | 不透明谓词、try/catch 插入、指令替换、条件扩展、块/语句重排 | 2018 版本未实现 CFF；当前版本未测 |
+
+**关键约束（AOSP 源码确认）**：共享 dispatcher 让所有块两两互为前驱，ART verifier 在每个
+汇合点用 `RegType::Merge` 合并寄存器类型。引用类型合并为公共父类（BlackObfuscator #24），
+primitive/wide 冲突就是 molt 看到的 `v11` Conflict。switch 还是 if 链不改变这个性质；
+class 层的 `COMPUTE_FRAMES` 只重算栈图，不会拆局部变量槽。可用的 DEX 级方案需要
+verifier 级类型/生命周期分析 + 寄存器分离 + definite assignment + try/catch 策略 + 保守回退
+（DexCfgObfuscator 的形状）。学术侧 Balachandran 2016 已指出 Dalvik verifier 的寄存器类型冲突
+并提出 type separation（仅摘要可得）；CaDeCFF 是**二进制** CFF 反混淆器；Deoptfuscator 打的是
+DexGuard 的不透明谓词，不是 flatten。
+
+**对 molt**：`v11` 是共享 dispatcher 的预期后果，不是某个守卫的疏漏；窄/宽/引用 kind 守卫
+覆盖不了类层次合并。class 层 CFF 是商业证据支持的生产路径；DEX 层 flatten 保持内部 opt-in，
+重开先要有"可测量理由"（演示 R8 对 class 层 CFF 的破坏，或明确的 post-R8 需求）。
+
+### 8.2 字符串加密的密钥保护
+
+**结论**：白盒不是字面量加密的缺失门槛。Guardsquare 自己的文档说字符串加密用于挡
+"trivial searches"，并称其按定义"完全可逆"；2023 的演示显示运行时解密后的字符串能被 Frida
+读取；2024 fact sheet 列的是 code virtualization / RASP，没有"白盒字符串加密"。独立分析
+（Check Point 2018、Lexfo 2022）看到的是 **per-class 解密器变体** + 类级密钥材料 / 拆分逻辑。
+XTD Whitebox（2026-02 被 Guardsquare 收购）与 DexProtector CryptoModule 是给**密码学密钥/数据**
+用的独立产品，不是字面量保护。商业工具比 per-class 更进一步靠的是"解密器放在哪"：
+DexProtector 用 native String 引擎（2023 论文观察到 `native String s(String)` 与 `se.dat`），
+LIAPP 用动态加载 DEX。
+
+| 产品 | 字符串技术（公开证据） | 密钥 | 每类 key / native / 白盒 |
+|---|---|---|---|
+| **DexGuard** | 构建期字符串加密；2018/2022 样本见类级解密器变体、部分逻辑拆到调用方 | 类级常量/密钥材料（观测）；KDF/长度未公开 | 每类：观测到；native：未文档化（另有 NDK 字符串插件）；白盒：未文档化 |
+| **DexProtector** | native String Encryption Engine（2020） | 未公开（2023 分析怀疑 `se.dat`，未证实） | native：是；白盒：CryptoModule 独立 |
+| **LIAPP** | 动态加载 DEX 里的解密方法 | 未公开 | 动态 DEX + native loader |
+| **DashO** | Java 注入解密器；2023 样本为简单位运算，调用时传 int key | 常量与调用点相邻，无公开 KDF | 每类：无证据；白盒：无 |
+| **Codename One** | 每类合成一个解码器（XOR），覆盖 LDC + ConstantValue | 每类 16-bit base（seed 哈希类名） | 每类：是；白盒：无；源码说 split/scatter 仍待做 |
+| **StringFog** | 通用 `decrypt(cipher, key)`，默认循环 XOR | 每串 8 字节随机 key，作为字面量参数与密文并列 | 每类：否；白盒：否 |
+| **StringFogPro** | 每串随机 key；XOR/AES/自定义 | 内嵌；自己说"key 不是密码学秘密" | 每类：否；白盒：否 |
+| **DexCfgObfuscator** | per-site key + 可插拔 cipher SPI | 内嵌；自己说"字符串阶段不是密钥存储" | per-site：是；白盒：否 |
+| **360 / iJiami 等** | 功能列表含字符串加密 | 无公开细节 | "密钥白盒保护"是单独功能，页面未说用于字符串加密 |
+
+**白盒为什么不是正确目标**：白盒保护的是密码算法内部使用的密钥，不阻止解密器**返回明文**；
+调用/hook 解密器就能恢复（ASTANA / Check Point / 2023 的 hook 研究）。要抬高的门槛是：
+密钥本身不是公开值、密钥分隔（每类/每点）、运行时对抗（RASP/反 hook）、native/动态加载，
+以及最根本的——不要把秘密放在客户端。
+
+**内部发现（P0，已修）**：本次调研顺手读代码发现——旧实现的默认 `seed` 是
+`applicationId.hashCode()`，`deriveKey(seed)` 只产出 4×16-bit（源熵 32-bit）；A/B/C 拆分不能
+阻止"从包名推密钥"。已在 §6.8 用 P0+P1 处理（128-bit 主密钥、每类 key、主密钥不进 dex，
+真机 `fogbench=3105ns`）。
+
+**对 molt 的排序**：(1) 修密钥熵（已完成）；(2) per-class/per-site key（per-class 已完成；
+per-site 只值得给少数高价值字符串）；(3) native 只在威胁模型升级时考虑（DexProtector 也挡不住
+hook）；(4) 不要把白盒当字符串保护目标；若做，作为独立的"密码学密钥保护"功能。
+
+### 8.3 不确定性
+
+- DexGuard / DexProtector / LIAPP 等闭源产品的当前内部实现（KDF、密钥长度、native 参与、
+  是否整合 WBC）无公开资料；2018–2023 的分析是特定版本样本，不是产品文档。
+- 没找到商业工具做 post-R8 DEX flatten 的证据——"没有证据"不等于"不存在"。
+- DexCfgObfuscator 的类型分析是 dexlib2 的，没有 ART 侧验证或 coverage 数据；
+  BlackObfuscator 的覆盖/稳定性统计也没有。
+- 这些结论来自文档/源码/论文的桌面研究：没有运行任何商业工具，也没有对当前版本做独立基准。
+- 大多数公开技术细节早于 2024；当前版本可能不同。
+
+## 9. 引用
 
 **官方文档**
 - DEX 格式 — https://source.android.google.cn/docs/core/runtime/dex-format
@@ -487,37 +608,3 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 - R8 retrace 文档 — https://r8.googlesource.com/r8/+/refs/heads/main/doc/retrace.md
 - 阿里云 RUM 符号表说明 — https://www.alibabacloud.com/help/en/cms/cloudmonitor-2-0/symbole-table-file-overview
 - 白盒 code lifting 专利 — https://patents.google.com/patent/US20150312042A1/en
-
-## 6.8 12-15：P0+P1 密钥模型（主密钥与 seed 解耦、每类一份 key）
-
-**发现（调研 + 读代码）**：`stringEncrypt` 的 key 由 `seed` 派生，而 `seed` 默认是
-`applicationId.hashCode()`（library 是 `namespace.hashCode()`，JVM 通道默认 7）；`deriveKey`
-只产出 4 个 16-bit 值（`SeedRandom(seed)`，共 32-bit 种子熵）。所以默认配置下，密钥可以只凭
-包名推出来，A/B/C 拆分只是障眼法。
-
-**P0（已实施）**
-- 新增 `stringEncrypt.key`（32 位 hex = 128-bit 主密钥）。未设置 → 每次构建随机生成 128-bit
-  并打 warning（产物不可复现）；CI 要复现就显式固定。
-- 四条通道都接：Android class 层加密、GenerateFog、AAR 打包、JVM jar。`seed` 仍决定
-  Fog 类名与其它随机化，但不再决定密钥。
-- Android/JAR 侧未显式设置时的旧行为（从 seed 派生）只在直接构造任务的测试路径保留。
-
-**P1（已实施）**
-- `类key = SHA-256(主密钥 ‖ 类名)` 前 16 字节 → `chachaKeyHex`（再 SHA-256 展开的 32 字节）。
-- Fog 解密入口签名从 `dN(String)` 改成 `dN(String 密文, String keyHex)`；Fog 里不再有
-  A/B/C/KEY。主密钥不进 dex。
-- 代价：同明文跨类密文不同 → 跨类字符串池去重丢失（类内保留）。
-
-**测量（Pixel 4，`fogbench` 4 万次循环）**
-- P1 初版（每次解密做一次 SHA-256，传 16-byte key）：**7837ns**
-- 改传展开后的 32-byte key（Fog 不再 hash）：**5710ns**
-- 再把 `Integer.parseInt(substring)` 换成无分配的 hex 解码：**3105ns**
-  → 与 6.7 的 2570ns 同一量级；剩余差值是 64 位 hex 解析的固定成本。
-
-**验证**
-- `:plugin:test` 435 通过（删掉 3 条 post-R8 死代码测试）
-- 真机 Pixel 4（`[device-id]`）：安装成功，`const=ok`、`lookup=ok`、`flatsem=ok`、
-  `flatprobe=ok`、`raw=ok`、`fogbench=3105ns`、无 FATAL
-- JVM 样例两条明文照常打印
-- 清理：post-R8 的 DexBinaryPatchWriter 字符串加密是死代码（`PostR8ConfigFactory`
-  早已 `stringEncrypt = null`），其单参 `d(String)` 与新签名不兼容；删除实现与相关测试。
