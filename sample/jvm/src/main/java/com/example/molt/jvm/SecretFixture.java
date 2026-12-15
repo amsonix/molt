@@ -4,6 +4,11 @@ package com.example.molt.jvm;
 public final class SecretFixture {
     private SecretFixture() {}
 
+    /** 1.6 per-site 夹具：同一明文在另一个站点（pattern 命中后两处密文必须不同）。 */
+    public static String greetingAgain() {
+        return "hello-molt-jar-channel-secret";
+    }
+
     public static String greeting() {
         int v = 7;
         String secret = "hello-molt-jar-channel-secret";

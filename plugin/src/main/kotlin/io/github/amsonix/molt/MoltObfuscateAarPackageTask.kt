@@ -134,6 +134,10 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     @get:Input
     abstract val stringEncryptPerSitePatterns: ListProperty<String>
 
+    /** 解密入口数量；必须与生成 Fog helper 的任务一致（默认 4）。 */
+    @get:Input
+    abstract val decryptVariants: Property<Int>
+
     @get:Input
     abstract val fogDescriptor: Property<String>
 
@@ -777,6 +781,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
                 excludeClassPatterns = stringEncryptExcludePatterns.get(),
                 keepStrings = stringEncryptKeepStrings.get().map(::Regex),
                 perSitePatterns = stringEncryptPerSitePatterns.getOrElse(emptyList()),
+                decryptVariants = decryptVariants.get(),
             )
         } else {
             null

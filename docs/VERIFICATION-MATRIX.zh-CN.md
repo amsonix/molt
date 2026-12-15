@@ -1,6 +1,6 @@
 # 验证覆盖矩阵（app 回归 + library 验收）
 
-> 对应 main（2026-12-15）。当前自动化测试：**445 项，0 失败（14 skipped）**（AGP 8.13.2 / Gradle 8.13 默认矩阵）。
+> 对应 main（2026-12-15）。当前自动化测试：**447 项，0 失败（14 skipped）**（AGP 8.13.2 / Gradle 8.13 默认矩阵）。
 > 1.6.0 新增功能另有验收条目（G34–G42 / R13–R15），见 `ACCEPTANCE.zh-CN.md` §1.3.1。
 
 ## 1. 能力 × 测试覆盖
@@ -21,14 +21,18 @@
 | Keep 验包 | `ApkResourceKeepVerifierTest`、`AabResourceKeepVerifierTest`、`MoltObfuscateArtifactVerifyTest`；F11 / F12 | `AarResourceKeepVerifierTest` + smoke 开启 `verifyAarKeep` | 无 |
 | 增量/缓存 | Gradle up-to-date 全量覆盖 | `smoke_libraryAarTransformIsCacheable`（二次构建 UP-TO-DATE / FROM-CACHE） | 无 |
 | app+library 同构建 | — | `smoke_libraryAndAppBothApplyMoltPlugin`、`smoke_appBuildDoesNotTriggerLibraryAarTransform`（APK/AAB 均验） | 无 |
-| 运行时按名查找保留（1.6） | `RuntimeLookupResourceScannerTest`（5）；真机 `lookup=ok` | AAB 扫描（`base/dex` + `base/resources.pb`） | 真实工程端到端 |
+| 运行时按名查找保留（1.6） | `RuntimeLookupResourceScannerTest`（5）；真机 `lookup=ok`；AGP 矩阵每档构建 | AAB 扫描（`base/dex` + `base/resources.pb`） | 真实工程端到端 |
 | 字符串密文算法（1.6） | `StringFogStrengthTest`（ChaCha20、篡改、错误 key）；真机 `fogbench` | AAR 通道同引擎 | — |
 | ConstantValue 通道（1.6） | `StaticConstantRuntimeTest`；真机 `const=ok` | AAR 的 `visitField` 通道 | 真实工程里 `static final String` 比例未测 |
-| 字符串自检门禁（1.6） | `StringLeakGateTest`（4）；sample APK/AAB 报告 | AAB 报告 `string-gate-report-aab.txt` | 真实工程噪声/阈值仍需数据 |
-| 字符串密钥模型（1.6） | `StringFogStrengthTest`（per-class、per-site、无内嵌 key）；`StringEncryptorTest`；`AarClassTransformVisitorsTest`（per-site）；sample `PerSiteFixture` + 真机 `perseite=ok` | AAR visitor | JVM 通道未暴露 per-site；密钥提取仍是已知边界 |
-| 输出 DEX 结构校验（1.6） | `DexStructureVerifierTest`（4）；sample 构建日志 | — | 不覆盖 ART 类型验证（见 RESEARCH） |
-| retrace 任务（1.6） | sample 手工测试 | — | 无自动断言（S 类） |
+| 字符串自检门禁（1.6） | `StringLeakGateTest`（4）；sample 默认 fail + `-PmoltLeakGate=warn/off` 回归；AAB 报告 `string-gate-report-aab.txt` 由 `verify-aab.sh` 断言 | AAR/JAR 未接线 | 真实工程噪声/阈值仍需数据 |
+| 字符串密钥模型（1.6） | `StringFogStrengthTest`（per-class、per-site、无内嵌 key）；`StringEncryptorTest`；`AarClassTransformVisitorsTest`（per-site）；sample `PerSiteFixture` + 真机 `perseite=ok`；`-PnoSampleKey` 回归覆盖未设置告警 | AAR `LibraryEncryptProbe` 反射；JVM `JarStringEncryptTest` | 密钥提取仍是已知边界 |
+| 输出 DEX 结构校验（1.6） | `DexStructureVerifierTest`（4）；sample 构建日志；AGP 矩阵每档断言日志 | — | 不覆盖 ART 类型验证（见 RESEARCH） |
+| retrace 任务（1.6） | `regression.sh`：`sample/retrace-probe.txt` + `retraceGoogleReleaseDexStackTrace`，断言内联帧 | — | 无 AAB/AAR 版本任务 |
 | 发布产物敏感扫描（1.6） | `verifyPublishArtifacts` + `scripts/scan_publish_artifacts.py`（注入词实测 FAILED） | — | 真实标识需外部注入才验证 |
+| AGP 矩阵 1.6 smoke（1.6） | `smoke_1_6StringEncryptionAgainstConfiguredAgp`：4 档 AGP 各跑，断言 perSite、gate 报告 PASS、DEX 结构校验日志 | — | `tools/agp-compat.sh` 的 18 行矩阵未加该 test |
+| AAB 1.6 断言（1.6） | `verify-aab.sh` 断言 AAB 自检报告 PASS、ConstantValue/per-site 明文从 `base/dex` 消失 | AAB 往返仍走 bundletool | 无 AAB 运行时安装断言 |
+| AAR 1.6 夹具（1.6） | `LibraryEncryptProbe` + JVM 反射读回 per-site/ConstantValue/LDC；classes.jar 明文消失 | AAR package（merge） | AAR 无运行时宿主断言 |
+| JAR per-site（1.6） | `JarStringEncryptTest.perSiteKeyGivesEachOccurrenceItsOwnCiphertextAndDecrypts`；sample/jvm 夹具；`-PjvmKey` 决定性 | — | 无 per-site 的 JVM 运行时专用探针（greeting 覆盖路径） |
 
 ## 2. 三层验证命令
 
@@ -38,7 +42,7 @@
 ./gradlew :plugin:test
 ```
 
-覆盖 445 项：引擎单测 + library AAR 端到端 smoke + app/library 同构建行为回归。
+覆盖 447 项：引擎单测 + library AAR 端到端 smoke + app/library 同构建行为回归。
 
 ### 第二层：app 回归（feature probe / E2E）
 

@@ -188,7 +188,9 @@ molt {
     includeClasses.set(listOf("com/example/internal/Foo"))  // internal names (slashes)
 
     stringEncryptEnabled.set(true)       // LDC strings -> cipher + StringFog.d()
-    seed.set(7)                          // key seed, reproducible
+    key.set("6a09e667f3bcc908b2fb1366ea957d3e")  // 128-bit master key; pin it for reproducible CI
+    perSitePatterns.set(listOf("token"))  // per-site keys for matching strings (1.6)
+    seed.set(7)                          // only affects class names/other randomization, no longer the key
     projectPackagePrefixes.set(listOf("com/example"))  // only these packages get string encryption
 
     renameClasses.set(true)              // opt-in: reflection/ServiceLoader risk is yours
@@ -201,6 +203,8 @@ molt {
 | `cffEnabled` | `true` | `includeClasses` uses internal names (`com/example/Foo`); empty = no classes flattened |
 | `stringEncryptEnabled` | `false` | A pure-Java `molt.jvm.StringFog` helper is compiled into the jar; needs a JDK at build time |
 | `decryptVariants` | `4` | Number of decrypt entry points (`d0..dN-1`), call sites assigned by ciphertext hash; hooking one entry yields only its share |
+| `key` | unset → random per build (warning) | 128-bit master key (32 hex chars), same meaning as Android `stringEncrypt.key`; pin it for reproducible CI |
+| `perSitePatterns` | empty | Each matching site gets its own key (per-site; new in 1.6 for the JAR channel) |
 | `projectPackagePrefixes` | empty | Only classes under these packages get string encryption |
 | `renameClasses` | `false` | ASM remap of explicitly mapped classes; all classes are re-written so references stay in sync |
 | `classMapping` | empty | `internal name -> internal name`; not auto-generated |

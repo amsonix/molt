@@ -217,7 +217,7 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 独立的 nonce 域，因此在 `<clinit>` 之外看到该密文，就意味着 R8 把常量传播到了读取点。
 无调用点的探针字段在 sample release 里明文 0 次，并在真机上验证解回明文。
 
-> > JVM（jar）通道仍为单入口 `d`；`decryptVariants` 是 Android class 层选项。
+> > JVM（jar）通道同样使用 per-class key 与 `(String, String)` 解密器；`decryptVariants` 对两条通道都生效。
 
 **自检。** 构建会报告「已加密的明文中有多少仍能在产物里找到」并给类分布，且把 ConstantValue
 通道单独标出：带标记的明文仍留在 `static_values` 说明通道没运行；带标记的密文出现在 `<clinit>`

@@ -32,6 +32,31 @@ echo "== AAB 往返验证（bundletool build-apks）=="
 
 [ -f "$AAB" ] || fail "缺少 AAB：${AAB}（先跑 :app:bundleGoogleRelease）"
 
+# ---- 1.6 AAB 断言：自检报告 + 两条加密通道在 bundle 的 dex 里真的生效 ----
+REPORT="$SAMPLE/app/build/intermediates/molt-strenc/googleRelease/string-gate-report-aab.txt"
+[ -f "$REPORT" ] || fail "缺少 AAB 自检报告：${REPORT}"
+if grep -q '^status=FAIL$' "$REPORT"; then
+  fail "AAB 自检报告是 FAIL：${REPORT}"
+fi
+grep -q '^status=PASS' "$REPORT" || fail "AAB 自检报告没有 PASS 状态：${REPORT}"
+ok "AAB 自检报告 status=PASS（$(grep -m1 '^gate=' "$REPORT")）"
+: > "$WORK/aab-dex.bin"
+DEX_ENTRIES=$(unzip -Z1 "$AAB" 2>/dev/null | grep -E '^base/dex/classes[0-9]*\.dex$' || true)
+[ -n "$DEX_ENTRIES" ] || fail "AAB 里找不到 base/dex/classes*.dex"
+while IFS= read -r entry; do
+  [ -n "$entry" ] || continue
+  unzip -p "$AAB" "$entry" >> "$WORK/aab-dex.bin"
+done <<< "$DEX_ENTRIES"
+if grep -aq "constant-field-value-24680" "$WORK/aab-dex.bin"; then
+  fail "AAB 的 dex 里仍有 ConstantValue 明文（ConstantValue 通道没生效）"
+fi
+ok "AAB 的 dex 里 ConstantValue 明文已消失"
+# 精确匹配 app 探针自己的字符串：库通道的 lib-per-site-probe-value 是另一条通道的输出。
+if strings "$WORK/aab-dex.bin" | grep -qx "per-site-probe-value"; then
+  fail "AAB 的 dex 里仍有 per-site 明文（per-site 通道没生效）"
+fi
+ok "AAB 的 dex 里 per-site 明文已消失"
+
 AAPT2=$(ls -d "$SDK_HOME"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1)
 [ -n "$AAPT2" ] && [ -x "$AAPT2" ] || skip "找不到 aapt2（需要 Android SDK build-tools）"
 

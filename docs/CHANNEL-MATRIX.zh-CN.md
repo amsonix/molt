@@ -1,4 +1,4 @@
-# 三条通道的能力矩阵
+# 通道能力矩阵（Android 三通道 + JVM/JAR）
 
 > 用途：查"某个能力在某条通道上到底有没有、怎么开"。
 > 使用说明见 [LIBRARY.zh-CN.md](LIBRARY.zh-CN.md)，设计依据见 [design/LIBRARY-DESIGN.zh-CN.md](design/LIBRARY-DESIGN.zh-CN.md)。
@@ -11,7 +11,8 @@
 | **L** = library 编译期 | `com.android.library`，`aarPackage { mode = off }`（默认） | 无受保护的 AAR；只影响编译期生成的代码与资源 |
 | **P** = library 整包 | `com.android.library`，`aarPackage { mode = single 或 merge }` | `build/molt-aar/<variant>/` 下的 AAR + POM + mapping |
 
-三条通道共享同一份 `molt { }` DSL 与同一套 variant 计划，差别只在**产物改写挂在哪一步**。
+三条 Android 通道共享同一份 `molt { }` DSL 与同一套 variant 计划，差别只在**产物改写挂在哪一步**。
+JVM/JAR 通道（`java-library` / `java`）是独立的第四条，1.6 能力见 §7。
 
 - **A**：产物是终点，改写直接作用在 APK/AAB 上
 - **L**：产物不动，只在编译期往工程里注入东西
@@ -85,3 +86,19 @@ grep -n "@get:Input" plugin/src/main/kotlin/io/github/amsonix/molt/MoltObfuscate
 ```
 
 声明了 `@Input` 且任务里读它，才会真的影响构建产物；只是 DSL 上有属性、任务没读，就是"设了不生效"，应该在告警清单里出现。
+
+## 7. 1.6.0 能力 × 通道（含 JVM/JAR）
+
+> 「测试」列写明当前**自动断言**的位置；“未接线/未验证”会在备注里说明。
+
+| 1.6 能力 | A (APK/AAB) | P (AAR) | J (JVM jar) | 当前自动断言 |
+|---|:---:|:---:|:---:|---|
+| 密钥模型（显式 key / 未设置告警 / per-class key） | ✅ | ✅ | ✅（`key`） | APK：固定 key 两次同哈希 + `-PnoSampleKey` 告警；JAR：`-PjvmKey` 决定性；AAR：sample 固定 key + 反射 |
+| ChaCha20 + 流式扩散 | ✅ | ✅ | ✅ | APK `fogbench=`；AAR/JAR 真实 JVM 反射解密 |
+| `static final String` ConstantValue | ✅ | ✅ | ✅ | APK `const=ok`；AAB dex 无明文；AAR/JAR 反射读回 |
+| per-site key (`perSitePatterns`) | ✅ | ✅ | ✅（1.6 新增） | APK `perseite=ok`；AAB/AAR 明文消失；JAR 单测 + sample 夹具 |
+| 自检门禁/报告/证据复用 | ✅ APK/AAB | ❌ | ❌ | sample 默认 fail + `-PmoltLeakGate=warn\|off` 回归；AAB `verify-aab.sh` 报告断言 |
+| 输出 DEX 结构重解析校验 | ✅ APK/AAB | —（无 DEX） | —（无 DEX） | sample 构建；AGP 矩阵 4 档逐档断言 |
+| retrace 任务 | ✅ app variants | ❌ | ❌ | `sample/retrace-probe.txt` + `regression.sh`，断言内联帧 |
+| 运行时按名查找保留 | ✅ APK/AAB | ❌（app 侧处理） | — | APK `lookup=ok`；AAB 构建扫描 |
+| 发布产物敏感扫描 | 插件级，不按通道 | | | `verifyPublishArtifacts`（G35） |

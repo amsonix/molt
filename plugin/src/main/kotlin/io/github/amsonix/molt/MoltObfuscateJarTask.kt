@@ -57,6 +57,10 @@ abstract class MoltObfuscateJarTask : DefaultTask() {
     @get:Input
     abstract val keyHex: Property<String>
 
+    /** 命中正则的字符串按站点用独立 key（1.6）。 */
+    @get:Input
+    abstract val perSitePatterns: ListProperty<String>
+
     @get:Input
     abstract val renameClasses: Property<Boolean>
 
@@ -82,6 +86,7 @@ abstract class MoltObfuscateJarTask : DefaultTask() {
             stringEncryptEnabled = stringEncryptEnabled.get(),
             decryptVariants = decryptVariants.get().coerceIn(1, 64),
             keyHex = keyHex.orNull,
+            perSitePatterns = perSitePatterns.getOrElse(emptyList()),
             seed = seed.get(),
             projectPackagePrefixes = projectPackagePrefixes.get(),
             renameClasses = renameClasses.get(),

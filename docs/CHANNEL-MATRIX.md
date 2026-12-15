@@ -1,4 +1,4 @@
-# Capability matrix across the three channels
+# Channel capability matrix (Android A/L/P + JVM/JAR)
 
 > Purpose: check "does this capability exist on this channel, and how do I turn it on".
 > Usage guide: [LIBRARY.md](LIBRARY.md). Design rationale: [design/LIBRARY-DESIGN.zh-CN.md](design/LIBRARY-DESIGN.zh-CN.md) (Chinese).
@@ -11,7 +11,8 @@
 | **L** = library compile-time | `com.android.library`, `aarPackage { mode = off }` (default) | no protected AAR; only injects code/resources at compile time |
 | **P** = library package | `com.android.library`, `aarPackage { mode = single or merge }` | AAR + POM + mappings under `build/molt-aar/<variant>/` |
 
-All three share the same `molt { }` DSL and the same variant plan; they differ only in **where artifact rewriting is attached**.
+The three Android channels share the same `molt { }` DSL and the same variant plan; they differ only in **where artifact rewriting is attached**.
+The JVM/JAR channel (`java-library` / `java`) is a separate fourth channel; see §7 for its 1.6 capabilities.
 
 - **A**: the artifact is the destination, so rewriting applies to the APK/AAB directly
 - **L**: the artifact is untouched; molt only injects things into the project at compile time
@@ -85,3 +86,19 @@ grep -n "@get:Input" plugin/src/main/kotlin/io/github/amsonix/molt/MoltObfuscate
 ```
 
 Only an `@Input` that the task actually reads affects the artifact. A DSL property the task never reads is "set but has no effect" and must appear in the warning list.
+
+## 7. 1.6.0 capabilities by channel (including JVM/JAR)
+
+> The "automated assertion" column names where the check lives today; a channel marked ❌ is not wired.
+
+| 1.6 capability | A (APK/AAB) | P (AAR) | J (JVM jar) | Automated assertion |
+|---|:---:|:---:|:---:|---|
+| Key model (explicit key / unset warning / per-class key) | ✅ | ✅ | ✅ (`key`) | APK: fixed key same-hash builds + `-PnoSampleKey` warning; JAR: `-PjvmKey` determinism; AAR: sample fixed key + reflection |
+| ChaCha20 + stream diffusion | ✅ | ✅ | ✅ | APK `fogbench=`; AAR/JAR real-JVM reflection decrypt |
+| `static final String` ConstantValue | ✅ | ✅ | ✅ | APK `const=ok`; AAB dex has no plaintext; AAR/JAR reflection |
+| per-site keys (`perSitePatterns`) | ✅ | ✅ | ✅ (new in 1.6) | APK `perseite=ok`; AAB/AAR plaintext gone; JAR unit + sample fixture |
+| Self-check gate/report/evidence reuse | ✅ APK/AAB | ❌ | ❌ | sample default fail + `-PmoltLeakGate=warn\|off` regression; AAB `verify-aab.sh` report assertion |
+| Output DEX structural verification | ✅ APK/AAB | — (no DEX) | — (no DEX) | sample build; AGP matrix (4 rows) |
+| Retrace task | ✅ app variants | ❌ | ❌ | `sample/retrace-probe.txt` + `regression.sh`, asserts inlined frame |
+| Runtime name-lookup keep | ✅ APK/AAB | ❌ (handled on app side) | — | APK `lookup=ok`; AAB build scan |
+| Publish-artifact sensitive scan | plugin-level, not per channel | | | `verifyPublishArtifacts` (G35) |

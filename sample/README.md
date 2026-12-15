@@ -39,3 +39,8 @@
 - 真机探针：`const=`、`lookup=`、`fogbench=`、`flatsem=`/`flatprobe=`、`raw=`。
 - 构建期：`DEX 结构校验通过`、`perSite=N`、`运行时按名查找的资源 …`、
   `string-gate-report*.txt`；`dexPerturb` 开启时会打印 legacy 告警。
+- AAR 通道：`LibraryEncryptProbe`（per-site / ConstantValue / LDC）由 `moltAarPackageRelease`
+  产物反射读回，`scripts/regression.sh` 断言。
+- JAR 通道：`SecretFixture.greeting/greetingAgain` 走 per-site；`-PjvmKey` 验证 key 决定性。
+- 开关：`-PnoSampleKey` 验证未设置 key 告警；`-PmoltLeakGate=warn|off` 验证门禁档位；
+  `-Pmolt.stacktrace` + `sample/retrace-probe.txt` 验证 retrace。

@@ -31,7 +31,8 @@
   `fail`.
 - **Per-site key option.** `stringEncrypt.perSitePatterns` gives each matching call site its own
   KDF-derived key (same plaintext → different ciphertexts; dedup lost for those strings). Off by
-  default; recommended for a small set of high-value strings only.
+  default; recommended for a small set of high-value strings only. Also exposed on the JVM/JAR
+  channel as `perSitePatterns` (1.6.0).
 - Honest scope documented in `CONFIG`: this defeats `strings`/grep and adds per-class isolation,
   not cryptography against a determined analyst; the per-class key constants still live in the dex.
 
@@ -68,6 +69,12 @@
 
 ### Fixed
 
+- **AAR package channel call sites now match the generated Fog helper's decrypt variants.** The
+  AAR package task previously rewrote string call sites to `d(...)` while the Fog helper generated
+  by the library's compile-time task has `d0..dN-1` (default 4), so any AAR string decryption would
+  throw `NoSuchMethodError`. The task now carries the same `decryptVariants` as the helper; the
+  sample's `LibraryEncryptProbe` is reflected on the JVM in regression to keep this covered.
+
 - **Resources looked up by name at runtime are no longer renamed.** Resource-name obfuscation
   rewrites `resources.arsc`, so `Resources.getIdentifier("x", ...)` starts returning 0 and the
   caller dies with `Resources$NotFoundException` (a real project's debug panel did exactly that
@@ -101,6 +108,12 @@
   with AGP at runtime (no extra r8 dependency). Input defaults to
   `build/molt/retrace/<variant>/stacktrace.txt` (or `-Pmolt.stacktrace=<file>`); output is
   `retraced.txt`.
+
+- **1.6 coverage across AGP/AAB/AAR/JAR matrices.** The AGP matrix now runs
+  `smoke_1_6StringEncryptionAgainstConfiguredAgp` on every AGP row (per-site, gate report,
+  DEX verifier). `verify-aab.sh` asserts the AAB gate report and that the app's ConstantValue /
+  per-site plaintexts are gone. The sample AAR has a `LibraryEncryptProbe` read back by JVM
+  reflection; the JAR channel supports and tests `perSitePatterns`.
 
 - **runtime-smoke is now a regular gate.** It runs on push/PR (API 36 only) as well as tags and
   nightly (API 30+36), with the sample assertions `const=ok` / `lookup=ok` / `fogbench=` /

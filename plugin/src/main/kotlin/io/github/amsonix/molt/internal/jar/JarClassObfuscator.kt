@@ -40,6 +40,8 @@ internal object JarClassObfuscator {
         val decryptVariants: Int = 1,
         /** 字符串加密主密钥（32 位十六进制）；null 时回退到 seed 派生（仅兼容旧调用）。 */
         val keyHex: String? = null,
+        /** 命中正则的字符串按站点用独立 key（1.6）。 */
+        val perSitePatterns: List<String> = emptyList(),
         val seed: Int = 0,
         val projectPackagePrefixes: List<String> = emptyList(),
         val renameClasses: Boolean = false,
@@ -75,6 +77,7 @@ internal object JarClassObfuscator {
             excludeClassPatterns = emptyList(),
             keepStrings = emptyList(),
             decryptVariants = config.decryptVariants,
+            perSitePatterns = config.perSitePatterns,
         ) else null
 
         val helperBytes = if (config.stringEncryptEnabled) {

@@ -481,6 +481,50 @@ class AgpCompatibilityTest {
         }
     }
 
+    @Test
+    fun smoke_1_6StringEncryptionAgainstConfiguredAgp() {
+        val config = AgpTestFixture.configFromEnvironment()
+        val sdk = AgpTestFixture.androidSdk()
+        assumeTrue("Android SDK is required (AGP ${config.agpVersion})", sdk.isDirectory)
+
+        val context = AgpTestFixture.newRunContext(config)
+        try {
+            AgpTestFixture.writeFixture(context, sdk)
+            AgpTestFixture.configureStringEncryptFixture(context.projectDir)
+            val result = AgpTestFixture.build(
+                AgpTestFixture.createRunner(context).withArguments(
+                    *AgpTestFixture.defaultProbeBuildArgs(":app:assembleGoogleRelease"),
+                    "--info",
+                ),
+                config,
+            )
+
+            assertEquals(TaskOutcome.SUCCESS, result.task(":app:assembleGoogleRelease")?.outcome)
+            val perSite = Regex("perSite=(\\d+)").find(result.output)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            assertTrue("per-site sites should be encrypted (perSite=$perSite)", perSite > 0)
+            assertTrue(
+                "DEX structural verification should run: ${result.output.takeLast(2000)}",
+                result.output.contains("DEX 结构校验通过"),
+            )
+            val report = File(
+                context.projectDir,
+                "app/build/intermediates/molt-strenc/googleRelease/string-gate-report.txt",
+            )
+            assertTrue("string gate report should exist: $report", report.isFile)
+            val reportText = report.readText()
+            assertTrue(
+                "string gate report should be PASS / PASS_WITH_WARNINGS: $reportText",
+                reportText.contains("status=PASS"),
+            )
+            assertFalse(
+                "string gate report must not be FAIL: $reportText",
+                reportText.contains("status=FAIL"),
+            )
+        } finally {
+            AgpTestFixture.cleanup(context)
+        }
+    }
+
     private fun runApkTransformProbe(enableRename: Boolean) {
         val config = AgpTestFixture.configFromEnvironment()
         val sdk = AgpTestFixture.androidSdk()

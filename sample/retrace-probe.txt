@@ -1,0 +1,2 @@
+java.lang.RuntimeException: retrace-probe
+	at com.example.shell.sample.MainActivity.onCreate(MainActivity.java:23)

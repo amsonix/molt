@@ -27,7 +27,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 
 | ID | Item | Pass condition | How | Entry point |
 |---|---|---|---|---|
-| **G1** | Unit tests | 445 tests, 0 failures (14 skipped) | **auto** | `./gradlew :plugin:test` |
+| **G1** | Unit tests | 447 tests, 0 failures (14 skipped) | **auto** | `./gradlew :plugin:test` |
 | **G2** | AGP E2E probes | 8 probes (APK/AAB transform + AAR merge) pass | **auto** | `regression.sh` (skipped by `--fast`) |
 | **G3** | app-channel artifacts | APK and AAB both build | **auto** | `regression.sh` |
 | **G4** | APK resource obfuscation | original name `color_2E79B8` gone from arsc | **auto** | `regression.sh` |
@@ -63,11 +63,11 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **G34** | Runtime name lookup keeps resources (1.6) | Build log shows `运行时按名查找的资源 N 个（扫描 M 个 dex），已保留原名 K 条`; `getIdentifier` constants are kept (R13); AAB scans `base/dex` + `base/resources.pb`; `RuntimeLookupResourceScannerTest` (5) | **A · auto** | sample build log + `runtime-acceptance.sh --app` |
 | **G35** | Publish-artifact sensitive scan (1.6) | `./gradlew :plugin:verifyPublishArtifacts` passes; injecting a token that exists in the jar via `-PmoltSensitivePatterns=<word>` FAILS (exit 0/1/2 semantics) | **A · auto** | `plugin/build.gradle.kts` / `scripts/scan_publish_artifacts.py` |
 | **G36** | String cipher algorithm (1.6) | ChaCha20 stream + forward chaining; `StringFogStrengthTest` asserts a wrong key fails and flipping one ciphertext byte breaks decryption; device `fogbench=` measured (~3.1µs) | **A · auto** (unit) + device | `:plugin:test`; `runtime-acceptance.sh --app` |
-| **G37** | `static final String` ConstantValue channel (1.6) | field initial value becomes ciphertext, restored in `<clinit>`; `StaticConstantRuntimeTest`; device `const=ok:constant-field-value-24680` | **A · auto** (unit) + device | `:plugin:test`; `runtime-acceptance.sh --app` |
-| **G38** | String self-check gate `leakGate` (1.6) | `fail\|warn\|off`; report `string-gate-report.txt` (AAB: `-aab.txt`) with `status=PASS/PASS_WITH_WARNINGS/FAIL` and `evidence`; evidence reused when unchanged; channel-level findings fail the build under `fail`; `StringLeakGateTest` (4) | **A · auto** | sample reports + `:plugin:test` |
-| **G39** | Key model (1.6 P0+P1; optional per-site) | `stringEncrypt.key` unset → random 128-bit with warning; explicit key reproducible; Fog source has no A/B/C/KEY; per-class key = KDF(master key, class), master key never in dex; `perSitePatterns` gives each site its own key (sample `PerSiteFixture` + device `perseite=ok`) | **S · semi-auto** (logs/source inspection + unit) | sample build log + `StringFogStrengthTest` |
-| **G40** | Output DEX structural re-parse verification (1.6) | Build log `DEX 结构校验通过（N 个方法）`; structural errors (registers, branch targets, payload, try/handler) throw; `DexStructureVerifierTest` (4) | **A · auto** | sample build log + `:plugin:test` |
-| **G41** | Retrace task (1.6) | `./gradlew :app:retrace<Variant>DexStackTrace` writes `build/molt/retrace/<variant>/retraced.txt` and resolves inlined frames | **S · semi-auto** (needs a stack trace) | command (see §1.3.1) |
+| **G37** | `static final String` ConstantValue channel (1.6) | field initial value becomes ciphertext, restored in `<clinit>`; `StaticConstantRuntimeTest`; device `const=ok:constant-field-value-24680`; AAB `base/dex` has no plaintext (`verify-aab.sh`) | **A · auto** (unit) + device | `:plugin:test`; `runtime-acceptance.sh --app` |
+| **G38** | String self-check gate `leakGate` (1.6) | `fail\|warn\|off`; report `string-gate-report.txt` (AAB: `-aab.txt`) with `status=PASS/PASS_WITH_WARNINGS/FAIL` and `evidence`; evidence reused when unchanged; channel-level findings fail the build under `fail`; `StringLeakGateTest` (4); sample regression covers `-PmoltLeakGate=warn` and `off`; `verify-aab.sh` asserts the AAB report | **A · auto** | sample reports + `:plugin:test` |
+| **G39** | Key model (1.6 P0+P1; optional per-site) | `stringEncrypt.key` unset → random 128-bit with warning; explicit key reproducible; Fog source has no A/B/C/KEY; per-class key = KDF(master key, class), master key never in dex; `perSitePatterns` gives each site its own key (sample `PerSiteFixture` + device `perseite=ok`; AAR/JAR fixtures too); `-PnoSampleKey` regression asserts the unset-key warning | **S · semi-auto** (logs/source inspection + unit) | sample build log + `StringFogStrengthTest` |
+| **G40** | Output DEX structural re-parse verification (1.6) | Build log `DEX 结构校验通过（N 个方法）`; structural errors (registers, branch targets, payload, try/handler) throw; `DexStructureVerifierTest` (4); each AGP matrix row's `smoke_1_6StringEncryptionAgainstConfiguredAgp` asserts this log | **A · auto** | sample build log + `:plugin:test` + AGP matrix |
+| **G41** | Retrace task (1.6) | `./gradlew :app:retrace<Variant>DexStackTrace` writes `build/molt/retrace/<variant>/retraced.txt` and resolves inlined frames; `regression.sh` asserts the inlined `ShapeFixture` frame via `sample/retrace-probe.txt` | **A · auto** | `regression.sh` |
 | **G42** | `dexPerturb` legacy (1.6) | Enabling it logs a legacy warning (nop changes no control flow/IR; use `dexControlFlow`); behavior kept for one release | **A · auto** | sample build log |
 
 ```bash
@@ -187,7 +187,7 @@ cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity
 ### 1.3.1 1.6.0-specific checks (G34–G42 / R13–R15)
 
 ```bash
-# 0. Unit tests (automatic assertions for G36–G40; currently 445)
+# 0. Unit tests (automatic assertions for G36–G40; currently 447)
 ./gradlew :plugin:test
 
 # 1. Publish-artifact sensitive scan (G35): pass normally; injecting a word found in the jar must FAIL
@@ -217,15 +217,23 @@ cat app/build/molt/retrace/googleRelease/retraced.txt
 # 5. Device (G34/G37/R13–R16)
 ../scripts/runtime-acceptance.sh --app --keep
 # assertions: lookup=ok / const=ok / fogbench= / perseite=ok / flatsem=ok / flatprobe=ok / raw=ok
+
+# 6. Channel assertions (mostly already in regression; can run standalone)
+./scripts/regression.sh --fast        # key-unset warning / leakGate warn|off / retrace / AAR reflection
+./scripts/verify-aab.sh               # AAB report + ConstantValue/per-site plaintext gone
+./scripts/regression.sh --agp-matrix  # 4 AGP rows; each includes the 1.6 string-gate smoke
 ```
 
 G39 is **semi-automatic**: inspect the sample build log and the generated `Fog.java` (it must have no
 A/B/C/KEY), together with `StringFogStrengthTest`'s `generatedSourceDoesNotContainAnyKey` /
 `perClassKeysAreCompartmentalized`. The sample pins `stringEncrypt.key` explicitly (G9/G22
 reproducibility depends on it); the unset-key warning path is not part of the normal sample build and
-is an S-class manual check. per-site **runtime** coverage comes from the sample's `PerSiteFixture`
-(two identical plaintexts + `perseite=` probe, R16); "ciphertexts really differ" remains asserted by
-unit tests (`perSiteKeysAreDistinctAndDeterministic` / `perSitePatternGivesEachOccurrenceItsOwnKey`).
+is covered by `-PnoSampleKey` in regression. per-site **runtime** coverage comes from the sample's
+`PerSiteFixture` (two identical plaintexts + `perseite=` probe, R16); "ciphertexts really differ"
+remains asserted by unit tests (`perSiteKeysAreDistinctAndDeterministic` /
+`perSitePatternGivesEachOccurrenceItsOwnKey`). Channel additions: AAR is checked by
+`LibraryEncryptProbe` + reflection (per-site/ConstantValue/LDC); JAR by `JarStringEncryptTest` +
+the sample/jvm fixture; AAB by `verify-aab.sh`'s plaintext-gone and report assertions.
 
 ### 1.4 Cross-version and release process
 
@@ -250,7 +258,7 @@ unit tests (`perSiteKeysAreDistinctAndDeterministic` / `perSitePatternGivesEachO
 
 **1.4.0 split**: A = G1–G31 (R1–R12 need a device); S = G28, V3, G32; B = M1–M8 (M7/M8 done; M6 blocked externally). G22–G25/G27/G29 now run in `regression.sh` (CI `runtime-smoke` / `extra-checks`), and R11/R12 run in `runtime-smoke`.
 
-**1.6.0 addendum**: A = G34–G38, G40, G42; S = G39, G41; R13–R16 need a device (`runtime-acceptance.sh --app`).
+**1.6.0 addendum**: A = G34–G38, G40–G42; S = G39; R13–R16 need a device (`runtime-acceptance.sh --app`).
 
 ---
 
@@ -278,7 +286,7 @@ unit tests (`perSiteKeysAreDistinctAndDeterministic` / `perSitePatternGivesEachO
 | G31 build-time integrity | APK transform writes `integrity-report.txt` | `runtime-smoke` / `extra-checks` |
 | G32 ASM CFF | `./gradlew ... -Pcff`; `regression.sh` asserts methods and per-method blocks | `runtime-smoke` / `extra-checks` |
 | R11–R12 control flow / raw on device | `./scripts/runtime-acceptance.sh --app --keep` | `runtime-smoke` (API 30/36 emulator) |
-| G34/G37/G38/G40/G42 1.6 build assertions | sample build logs/reports; `./gradlew :plugin:test` | `runtime-smoke` / `extra-checks` |
+| G34/G37/G38/G40/G42 1.6 build assertions | sample build logs/reports; `./gradlew :plugin:test`; AGP matrix; `verify-aab.sh`; AAR/JAR regression | `runtime-smoke` / `extra-checks` |
 | G35 publish scan | `./gradlew :plugin:verifyPublishArtifacts` | prerequisite of `publish` |
 | G36/G39/G41 1.6 unit/task | `./gradlew :plugin:test`; `./gradlew :app:retrace<Variant>DexStackTrace` | `unit` / local |
 | R13–R15 1.6 device | `./scripts/runtime-acceptance.sh --app --keep` | `runtime-smoke` (push/PR api36; tag/nightly 30+36) |

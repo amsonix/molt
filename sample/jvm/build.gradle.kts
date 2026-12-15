@@ -30,6 +30,8 @@ molt {
     stringEncryptEnabled.set(true)
     // 1.6：seed 不再决定加密 key；回归用 -PjvmKey 验证 key 变化会改变密文。
     key.set(findProperty("jvmKey")?.toString() ?: "6a09e667f3bcc908b2fb1366ea957d3e")
+    // 1.6 per-site 夹具：greeting/greetingAgain 两处相同字面量命中 pattern。
+    perSitePatterns.set(listOf("hello-molt-jar-channel-secret"))
 
     seed.set(findProperty("jvmSeed")?.toString()?.toIntOrNull() ?: 7)
     projectPackagePrefixes.set(listOf("com.example.molt.jvm"))

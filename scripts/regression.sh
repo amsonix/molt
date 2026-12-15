@@ -543,6 +543,39 @@ if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \
     absent  /tmp/molt-fat-rtxt.txt "color_2E79B8" "整包资源名混淆生效"
     present /tmp/molt-fat-rtxt.txt "lib_name"     "整包 keep 资源保留"
     file_exists "$SAMPLE/library/build/molt-aar/release/r8-mapping.txt"      "类名 mapping 产出"
+    # 1.6 AAR 通道：classes.jar 里不能有明文；JVM 反射读回三处明文（per-site / ConstantValue / LDC）。
+    unzip -p "$AAR" classes.jar > /tmp/molt-fat-classes.jar 2>/dev/null
+    if unzip -p /tmp/molt-fat-classes.jar | grep -aq "lib-per-site-probe-value"; then
+      bad "AAR classes.jar 里仍有 per-site 明文"
+    else
+      ok "1.6 AAR per-site 明文已消失"
+    fi
+    if unzip -p /tmp/molt-fat-classes.jar | grep -aq "lib-constant-probe-24680"; then
+      bad "AAR classes.jar 里仍有 ConstantValue 明文"
+    else
+      ok "1.6 AAR ConstantValue 明文已消失"
+    fi
+    cat > /tmp/MoltAarProbe.java <<'JAVA'
+    public class MoltAarProbe {
+        public static void main(String[] args) throws Exception {
+            Class<?> c = Class.forName("com.example.shell.lib.LibraryEncryptProbe");
+            Object constant = c.getField("CONSTANT").get(null);
+            Object first = c.getMethod("first").invoke(null);
+            Object second = c.getMethod("second").invoke(null);
+            Object plain = c.getMethod("plain").invoke(null);
+            System.out.println("AARPROBE=" + constant + "|" + first + "|" + second + "|" + plain);
+        }
+    }
+JAVA
+    if java -cp /tmp/molt-fat-classes.jar /tmp/MoltAarProbe.java > /tmp/molt-aar-probe.log 2>&1; then
+      if grep -q "AARPROBE=lib-constant-probe-24680|lib-per-site-probe-value|lib-per-site-probe-value|lib-plain-probe-value" /tmp/molt-aar-probe.log; then
+        ok "1.6 AAR 反射读回：per-site + ConstantValue + LDC 明文"
+      else
+        bad "1.6 AAR 解密结果不符 → /tmp/molt-aar-probe.log"
+      fi
+    else
+      bad "1.6 AAR 反射验证失败 → /tmp/molt-aar-probe.log"
+    fi
     file_exists "$SAMPLE/library/build/molt-aar/release/resource-mapping.txt" "资源 mapping 产出"
     # 可复现性：同一输入连跑两次，APK 必须字节相同
     # （假文件注入若用"当前时间"当条目时间戳，这里立刻会红）
@@ -561,6 +594,56 @@ if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \
         bad "可复现性验证的第二次构建失败 → /tmp/molt-regression-repro.log"
       fi
     fi
+    # 1.6 sample 开关：key 未设置告警；leakGate warn/off 档位（默认是 fail）
+    if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -PnoSampleKey \
+        --rerun-tasks --no-build-cache --console=plain -Dorg.gradle.jvmargs=-Xmx3g \
+        > /tmp/molt-1.6-key-unset.log 2>&1; then
+      if grep -q "stringEncrypt.key 未设置" /tmp/molt-1.6-key-unset.log; then
+        ok "1.6 key 未设置：随机 128-bit + 告警"
+      else
+        bad "1.6 key 未设置：没有出现告警"
+      fi
+    else
+      bad "1.6 key 未设置构建失败 → /tmp/molt-1.6-key-unset.log"
+    fi
+    if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease \
+        -Pmolt.failOnConstantValueLeak=false -PmoltLeakGate=warn \
+        --rerun-tasks --no-build-cache --console=plain -Dorg.gradle.jvmargs=-Xmx3g \
+        > /tmp/molt-1.6-gate-warn.log 2>&1; then
+      if grep -q '^gate=warn$' "$SAMPLE/app/build/intermediates/molt-strenc/googleRelease/string-gate-report.txt"; then
+        ok "1.6 leakGate=warn 报告 gate=warn"
+      else
+        bad "1.6 leakGate=warn 报告没有 gate=warn"
+      fi
+    else
+      bad "1.6 leakGate=warn 构建失败 → /tmp/molt-1.6-gate-warn.log"
+    fi
+    if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease \
+        -Pmolt.failOnConstantValueLeak=false -PmoltLeakGate=off \
+        --rerun-tasks --no-build-cache --console=plain -Dorg.gradle.jvmargs=-Xmx3g \
+        > /tmp/molt-1.6-gate-off.log 2>&1; then
+      if grep -q "gate=off" /tmp/molt-1.6-gate-off.log; then
+        ok "1.6 leakGate=off 跳过自检"
+      else
+        bad "1.6 leakGate=off 没有跳过日志"
+      fi
+    else
+      bad "1.6 leakGate=off 构建失败 → /tmp/molt-1.6-gate-off.log"
+    fi
+    # G41 retrace：sample 栈还原任务（内联帧 ShapeFixture 必须还原出来）
+    if "$GRADLEW" -p "$SAMPLE" :app:retraceGoogleReleaseDexStackTrace \
+        -Pmolt.stacktrace="$ROOT/sample/retrace-probe.txt" --console=plain \
+        > /tmp/molt-1.6-retrace.log 2>&1; then
+      RETRACED="$SAMPLE/app/build/molt/retrace/googleRelease/retraced.txt"
+      if [ -f "$RETRACED" ] && grep -q "ShapeFixture" "$RETRACED" && grep -q "MainActivity.onCreate" "$RETRACED"; then
+        ok "G41 retrace 还原内联帧与源码行"
+      else
+        bad "G41 retrace 输出缺内联帧 → $RETRACED"
+      fi
+    else
+      bad "G41 retrace 任务失败 → /tmp/molt-1.6-retrace.log"
+    fi
+
     # A11：转换后的 APK 必须仍能通过签名校验与 4 字节对齐（很多设备/商店会拒未对齐包）
     APKSIGNER=$(android_tool apksigner)
     ZIPALIGN=$(android_tool zipalign)
@@ -609,9 +692,10 @@ if "$GRADLEW" -p "$SAMPLE" :library:moltAarPackageRelease \
             --tests "*AgpCompatibilityTest.smoke_appSkipsCompileTimeRenameWhenArscObfuscationEnabled*" \
             --tests "*AgpCompatibilityTest.smoke_librarySingleModeFailsOnCrossModuleReference*" \
             --tests "*AgpCompatibilityTest.smoke_cffAppliesAgainstConfiguredAgp*" \
+            --tests "*AgpCompatibilityTest.smoke_1_6StringEncryptionAgainstConfiguredAgp*" \
             -PtestAgp="$agp" -PtestGradle="$gr" --rerun-tasks --console=plain \
             > "/tmp/molt-regression-agp-$agp.log" 2>&1; then
-          ok "AAR/CFF 通道 @ AGP $agp / Gradle ${gr}（合并 + 装配 + arsc 边界 + single 拦截 + CFF）"
+          ok "AAR/CFF/1.6 @ AGP $agp / Gradle ${gr}（合并 + 装配 + arsc 边界 + single 拦截 + CFF + 字符串门禁）"
         else
           bad "AAR 通道 @ AGP $agp 失败 → /tmp/molt-regression-agp-$agp.log"
         fi

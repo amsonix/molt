@@ -47,6 +47,8 @@ molt {
     syncBaselineProfile.set(false)
     stringEncrypt.enabled.set(true)
     stringEncrypt.key.set('6a09e667f3bcc908b2fb1366ea957d3e')
+    // 1.6 AAR 夹具：同明文两处（first/second）走 per-site。
+    stringEncrypt.perSitePatterns.set(['lib-per-site-probe'])
     dexPerturb.enabled.set(true)
     dexPerturb.intensity.set("medium")
     assetsEncrypt.enabled.set(true)

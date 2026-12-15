@@ -191,7 +191,9 @@ molt {
     includeClasses.set(listOf("com/example/internal/Foo"))  // internal 名（斜杠）
 
     stringEncryptEnabled.set(true)       // LDC 字符串 → 密文 + StringFog.d()
-    seed.set(7)                          // key 种子，可复现
+    key.set("6a09e667f3bcc908b2fb1366ea957d3e")  // 128-bit 主密钥；CI 固定才可复现
+    perSitePatterns.set(listOf("token"))  // 命中正则的站点用独立 key（1.6）
+    seed.set(7)                          // 只影响类名/其它随机化，不再决定 key
     projectPackagePrefixes.set(listOf("com/example"))  // 只有这些包参与字符串加密
 
     renameClasses.set(true)              // opt-in：反射/ServiceLoader 风险自负
@@ -204,6 +206,8 @@ molt {
 | `cffEnabled` | `true` | `includeClasses` 用 internal 名（`com/example/Foo`）；为空则不平坦化任何类 |
 | `stringEncryptEnabled` | `false` | 会把纯 Java 的 `molt.jvm.StringFog` helper 编译进 jar；构建时需 JDK |
 | `decryptVariants` | `4` | 解密入口数量（`d0..dN-1`），调用点按密文哈希分配；hook 单个入口只拿到它覆盖的那部分明文 |
+| `key` | 未设置 → 每次随机（告警） | 128-bit 主密钥（32 位十六进制）；属性和 Android 的 `stringEncrypt.key` 同义；CI 固定后产物可复现 |
+| `perSitePatterns` | 空 | 命中正则的每个站点用独立 key（per-site；1.6 新增，JAR 通道） |
 | `projectPackagePrefixes` | 空 | 只有这些包下的类参与字符串加密 |
 | `renameClasses` | `false` | 对显式映射的类做 ASM 改名；所有类都会重写以保持引用同步 |
 | `classMapping` | 空 | `internal 名 -> internal 名`；不自动生成 |

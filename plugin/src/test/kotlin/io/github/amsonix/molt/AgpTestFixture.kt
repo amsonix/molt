@@ -744,6 +744,58 @@ object AgpTestFixture {
     }
 
     /** 给 AGP 矩阵夹具加一个 CFF 探针类 + 开关。 */
+    /**
+     * 1.6 夹具：固定字符串主密钥 + per-site 夹具（同一明文两处），并保持 release 可装配。
+     * 供 AGP 矩阵 smoke 断言 perSite 日志、自检报告与 DEX 结构校验日志。
+     */
+    fun configureStringEncryptFixture(root: File) {
+        val probe = File(root, "app/src/main/java/fixture/app/EncryptProbe.java")
+        probe.parentFile.mkdirs()
+        probe.writeText(
+            """
+            package fixture.app;
+
+            public final class EncryptProbe {
+                private EncryptProbe() {
+                }
+
+                public static String first() {
+                    return "probe-1-6-secret-value";
+                }
+
+                public static String second() {
+                    return "probe-1-6-secret-value";
+                }
+            }
+            """.trimIndent(),
+        )
+        val rules = File(root, "app/proguard-rules.pro")
+        rules.appendText(
+            """
+
+            -keep class fixture.app.EncryptProbe {
+                public static java.lang.String first();
+                public static java.lang.String second();
+            }
+            """,
+        )
+        val appGradle = File(root, "app/build.gradle")
+        var text = ensureReleaseUsesDebugSigning(appGradle.readText())
+        appGradle.writeText(text)
+        appGradle.appendText(
+            """
+
+            molt {
+                allowUnsignedOutput.set(true)
+                syncBaselineProfile.set(false)
+                stringEncrypt.enabled.set(true)
+                stringEncrypt.key.set("6a09e667f3bcc908b2fb1366ea957d3e")
+                stringEncrypt.perSitePatterns.set(["probe-1-6"])
+            }
+            """.trimIndent(),
+        )
+    }
+
     fun configureCffFixture(root: File) {
         val probe = File(root, "app/src/main/java/fixture/app/CffProbe.java")
         probe.parentFile.mkdirs()
