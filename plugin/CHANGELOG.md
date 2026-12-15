@@ -101,6 +101,8 @@
 
 ### Build
 
+- **CI runtime-smoke now finds Android tools portably.** `scripts/regression.sh` hardcoded the macOS SDK path for the `dexdump` lookup, so G32/G32b/G32c failed on Linux runners (74 pass / 3 fail). Both `DEXDUMP` and the remaining `AAPT2` lookup now go through `android_tool` (`ANDROID_HOME` / `ANDROID_SDK_ROOT` / `PATH`).
+
 - **Output DEX structural re-parse verification.** After every rewritten dex, molt reparses the
   result and checks register bounds, branch/switch/fill-array-data targets, payload alignment and
   switch element targets, try/handler boundaries, and `registers_size` vs parameter registers.

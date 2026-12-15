@@ -887,16 +887,23 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
 
 ### 12.3 CI 稳定性（P1-1）
 
+- **runtime-smoke 长期红已定位并修复（12-15）**：失败点是 `regression.sh --consumer`
+  （74 通过 / 3 失败），不是模拟器或插件逻辑。`scripts/regression.sh` 的 G32 系列把
+  `DEXDUMP` 硬编码成 `$HOME/Library/Android/sdk/build-tools/*/dexdump`（macOS 路径）；
+  Linux runner 上为空，连锁导致 G32 / G32b / G32c 三项失败。同处的 `AAPT2` 也改成
+  `android_tool` 查找（`ANDROID_HOME` / `ANDROID_SDK_ROOT` / `PATH`）。
+  修复：`8bbef1e`。验证：本地 `regression.sh --consumer` 76/0；CI Feature Probe 与
+  AGP Compatibility Probe 均 success（run 49561754602 / 49561754526）。
 - 1.5.0 发版时四个 job 同时红：publish / extra-checks 的 Maven Central 429 已用 GCS 镜像 + 瞬态重试修复；
-  `agp-matrix` 冷缓存与 `runtime-smoke` 模拟器仍偶发。
-- 2026-12-11 起 CI 基本转绿，但仍有偶发：`F06-arsc-aab` 与 AGP `Smoke` 同组合一绿一红，
-  失败点每轮不同，本地同 `-PtestAgp=8.13.2 -PtestGradle=8.13` 无法复现；倾向共享基础设施
-  （依赖下载、runner 资源）偶发，**不是代码回归**，但根因尚未确定（缺失败 run 日志）。
-- 已把探针日志落到固定 `plugin/build/probe-<feature>.log`，失败时 tail 输出并上传 artifact；
-  发现 `continue-on-error: true` 会把 `conclusion` 改写成 success（只有 `outcome` 保留真实失败），
-  已让 `Fail if required row incomplete` 打印各步骤 outcome。
-- 当前决策：**不加重试、不把 runtime-smoke/agp-matrix 移出 release-gate**；先用新诊断拿到一次失败日志。
-  下一步需要一次带上述诊断的失败 run。
+  `agp-matrix` 冷缓存偶尔耗时偏长。
+- 仍有偶发：`F06-arsc-aab` 与 AGP `Smoke` 同一组合一绿一红，失败点每轮不同，本地同
+  `-PtestAgp=8.13.2 -PtestGradle=8.13` 无法复现；倾向共享基础设施（依赖下载、runner 资源），
+  根因未定位。AGP Compatibility Probe 在 `a9bf21d` 的 unit 单次失败、下一提交同代码通过，
+  也按偶发记录。
+- 诊断：公开仓库的 job logs API 需要登录；`ffe3e76` 让 runtime-smoke 各子命令日志落盘并写
+  annotation，`a099f94` 让失败项单独写入 annotation（并在 artifact 保留日志）。
+  `continue-on-error` 掩盖 conclusion 的问题已由 probe gate 打印 outcome 补齐。
+- 决策仍为：**不加重试、不把 runtime-smoke/agp-matrix 移出 release-gate**；偶发问题等有进一步诊断再动。
 
 ### 12.4 P1-2 与 backlog
 

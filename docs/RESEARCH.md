@@ -884,16 +884,25 @@ The 1.3.0 lesson was "sample stayed green for months; the first real project exp
 
 ### 12.3 CI stability (P1-1)
 
+- **The long-running runtime-smoke failure was root-caused and fixed (12-15):** the failing step
+  was `regression.sh --consumer` (74 pass / 3 fail), not the emulator or plugin logic. The G32
+  group in `scripts/regression.sh` hardcoded `DEXDUMP` to
+  `$HOME/Library/Android/sdk/build-tools/*/dexdump` (a macOS path); it was empty on the Linux
+  runner, cascading into G32 / G32b / G32c failures. The `AAPT2` lookup now also goes through
+  `android_tool` (`ANDROID_HOME` / `ANDROID_SDK_ROOT` / `PATH`). Fixed in `8bbef1e`.
+  Verified: local `regression.sh --consumer` 76/0; CI Feature Probe and AGP Compatibility Probe
+  both succeeded (runs 49561754602 / 49561754526).
 - At the 1.5.0 release, four jobs were red at the same time: Maven Central 429 for publish / extra-checks was fixed with a GCS mirror + transient retries;
-  `agp-matrix` cold cache and the `runtime-smoke` emulator still flake occasionally.
-- Since 2026-12-11 CI is mostly green, but still flaky: `F06-arsc-aab` and AGP `Smoke` in the same combination are one green and one red,
-  the failure point differs each round, and it cannot be reproduced locally with the same `-PtestAgp=8.13.2 -PtestGradle=8.13`; this leans toward shared infrastructure
-  (dependency downloads, runner resources) flaking, **not a code regression**, but the root cause is not yet determined (missing failed-run logs).
-- Probe logs now land at fixed `plugin/build/probe-<feature>.log`, are tailed on failure and uploaded as artifacts;
-  it was found that `continue-on-error: true` rewrites `conclusion` to success (only `outcome` preserves the real failure),
-  so `Fail if required row incomplete` now prints each step's outcome.
-- Current decision: **do not add retries, do not move runtime-smoke/agp-matrix out of release-gate**; first use the new diagnostics to capture one failure log.
-  The next step needs one failed run with the above diagnostics.
+  `agp-matrix` cold cache occasionally takes long.
+- Remaining intermittent failures: `F06-arsc-aab` and AGP `Smoke` in the same combination are one green and one red,
+  the failure point differs each round, and it cannot be reproduced locally with the same `-PtestAgp=8.13.2 -PtestGradle=8.13`;
+  this leans toward shared infrastructure (dependency downloads, runner resources), root cause not yet determined.
+  The single unit failure in AGP Compatibility Probe for `a9bf21d` also passed on the next commit with the same code and is recorded as intermittent.
+- Diagnostics: the public job-logs API requires a login; `ffe3e76` makes each runtime-smoke substep
+  write its log and an annotation, and `a099f94` adds a separate annotation for failing checks
+  (logs are also kept in the artifact). The `continue-on-error` conclusion issue is covered by
+  probe gate printing each step's outcome.
+- The decision remains: **do not add retries and do not move runtime-smoke/agp-matrix out of the release gate**; wait for more diagnostics on the intermittent failures.
 
 ### 12.4 P1-2 and backlog
 
