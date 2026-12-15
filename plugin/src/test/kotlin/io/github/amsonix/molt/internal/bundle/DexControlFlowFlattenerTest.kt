@@ -9,6 +9,7 @@ import org.jf.dexlib2.immutable.ImmutableMethodImplementation
 import org.jf.dexlib2.immutable.ImmutableTryBlock
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11x
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21s
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10t
 import org.junit.Assert.assertEquals
@@ -126,6 +127,29 @@ class DexControlFlowFlattenerTest {
         assertTrue("块数应大于 0", ok.blocks > 0)
         // 扩容后指令仍是合法的、可序列化的。
         assertTrue(serialize(m, ok.implementation) > 0)
+    }
+
+    /**
+     * 同一寄存器既当 int 又当 wide 的低半 → 跳过。
+     *
+     * 共享 dispatcher 让所有块互为前驱，ART 在各 label 处合并类型；真机实测
+     * Fog.ks0 的 v11 就是这样变成 Conflict 的（`or-int/2addr` + `const-wide/16 v11`）。
+     */
+    @Test
+    fun mixedRegisterKindsAreSkipped() {
+        val m = method(
+            registerCount = 3,
+            instructions = listOf(
+                ImmutableInstruction21t(Opcode.IF_EQZ, 0, 2),
+                ImmutableInstruction21s(Opcode.CONST_WIDE_16, 0, 1),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+        )
+
+        val result = flatten(m)
+
+        assertTrue(result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
     }
 
     /** 纯线性方法（无任何跳转）没有可平坦化的控制流。 */

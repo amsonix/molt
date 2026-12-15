@@ -13,11 +13,13 @@ import org.jf.dexlib2.iface.Method
 import org.jf.dexlib2.iface.instruction.Instruction
 import org.jf.dexlib2.iface.instruction.NarrowLiteralInstruction
 import org.jf.dexlib2.iface.instruction.OffsetInstruction
+import org.jf.dexlib2.iface.instruction.FiveRegisterInstruction
 import org.jf.dexlib2.iface.instruction.OneRegisterInstruction
 import org.jf.dexlib2.iface.instruction.ReferenceInstruction
 import org.jf.dexlib2.iface.instruction.RegisterRangeInstruction
 import org.jf.dexlib2.iface.instruction.SwitchElement
 import org.jf.dexlib2.iface.instruction.SwitchPayload
+import org.jf.dexlib2.iface.instruction.ThreeRegisterInstruction
 import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction
 import org.jf.dexlib2.iface.instruction.WideLiteralInstruction
 import org.jf.dexlib2.iface.instruction.formats.*
@@ -93,6 +95,13 @@ internal object DexControlFlowFlattener {
             }
 
         }
+
+        // 共享 dispatcher 让**所有块**都成为**所有块**的前驱，ART 在每个 label 处合并
+        // 所有路径的寄存器类型。同一个寄存器在不同块里类型不同（例如 int 与 long 的低半）
+        // 合并后就是 Conflict，再当 int 用就 VerifyError。真机实测：Fog.ks0 的 v11 既是
+        // `or-int/2addr v10, v11` 的 int，又是 `const-wide/16 v11` 的低半。
+        // 保守做法：一个寄存器在整个方法里只允许一种"种类"（narrow / wide / ref）。
+        if (hasMixedRegisterKinds(impl, instructions)) return safeNoOp(impl, "mixed-register-kinds")
 
         return try {
             // 先按现状找空闲寄存器；不够就扩两个再试（DexRegisterRemapper 会把所有
@@ -267,6 +276,64 @@ internal object DexControlFlowFlattener {
     }
 
     /** 找第二个空闲寄存器（dispatch 的临时比较用），排除已占用的 [taken]。 */
+
+    /**
+     * 一个寄存器在方法里被当作哪些"种类"用过；返回 true = 混用（平坦化不安全）。
+     *
+     * 这是对 ART 类型合并的**保守近似**：只要发现同一寄存器既当 narrow 又当 wide/ref，
+     * 就放弃这个方法。宁可少平坦化，也不产出 VerifyError。
+     */
+    private fun hasMixedRegisterKinds(
+        impl: org.jf.dexlib2.iface.MethodImplementation,
+        instructions: List<Instruction>,
+    ): Boolean {
+        val kinds = IntArray(impl.registerCount)
+        for (instruction in instructions) {
+            val kind = kindOf(instruction)
+            if (kind < 0) continue
+            for (r in registerOperands(instruction)) {
+                if (r in kinds.indices) kinds[r] = kinds[r] or (1 shl kind)
+            }
+        }
+        return kinds.any { Integer.bitCount(it) > 1 }
+    }
+
+    /** 0 = narrow(int 类)，1 = wide(long/double 占两格)，2 = ref，-1 = 不参与判断。 */
+    private fun kindOf(instruction: Instruction): Int {
+        val name = instruction.opcode.name
+        return when {
+            // invoke 的参数类型要看方法签名，这里不判（宁可漏判也不误杀）。
+            name.startsWith("invoke-") -> -1
+            name.contains("-wide") || name.contains("long") || name.contains("double") ||
+                name.startsWith("const-wide") -> 1
+            name.contains("-object") || name.startsWith("const-string") ||
+                name.startsWith("move-object") || name == "const-class" ||
+                name == "check-cast" || name == "instance-of" ||
+                name == "new-instance" || name == "new-array" ||
+                name.startsWith("filled-new-array") || name == "array-length" ||
+                name == "fill-array-data" || name == "throw" ||
+                name.startsWith("monitor-") -> 2
+            else -> 0
+        }
+    }
+
+    private fun registerOperands(instruction: Instruction): List<Int> = when (instruction) {
+        is FiveRegisterInstruction -> {
+            val regs = intArrayOf(
+                instruction.registerC, instruction.registerD, instruction.registerE,
+                instruction.registerF, instruction.registerG,
+            )
+            regs.take(instruction.registerCount)
+        }
+        is RegisterRangeInstruction ->
+            (instruction.startRegister until instruction.startRegister + instruction.registerCount).toList()
+        is ThreeRegisterInstruction ->
+            listOf(instruction.registerA, instruction.registerB, instruction.registerC)
+        is TwoRegisterInstruction -> listOf(instruction.registerA, instruction.registerB)
+        is OneRegisterInstruction -> listOf(instruction.registerA)
+        else -> emptyList()
+    }
+
     private fun findFreeRegisterExcept(
         impl: org.jf.dexlib2.iface.MethodImplementation,
         instructions: List<Instruction>,
