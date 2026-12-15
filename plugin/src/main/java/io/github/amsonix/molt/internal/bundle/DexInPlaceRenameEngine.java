@@ -149,7 +149,6 @@ public final class DexInPlaceRenameEngine {
                 input,
                 rewriteMapping,
                 plan.getPublicClassDescriptors(),
-                stringConfig,
                 dexPerturb,
                 assetsEncrypt,
                 controlFlow,

@@ -378,6 +378,16 @@ abstract class StringEncryptExtension @Inject constructor(
     val keepStrings: ListProperty<String> = project.objects.listProperty(String::class.java)
 
     /**
+     * 字符串加密**主密钥**（32 位十六进制 = 16 字节，128-bit）。
+     *
+     * 不设置时每次构建随机生成——**产物不可复现**。CI 里要可复现请显式固定它。
+     * 之前密钥是从 `seed` 派生的：`seed` 默认 `applicationId.hashCode()` 是公开值，
+     * 等于把密钥写在包名里（而且只有 32 bit 熵）。这个属性把「混淆随机种子」与「加密密钥」
+     * 分开：seed 仍可保持稳定（改名可复现），密钥必须另行提供。
+     */
+    val key: Property<String> = project.objects.property(String::class.java)
+
+    /**
      * 解密入口数量。默认 4：生成 `d0..d3`，调用点按密文哈希分配。
      *
      * 目的：hook 一个解密方法只拿到约 1/N 的调用点与密文，而不是全部。

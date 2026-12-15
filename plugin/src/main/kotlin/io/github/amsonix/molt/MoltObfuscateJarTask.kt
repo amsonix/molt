@@ -7,6 +7,7 @@ import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.OutputFile
@@ -51,6 +52,11 @@ abstract class MoltObfuscateJarTask : DefaultTask() {
     @get:Input
     abstract val decryptVariants: Property<Int>
 
+    /** 字符串加密主密钥（32 位十六进制）；未设置时回退到旧的 seed 派生。 */
+    @get:Optional
+    @get:Input
+    abstract val keyHex: Property<String>
+
     @get:Input
     abstract val renameClasses: Property<Boolean>
 
@@ -75,6 +81,7 @@ abstract class MoltObfuscateJarTask : DefaultTask() {
             skipLoops = skipLoops.get(),
             stringEncryptEnabled = stringEncryptEnabled.get(),
             decryptVariants = decryptVariants.get().coerceIn(1, 64),
+            keyHex = keyHex.orNull,
             seed = seed.get(),
             projectPackagePrefixes = projectPackagePrefixes.get(),
             renameClasses = renameClasses.get(),

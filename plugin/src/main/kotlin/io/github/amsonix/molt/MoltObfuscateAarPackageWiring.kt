@@ -81,6 +81,18 @@ internal object MoltObfuscateAarPackageWiring {
             pomDependencies.set(collectPomDependencies(project, variant))
             projectPackagePrefixes.set(extension.projectPackagePrefixes)
             stringEncryptEnabled.set(extension.stringEncrypt.enabled)
+            keyHex.set(
+                extension.stringEncrypt.key.map { it.lowercase() }.orElse(
+                    project.provider {
+                        io.github.amsonix.molt.internal.transform.StringEncryptor.randomKeyHex().also {
+                            project.logger.warn(
+                                "molt: stringEncrypt.key 未设置——本次构建随机生成 128-bit 字符串加密主密钥" +
+                                    "（产物不可复现）；CI 请显式固定 stringEncrypt.key",
+                            )
+                        }
+                    },
+                ),
+            )
             stringEncryptExcludePatterns.set(extension.stringEncrypt.excludePatterns)
             stringEncryptKeepStrings.set(extension.stringEncrypt.keepStrings)
             fogDescriptor.set(

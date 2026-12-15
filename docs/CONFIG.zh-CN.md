@@ -12,7 +12,7 @@
 |------|------|--------|------|
 | `enabled` | `Boolean` | `true` | 插件总开关 |
 | `enabledBuildTypes` | `List<String>` | `release` | 仅对列出的 buildType 生效；需要时可加入 `debug`、`alpha` 等自定义 buildType |
-| `seed` | `Int` | app：`applicationId.hashCode()`；library：`namespace.hashCode()` | 混淆随机种子；同 identity 保持一致 |
+| `seed` | `Int` | app：`applicationId.hashCode()`；library：`namespace.hashCode()` | 混淆随机种子（类名/资源名等）；**不再决定字符串加密密钥**；同 identity 保持一致 |
 | `obfuscateAttrNames` | `Boolean` | `false` | 是否连 `attr` 资源名一起改。默认保留：运行时 `AttributeSet.getAttributeName()` 与消费方 XML 都按名字引用，静态判定不了谁在按名分发；`style`/`styleable` 等按 id 访问的类型不受影响。打开后 APK/AAB/AAR 三条通道都会改，AAR 消费方手写的 `app:原名=` 不会跟着改 |
 | `expectedCertificateSha256` | `String` | 空 | 期望的 APK 签名证书 SHA-256（可省略冒号/大小写）。设置后构建期会校验实际签名证书，不匹配 fail；为空时只验证签名有效并写 `integrity-report.txt` |
 | `keepXmlFiles` | `FileCollection` | 空 | 额外 keep.xml 文件，与自动发现合并 |
@@ -201,11 +201,13 @@ R8 完成后对 DEX 做控制流混淆（与 `dexPerturb` 的 nop 注入不同�
 
 class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 `LDC`(密文) + `INVOKESTATIC Fog.d`。默认仅加密**工程包**（`projectPackagePrefixes`）内的字符串；自动生成的 `{applicationId}.shell.fog.Fog` 解密类由生成的 ProGuard keep 规则保活。因为发生在 **R8 之前**，新增解密调用会参与 dex 拆分计算，不会触发 65535 method index 上限；使用 AGP `Scope.ALL` class artifact，依赖库 class 也可覆盖。
 
-**密文格式：`[4 char nonce][密文 char]`。** 前 4 个 char 是 **nonce**（由 seed 密钥、明文 hash、通道 domain 派生），不是密钥；它的作用是让相同明文产出相同密文，从而保留 dex 字符串池去重。明文 UTF-16 code unit 拆成 2 字节，经 **ChaCha20** 流异或后再做**流式扩散** `c[i] = p[i] ^ ks[i] ^ c[i-1]`（改一个密文字节，后面全崩），最后拼回 char——总长度不变。密钥由 `Fog` 里的 `K` int 数组经 SHA-256 派生，因此**仅凭密文无法解密**。
+**密文格式：`[4 char nonce][密文 char]`。** 前 4 个 char 是 **nonce**（由类 key、明文 hash、通道 domain 派生），不是密钥。明文 UTF-16 code unit 拆成 2 字节，经 **ChaCha20** 流异或后再做**流式扩散** `c[i] = p[i] ^ ks[i] ^ c[i-1]`（改一个密文字节，后面全崩），最后拼回 char——总长度不变。解密入口签名是 `dN(String 密文, String 类keyHex)`。
 
-**密钥存放方式。** 解密密钥不存成单个数组，而是拆成 `A` / `B` / `C` 三段，调用时用
-`Integer.rotateLeft(A[i] ^ B[i], C[i] & 31)` 组合还原。静态 dump 得到的是三条互不相关的数组，
-还需要理解并实现组合逻辑才能还原。
+**密钥模型（12-15 起）。**
+- `stringEncrypt.key` 是 128-bit 主密钥（32 位十六进制）；**未设置时每次构建随机生成**（打 warning，产物不可复现）。以前密钥由 `seed` 派生——`seed` 默认是 `applicationId.hashCode()`（公开），且 `deriveKey` 只有 4×16-bit 熵，等于密钥可由包名算出。
+- 每个类一份 key：`类key = SHA-256(主密钥 ‖ 类名)` 的前 16 字节。dex 里只有类 key（以 32 位十六进制常量出现在调用点），**主密钥不进入 dex**；拿到一个类的 key 推不出另一个类或主密钥。
+- `seed` 仍影响 Fog 类名与其它随机化，但不再决定加密密钥。
+- 代价：同一明文在不同类会得到不同密文，**跨类字符串池去重失效**（类内仍去重）。R4 的测量工具见 `scripts/dedup-cost.py`。
 
 **`static final String` 走第二条通道。** 它的 `ConstantValue` 也会被加密：字段初值替换为密文，
 并在 `<clinit>` 开头还原（`字段 = Fog.dK("<密文>")`，没有 `<clinit>` 就新建）。常量值的密文使用
@@ -219,7 +221,7 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 之外说明 R8 做了常量传播。非零明文通常**不是加密失效**，而是覆盖率损耗——同一字符串也出现在
 加密范围外的类里。`molt.failOnConstantValueLeak=true` 会把这两类通道级发现变成构建失败。
 
-**能挡什么、挡不住什么。** 能挡住 `strings` / grep / 无密钥的批量离线解密。它**不是密码学强度的加密**：`K` 数组仍在 dex 里（dump 即可得），拿到密钥后一样能解；应把它当作"防 grep"，而不是"抗有意分析"。更强方案（跨类隐藏密钥、白盒）见 `PLAN-1.6` §6。
+**能挡什么、挡不住什么。** 能挡住 `strings` / grep / 无目标搜索的批量离线解密。它**不是密码学强度的加密**：主密钥不在 dex，但每个类的 key 常量与解密函数都在 dex 里——定向分析把类 key 找出来一样能解；应把它当作"防 grep + 提高类间隔离"，而不是"抗有意分析"。白盒与 native 方案明确不做（见 `PLAN-1.6` §6）。
 
 **内置安全过滤：** 类全名、dex 描述符（`L...;`）、纯标识符、含 `/` 的字符串（路径/URL）一律不加密——反射、Intent 组件名等不受影响。真实工程请结合 `keepStrings` 迭代并做运行时验证。
 
@@ -228,9 +230,10 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 | `enabled` | `Boolean` | `true` | 字符串加密开关 | ✓ |
 | `excludePatterns` | `List<String>` | `*.debug.*` | 类 FQCN glob（按 original 名匹配），命中的类整体不加密 | — |
 | `keepStrings` | `List<String>` | 空 | 字符串内容正则白名单，命中的字符串保持明文 | — |
-| `decryptVariants` | `Int` | `4` | 解密入口数量（`d0..dN-1`），调用点按密文哈希分配。hook 单个入口最多拿到最大一档（sample：27 条去重明文的 40%） | — |
+| `decryptVariants` | `Int` | `4` | 解密入口数量（`d0..dN-1`），调用点按密文哈希分配。hook 单个入口最多拿到最大一档（sample：33 条去重明文的 30%） | — |
+| `key` | `String` | 未设置 → 每次构建随机 | 128-bit 主密钥（32 位十六进制）。显式设置才能在 CI 复现产物；未设置会打 warning | — |
 
-密钥由 `seed` 派生；相同明文 → 相同密文（保留 dex 字符串池去重）。注意：开启 Crashlytics 时每次构建的 mapping file id 不同，产物不可字节级复现（见 README 注意事项 8）。
+密钥由 `stringEncrypt.key` 派生（每类一份）；同明文同类同密文、跨类不同密文。**复现产物需显式设置 `stringEncrypt.key`**（未设置时每次构建随机）。`seed` 只影响类名/其它随机化。注意：开启 Crashlytics 时每次构建的 mapping file id 不同，产物不可字节级复现（见 README 注意事项 8）。
 
 ## `assetsProtect { }`
 

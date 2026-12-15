@@ -279,7 +279,6 @@ abstract class MoltObfuscateGenerateFogTask : DefaultTask() {
         ).writeText(
             io.github.amsonix.molt.internal.transform.StringEncryptor.buildFogSource(
                 applicationId = applicationId.get(),
-                key = io.github.amsonix.molt.internal.transform.StringEncryptor.deriveKey(fogSeed),
                 seed = fogSeed,
                 variants = decryptVariants.get().coerceIn(1, 64),
             ),

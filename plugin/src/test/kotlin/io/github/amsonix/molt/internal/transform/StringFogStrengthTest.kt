@@ -22,16 +22,22 @@ class StringFogStrengthTest {
 
     private val key = StringEncryptor.deriveKey(7)
 
+    // P1：每类一份 key（KDF(主密钥, 类名)）。测试固定同一个类名。
+    private val classType = "com/example/Probe"
+    private val classKey = StringEncryptor.classKey(key, classType)
+    private val classKeyHex = StringEncryptor.keyToHex(classKey)
+
     /** 编译 buildFogSource 生成的类，返回 d(String) 的调用入口。 */
     private fun compileDecryptor(
         applicationId: String = "com.example.app",
         key: IntArray = this.key,
         seed: Int = 7,
         variants: Int = 1,
+        keyType: String = classType,
     ): (String) -> String {
         val compiler = ToolProvider.getSystemJavaCompiler()
             ?: error("需要 JDK 编译器（测试必须在 JDK 而非 JRE 下运行）")
-        val source = StringEncryptor.buildFogSource(applicationId, key, seed, variants)
+        val source = StringEncryptor.buildFogSource(applicationId, seed, variants)
         val className = StringEncryptor.fogClassName(seed)
         val packagePath = StringEncryptor.fogPackagePrefix(applicationId)
         val dir = createTempDirectory("fog-strength").toFile()
@@ -48,7 +54,8 @@ class StringFogStrengthTest {
             // 入口名按密文算，与生成端同一个函数——变体模式下不能写死 "d"。
             return { cipher ->
                 val name = StringEncryptor.decryptMethodName(cipher, variants)
-                clazz.getMethod(name, String::class.java).invoke(null, cipher) as String
+                clazz.getMethod(name, String::class.java, String::class.java)
+                    .invoke(null, cipher, StringEncryptor.keyToHex(StringEncryptor.classKey(key, keyType))) as String
             }
         } finally {
             dir.deleteRecursively()
@@ -65,7 +72,7 @@ class StringFogStrengthTest {
             "中文明文也要能还原",
             "a".repeat(200),
         ).forEach { plain ->
-            assertEquals("round-trip failed: $plain", plain, d(StringEncryptor.encrypt(plain, key)))
+            assertEquals("round-trip failed: $plain", plain, d(StringEncryptor.encrypt(plain, classKey)))
         }
     }
 
@@ -78,7 +85,7 @@ class StringFogStrengthTest {
     @Test
     fun cipherIsNotSelfDecryptable() {
         val plain = "molt-acceptance"
-        val cipher = StringEncryptor.encrypt(plain, key)
+        val cipher = StringEncryptor.encrypt(plain, classKey)
 
         val wrongKey = StringEncryptor.deriveKey(999)
         val dWrong = compileDecryptor(key = wrongKey)
@@ -101,7 +108,7 @@ class StringFogStrengthTest {
     fun tamperingOneCiphertextByteBreaksDecryption() {
         val d = compileDecryptor()
         val plain = "molt-acceptance-string-0123456789"
-        val cipher = StringEncryptor.encrypt(plain, key)
+        val cipher = StringEncryptor.encrypt(plain, classKey)
         val chars = cipher.toCharArray()
         chars[6] = (chars[6].code xor 0x01).toChar()
 
@@ -114,54 +121,68 @@ class StringFogStrengthTest {
         val plain = "dedup-me"
         assertEquals(
             "相同明文应产出相同密文以保留字符串池去重",
-            StringEncryptor.encrypt(plain, key),
-            StringEncryptor.encrypt(plain, key),
+            StringEncryptor.encrypt(plain, classKey),
+            StringEncryptor.encrypt(plain, classKey),
         )
     }
 
     @Test
     fun differentPlaintextYieldsDifferentCiphertext() {
         assertFalse(
-            StringEncryptor.encrypt("alpha", key) == StringEncryptor.encrypt("bravo", key),
+            StringEncryptor.encrypt("alpha", classKey) == StringEncryptor.encrypt("bravo", classKey),
         )
     }
 
     /**
-     * 密钥必须**不**以可直接使用的形式出现在生成的源码里。
+     * 生成的源码里没有任何密钥材料：主密钥不进 dex，Fog 只接受调用点传入的类 key。
      *
-     * 这是第二步（密钥隐藏）的核心断言：拆成 A/B/C 三段后，任何一段单独拿出来都不是
-     * 真实 key，还原需要理解 `rotateLeft(A ^ B, C)` 的组合逻辑。
+     * 改造前这里断言 A/B/C 三段；P0+P1 之后整体取消——类 key 是 KDF(主密钥, 类名)
+     * 的派生值，以 32 位 hex 常量出现在调用点，Fog 类本身与密钥无关。
      */
     @Test
-    fun generatedSourceDoesNotContainRawKey() {
-        val source = StringEncryptor.buildFogSource("com.example.app", key, 7)
+    fun generatedSourceDoesNotContainAnyKey() {
+        val source = StringEncryptor.buildFogSource("com.example.app", 7)
 
-        assertTrue("应声明 A 段", source.contains("private static final int[] A ="))
-        assertTrue("应声明 B 段", source.contains("private static final int[] B ="))
-        assertTrue("应声明 C 段", source.contains("private static final byte[] C ="))
-        assertTrue("应在调用时组合", source.contains("Integer.rotateLeft(A[0] ^ B[0], C[0] & 31)"))
+        assertFalse("不应再内嵌 A/B/C 密钥数组", source.contains("private static final int[] A ="))
+        assertFalse("不应有静态 KEY 字段", source.contains("private static final byte[] KEY ="))
+        assertTrue("入口应接受调用点传入的类 key", source.contains("public static String d(String s, String kh)"))
+        assertTrue("应把 hex key 展开", source.contains("private static byte[] key256(String kh)"))
+        assertFalse("源码不应包含任何密钥 hex", source.contains(classKeyHex) || source.contains(StringEncryptor.keyToHex(key)))
+    }
 
-        // 关键：源码里不该出现完整 key。用 16 进制形态的词元逐个核对。
-        val rawKeyTokens = key.map { it.toString() }
+    /**
+     * 每类一份 key：KDF(主密钥, 类名)。拿到一个类的 key 推不出别的类，也推不出主密钥。
+     */
+    @Test
+    fun perClassKeysAreCompartmentalized() {
+        val otherKey = StringEncryptor.classKey(key, "com/example/Other")
+        assertEquals(4, otherKey.size)
+        assertFalse("不同类应得到不同 key", classKey.contentEquals(otherKey))
+        assertFalse("派生 key 不应等于主密钥", classKeyHex == StringEncryptor.keyToHex(key))
+
+        // 同一个解密器（Fog）只按调用点传入的 key 解；换成别的类的 key 就解不出。
+        val cipher = StringEncryptor.encrypt("per-class secret", classKey)
+        assertEquals("同一类 key 应能解密", "per-class secret", compileDecryptor()(cipher))
         assertFalse(
-            "生成的源码不应包含完整 key 数组：${rawKeyTokens.joinToString()}",
-            source.contains(rawKeyTokens.joinToString(", ")),
+            "别的类的 key 不应解出原文",
+            "per-class secret" == compileDecryptor(keyType = "com/example/Other")(cipher),
         )
+
+        // 同一明文在不同类里密文不同：跨类去重丢失（R4 测量过的代价）。
         assertFalse(
-            "解密体不应再把密文前缀当密钥读取",
-            source.contains("int k0 = chars[0]"),
+            "同一明文在不同类中应产出不同密文",
+            StringEncryptor.encrypt("dedup-me", classKey) == StringEncryptor.encrypt("dedup-me", otherKey),
         )
     }
 
-    /** 不同 seed 产出不同的 A/B/C，但组合出来的 key 必须一致（否则解密失配）。 */
+    /** seed 只影响 Fog 类名/入口命名，不再决定密钥。 */
     @Test
-    fun keySplitIsSeedDependentButRecombinesToSameKey() {
-        val sourceA = StringEncryptor.buildFogSource("com.example.app", key, 7)
-        val sourceB = StringEncryptor.buildFogSource("com.example.app", key, 8)
-        assertFalse("不同 seed 应产出不同的拆分常量", sourceA == sourceB)
+    fun seedOnlyAffectsFogClassNameNotKey() {
+        val sourceA = StringEncryptor.buildFogSource("com.example.app", 7)
+        val sourceB = StringEncryptor.buildFogSource("com.example.app", 8)
+        assertFalse("不同 seed 应产出不同的 Fog 类名", sourceA == sourceB)
 
-        // 两个 seed 各自编译后都必须能解同一份密文。
-        val cipher = StringEncryptor.encrypt("molt-acceptance", key)
+        val cipher = StringEncryptor.encrypt("molt-acceptance", classKey)
         assertEquals("molt-acceptance", compileDecryptor(seed = 7)(cipher))
         assertEquals("molt-acceptance", compileDecryptor(seed = 8)(cipher))
     }
@@ -175,7 +196,7 @@ class StringFogStrengthTest {
     fun decryptVariantsDistributeAcrossEntries() {
         val variants = 4
         val counts = (0 until 400)
-            .map { i -> StringEncryptor.decryptMethodName(StringEncryptor.encrypt("secret value $i", key), variants) }
+            .map { i -> StringEncryptor.decryptMethodName(StringEncryptor.encrypt("secret value $i", classKey), variants) }
             .groupingBy { it }
             .eachCount()
 
@@ -183,7 +204,7 @@ class StringFogStrengthTest {
         val maxShare = counts.values.max() * 100 / 400
         assertTrue("最大占比 $maxShare% 超过 40%——入口分配没起到分散作用", maxShare <= 40)
         assertEquals("variants=1 时必须仍是单入口 d", "d",
-            StringEncryptor.decryptMethodName(StringEncryptor.encrypt("secret value 0", key), 1))
+            StringEncryptor.decryptMethodName(StringEncryptor.encrypt("secret value 0", classKey), 1))
     }
 
     /**
@@ -195,26 +216,26 @@ class StringFogStrengthTest {
     @Test
     fun decryptVariantsShareTheSameNamingFunction() {
         val variants = 4
-        val source = StringEncryptor.buildFogSource("com.example.app", key, 7, variants)
+        val source = StringEncryptor.buildFogSource("com.example.app", 7, variants)
         // 四个入口都要被生成出来。
         (0 until variants).forEach { i ->
-            assertTrue("应生成 d$i", source.contains("public static String d$i(String s)"))
+            assertTrue("应生成 d$i", source.contains("public static String d$i(String s, String kh)"))
         }
 
         // 每个密文算出的入口名，都必须真的存在于生成源码里。
         listOf("alpha", "molt-acceptance", "中文明文", "another_message").forEach { plain ->
-            val cipher = StringEncryptor.encrypt(plain, key)
+            val cipher = StringEncryptor.encrypt(plain, classKey)
             val name = StringEncryptor.decryptMethodName(cipher, variants)
             assertTrue(
                 "入口名 $name 必须存在于生成源码（密文=$plain）",
-                source.contains("public static String $name(String s)"),
+                source.contains("public static String $name(String s, String kh)"),
             )
         }
 
         // 编译后逐个入口验证解密正确——覆盖"名字对但方法体不认这个密文"的情况。
         val d = compileDecryptor(variants = variants)
         listOf("alpha", "molt-acceptance", "中文明文", "another_message").forEach { plain ->
-            val cipher = StringEncryptor.encrypt(plain, key)
+            val cipher = StringEncryptor.encrypt(plain, classKey)
             assertEquals("入口轮换后仍应正确解密", plain, d(cipher))
         }
     }
@@ -222,9 +243,9 @@ class StringFogStrengthTest {
     /** 默认 variants=1 仍生成单一 `d`，不改动旧行为。 */
     @Test
     fun defaultVariantCountKeepsSingleEntryPoint() {
-        val source = StringEncryptor.buildFogSource("com.example.app", key, 7)
-        assertTrue(source.contains("public static String d(String s)"))
-        assertFalse("默认不应生成 d0", source.contains("public static String d0(String s)"))
+        val source = StringEncryptor.buildFogSource("com.example.app", 7)
+        assertTrue(source.contains("public static String d(String s, String kh)"))
+        assertFalse("默认不应生成 d0", source.contains("public static String d0(String s, String kh)"))
     }
 
     /** 短于 4 的密文原样返回（与 d() 的边界保护对齐）。 */

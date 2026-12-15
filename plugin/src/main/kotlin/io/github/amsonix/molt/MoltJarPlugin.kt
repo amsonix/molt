@@ -49,6 +49,18 @@ class MoltJarPlugin : Plugin<Project> {
             skipLoops.set(ext.skipLoops)
             stringEncryptEnabled.set(ext.stringEncryptEnabled)
             decryptVariants.set(ext.decryptVariants)
+            // 主密钥与 seed 解耦：未配置时每次构建随机生成（懒生成一次，避免多次求值出不同 key）。
+            val generatedKey = lazy {
+                io.github.amsonix.molt.internal.transform.StringEncryptor.randomKeyHex().also {
+                    project.logger.warn(
+                        "molt: stringEncrypt.key 未设置——本次构建随机生成 128-bit 字符串加密主密钥" +
+                            "（产物不可复现）；CI 请显式固定 stringEncrypt.key",
+                    )
+                }
+            }
+            keyHex.set(
+                ext.key.map { it.lowercase() }.orElse(project.provider { generatedKey.value }),
+            )
             seed.set(ext.seed)
             projectPackagePrefixes.set(ext.projectPackagePrefixes)
             renameClasses.set(ext.renameClasses)
@@ -94,6 +106,13 @@ abstract class MoltJarExtension @Inject constructor(project: Project) {
      */
     val decryptVariants: Property<Int> =
         project.objects.property(Int::class.java).convention(4)
+
+    /**
+     * 字符串加密主密钥（32 位十六进制 = 16 字节）。不设置时每次构建随机生成（产物不可复现）。
+     * seed 只影响名字/随机化，不再决定密钥。
+     */
+    val key: Property<String> =
+        project.objects.property(String::class.java)
 
     /** 混淆 seed：决定密文 key；同一 seed 可复现。 */
     val seed: Property<Int> = project.objects.property(Int::class.java).convention(7)

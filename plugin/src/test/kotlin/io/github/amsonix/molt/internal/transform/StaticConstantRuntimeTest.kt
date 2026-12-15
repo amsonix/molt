@@ -157,7 +157,7 @@ class StaticConstantRuntimeTest {
         val source = buildString {
             appendLine("package fog;")
             appendLine("public final class F {")
-            appendLine(StringEncryptor.fogDecryptMethodSource(key, seed, 1))
+            appendLine(StringEncryptor.fogDecryptMethodSource(1))
             appendLine("}")
         }
         val dir = Files.createTempDirectory("molt-fog-").toFile()

@@ -38,6 +38,8 @@ internal object JarClassObfuscator {
         val stringEncryptEnabled: Boolean = false,
         /** 解密入口数量；默认 1 保持直调 Config 的老行为，任务侧默认 4。 */
         val decryptVariants: Int = 1,
+        /** 字符串加密主密钥（32 位十六进制）；null 时回退到 seed 派生（仅兼容旧调用）。 */
+        val keyHex: String? = null,
         val seed: Int = 0,
         val projectPackagePrefixes: List<String> = emptyList(),
         val renameClasses: Boolean = false,
@@ -64,7 +66,7 @@ internal object JarClassObfuscator {
         }
 
         // 加密与 helper 编译必须用同一份 key，否则运行时解密失配。
-        val fogKey = StringEncryptor.deriveKey(config.seed)
+        val fogKey = config.keyHex?.let(StringEncryptor::keyFromHex) ?: StringEncryptor.deriveKey(config.seed)
         val encryptConfig = if (config.stringEncryptEnabled) StringEncryptionConfig(
             fogDescriptor = JarStringFog.DESCRIPTOR,
             key = fogKey,
@@ -76,7 +78,7 @@ internal object JarClassObfuscator {
         ) else null
 
         val helperBytes = if (config.stringEncryptEnabled) {
-            JarStringFog.compile(fogKey, config.seed, config.decryptVariants)
+            JarStringFog.compile(config.seed, config.decryptVariants)
         } else null
 
         var classCount = 0

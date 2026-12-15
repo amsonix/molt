@@ -10,6 +10,7 @@ import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
@@ -40,6 +41,11 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
     /** 解密入口数；必须与 Fog 源码生成任务用同一个值（见 [StringEncryptExtension.decryptVariants]）。 */
     @get:Input
     abstract val decryptVariants: Property<Int>
+
+    /** 字符串加密主密钥（32 位十六进制）；未设置时回退到旧的 seed 派生（仅为兼容直接构造的测试）。 */
+    @get:Optional
+    @get:Input
+    abstract val keyHex: Property<String>
 
     @get:Input
     abstract val fogDescriptor: Property<String>
@@ -76,7 +82,7 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
     fun run() {
         val config = StringEncryptionConfig(
             fogDescriptor = fogDescriptor.get(),
-            key = StringEncryptor.deriveKey(seed.get()),
+            key = keyHex.orNull?.let(StringEncryptor::keyFromHex) ?: StringEncryptor.deriveKey(seed.get()),
             encryptableR8Types = emptySet(), // class 层未改名，按原始包名匹配即可
             projectPackagePrefixes = projectPackagePrefixes.getOrElse(emptyList()),
             excludeClassPatterns = excludeClassPatterns.getOrElse(emptyList()),

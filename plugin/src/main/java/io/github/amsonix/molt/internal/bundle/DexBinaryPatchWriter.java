@@ -1,7 +1,5 @@
 package io.github.amsonix.molt.internal.bundle;
 
-import io.github.amsonix.molt.internal.transform.StringEncryptionConfig;
-import io.github.amsonix.molt.internal.transform.StringEncryptor;
 
 import io.github.amsonix.molt.internal.rename.RenameMapping;
 
@@ -49,26 +47,15 @@ final class DexBinaryPatchWriter {
             byte[] input,
             RenameMapping mapping,
             Set<String> publicClassDescriptors,
-            StringEncryptionConfig stringConfig
-    ) throws IOException {
-        return patch(input, mapping, publicClassDescriptors, stringConfig, null, null, null);
-    }
-
-    static byte[] patch(
-            byte[] input,
-            RenameMapping mapping,
-            Set<String> publicClassDescriptors,
-            StringEncryptionConfig stringConfig,
             DexPerturbationConfig dexPerturb
     ) throws IOException {
-        return patch(input, mapping, publicClassDescriptors, stringConfig, dexPerturb, null, null);
+        return patch(input, mapping, publicClassDescriptors, dexPerturb, null, null);
     }
 
     static byte[] patch(
             byte[] input,
             RenameMapping mapping,
             Set<String> publicClassDescriptors,
-            StringEncryptionConfig stringConfig,
             DexPerturbationConfig dexPerturb,
             AssetsEncryptConfig assetsEncrypt,
             BuildLog log
@@ -77,7 +64,6 @@ final class DexBinaryPatchWriter {
                 input,
                 mapping,
                 publicClassDescriptors,
-                stringConfig,
                 dexPerturb,
                 assetsEncrypt,
                 null,
@@ -89,7 +75,6 @@ final class DexBinaryPatchWriter {
             byte[] input,
             RenameMapping mapping,
             Set<String> publicClassDescriptors,
-            StringEncryptionConfig stringConfig,
             DexPerturbationConfig dexPerturb,
             AssetsEncryptConfig assetsEncrypt,
             DexControlFlowConfig controlFlow,
@@ -97,7 +82,6 @@ final class DexBinaryPatchWriter {
     ) throws IOException {
         if (mapping.entries().isEmpty()
                 && publicClassDescriptors.isEmpty()
-                && stringConfig == null
                 && dexPerturb == null
                 && assetsEncrypt == null
                 && controlFlow == null) {
@@ -105,21 +89,9 @@ final class DexBinaryPatchWriter {
         }
 
         DexBackedDexFile dexFile = openDex(input);
-        // 保守降级（竞品同款思路）：字符串加密会为 dex 新增 Fog.d 这一个 method reference；
-        // R8 已把方法数拆到 65535 上限的 dex，再加一个就会让 35c 指令的 16 位 method index
-        // 溢出（writeUshort "out of range: 65536"），整个构建失败。若该 dex 的 method_ids
-        // 已达/超过阈值，跳过它的字符串加密（保留明文 + warning），其余功能照常、其余 dex 照常。
-        if (stringConfig != null && methodIdsAtLimit(input)) {
-            if (log != null) {
-                log.warn("molt: 跳过该 dex 的字符串加密——method_ids 已达 65535 上限" +
-                        "（R8 拆 dex 边界，再加 Fog.d 会溢出；缩小 stringEncrypt 范围可避免）");
-            }
-            stringConfig = null;
-        }
         DexTypeRewriter typeRewriter = new DexTypeRewriter(mapping);
         if (!anyTypeNeedsRewrite(dexFile, typeRewriter)
                 && !containsClassToPublicize(dexFile, publicClassDescriptors)
-                && !containsEncryptableClass(dexFile, stringConfig)
                 && !containsAssetsEncryptableClass(dexFile, assetsEncrypt)
                 && dexPerturb == null
                 && controlFlow == null) {
@@ -150,10 +122,6 @@ final class DexBinaryPatchWriter {
             // dexPerturb 对任意类安全（nop 无副作用），不依赖 stringConfig——单独开启也能生效。
             if (dexPerturb != null) {
                 rewritten = DexPerturber.INSTANCE.rewriteClass(rewritten, dexPerturb);
-            }
-            if (stringConfig != null
-                    && StringEncryptor.INSTANCE.shouldEncryptClass(classDef.getType(), stringConfig)) {
-                rewritten = StringEncryptor.INSTANCE.rewriteClassStrings(rewritten, stringConfig);
             }
             if (assetsEncrypt != null) {
                 rewritten = DexAssetEncryptor.INSTANCE.rewriteClass(rewritten, assetsEncrypt);
@@ -209,21 +177,6 @@ final class DexBinaryPatchWriter {
             }
         }
         return store.getData();
-    }
-
-    private static boolean containsEncryptableClass(
-            DexBackedDexFile dexFile,
-            StringEncryptionConfig stringConfig
-    ) {
-        if (stringConfig == null) {
-            return false;
-        }
-        for (ClassDef classDef : dexFile.getClasses()) {
-            if (StringEncryptor.INSTANCE.shouldEncryptClass(classDef.getType(), stringConfig)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static boolean containsAssetsEncryptableClass(

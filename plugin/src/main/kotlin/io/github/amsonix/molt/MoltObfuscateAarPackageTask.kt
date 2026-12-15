@@ -120,6 +120,11 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
     @get:Input
     abstract val stringEncryptEnabled: Property<Boolean>
 
+    /** 字符串加密主密钥（32 位十六进制）；未设置时回退到旧的 seed 派生。 */
+    @get:Optional
+    @get:Input
+    abstract val keyHex: Property<String>
+
     @get:Input
     abstract val stringEncryptExcludePatterns: ListProperty<String>
 
@@ -759,7 +764,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
             val prefixes = projectPackagePrefixes.get()
             StringEncryptionConfig(
                 fogDescriptor = fogDescriptor.get(),
-                key = StringEncryptor.deriveKey(seed.get()),
+                key = keyHex.orNull?.let(StringEncryptor::keyFromHex) ?: StringEncryptor.deriveKey(seed.get()),
                 encryptableR8Types = StringEncryptConfigFactory.buildEncryptableR8Types(
                     r8MappingFile = null,
                     projectPackagePrefixes = prefixes,

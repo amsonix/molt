@@ -31,8 +31,12 @@ internal class StringEncryptVisitor(
     enabledForClass: Boolean,
 ) : ClassVisitor(ASM9, delegate) {
 
-    private val key = config.key
+    private val masterKey = config.key
     private val decryptVariants = config.decryptVariants
+
+    /** 本类专属 key：KDF(主密钥, 类名)。主密钥不进 dex，dex 里只有这个派生值（以 hex 常量出现在调用点）。 */
+    private var classKey: IntArray = config.key
+    private var classKeyHex: String = ""
 
     /**
      * 本类里**实际被加密**的明文。供"明文泄露自检"使用：门禁必须比对真正的选择集，
@@ -114,6 +118,8 @@ internal class StringEncryptVisitor(
     ) {
         // <clinit> 里的 PUTSTATIC 需要本类名。
         ownerInternalName = name
+        classKey = StringEncryptor.classKey(masterKey, name)
+        classKeyHex = StringEncryptor.keyToHex(classKey)
         super.visit(version, access, name, signature, superName, interfaces)
     }
 
@@ -133,7 +139,7 @@ internal class StringEncryptVisitor(
             && StringEncryptor.shouldEncrypt(value, filterConfig)
         ) {
             // 用独立 nonce 域：产物里"这个密文只可能来自字段初值"，传播检测才成立。
-            val cipher = StringEncryptor.encrypt(value, key, StringEncryptor.CONSTANT_VALUE_DOMAIN)
+            val cipher = StringEncryptor.encrypt(value, classKey, StringEncryptor.CONSTANT_VALUE_DOMAIN)
             encryptedPlaintexts += value
             plaintextCounts.merge(value, 1, Int::plus)
             encryptedConstants += value
@@ -159,7 +165,7 @@ internal class StringEncryptVisitor(
         return object : MethodVisitor(ASM9, mv) {
             override fun visitLdcInsn(value: Any?) {
                 if (value is String && StringEncryptor.shouldEncrypt(value, filterConfig)) {
-                    val cipher = StringEncryptor.encrypt(value, key)
+                    val cipher = StringEncryptor.encrypt(value, classKey)
                     encryptedPlaintexts += value
                     plaintextCounts.merge(value, 1, Int::plus)
                     super.visitLdcInsn(cipher)
@@ -167,11 +173,13 @@ internal class StringEncryptVisitor(
                     val entry = StringEncryptor.decryptMethodName(cipher, decryptVariants)
                     decryptCallsByEntry.merge(entry, 1, Int::plus)
                     plaintextsByEntry.getOrPut(entry) { linkedSetOf() } += cipher
+                    // 第二个参数是本类 key（hex）。主密钥不在 dex 里，一个类的 key 推不出别的类。
+                    super.visitLdcInsn(classKeyHex)
                     super.visitMethodInsn(
                         INVOKESTATIC,
                         fogOwner,
                         entry,
-                        "(Ljava/lang/String;)Ljava/lang/String;",
+                        "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
                         false,
                     )
                 } else {
@@ -207,6 +215,7 @@ internal class StringEncryptVisitor(
         val owner = ownerInternalName ?: return
         for ((fieldName, cipher) in constantTargets) {
             mv.visitLdcInsn(cipher)
+            mv.visitLdcInsn(classKeyHex)
             val entry = StringEncryptor.decryptMethodName(cipher, decryptVariants)
             decryptCallsByEntry.merge(entry, 1, Int::plus)
             plaintextsByEntry.getOrPut(entry) { linkedSetOf() } += cipher
@@ -214,7 +223,7 @@ internal class StringEncryptVisitor(
                 INVOKESTATIC,
                 fogOwner,
                 entry,
-                "(Ljava/lang/String;)Ljava/lang/String;",
+                "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
                 false,
             )
             mv.visitFieldInsn(PUTSTATIC, owner, fieldName, "Ljava/lang/String;")

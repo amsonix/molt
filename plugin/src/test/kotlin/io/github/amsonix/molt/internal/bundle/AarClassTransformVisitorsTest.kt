@@ -305,7 +305,11 @@ class AarClassTransformVisitorsTest {
 
     /** 与 Fog.d 相同的解密逻辑，用于验证密文格式兼容。 */
     private fun fogDecrypt(input: String): String =
-        StringEncryptor.decrypt(input, StringEncryptor.deriveKey(7))
+        StringEncryptor.decrypt(
+            input,
+            // P1：访客按类名派生 key（测试类是 com/example/Secret）。
+            StringEncryptor.classKey(StringEncryptor.deriveKey(7), "com/example/Secret"),
+        )
 
     private companion object {
         // 不能是纯标识符（molt 的 shouldEncrypt 会跳过），带空格与感叹号

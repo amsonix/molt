@@ -207,11 +207,25 @@ internal object MoltObfuscateVariantWiring {
         // 字符串加密迁移到 class 层（R8 前）：让 R8 把新增的 Fog.d method reference
         // 一起纳入 dex 拆分，从根本上避免 post-R8 阶段的 method_ids 65535 溢出。
         // Scope.ALL 覆盖依赖库 class；不在 projectPackagePrefixes 内的直接原样透传。
+        // 字符串加密主密钥：与 seed 解耦（seed 默认 applicationId.hashCode() 是公开的）。
+        // 未配置时每次构建随机生成；要可复现请显式设置 stringEncrypt.key。
+        val stringEncryptKeyHex = if (variantSettings.stringEncryptEnabled) {
+            extension.stringEncrypt.key.orNull?.lowercase()
+                ?: io.github.amsonix.molt.internal.transform.StringEncryptor.randomKeyHex().also {
+                    project.logger.warn(
+                        "molt: stringEncrypt.key 未设置——本次构建随机生成 128-bit 字符串加密主密钥" +
+                            "（产物不可复现）；CI 请显式固定 stringEncrypt.key",
+                    )
+                }
+        } else {
+            null
+        }
         if (variant is ApplicationVariant && variantSettings.stringEncryptEnabled) {
             val strEncTask = project.tasks.register<MoltObfuscateStringEncryptTask>(
                 "moltObfuscateStringEncrypt$capitalized",
             ) {
                 this.seed.set(seed)
+                keyHex.set(stringEncryptKeyHex)
                 fogDescriptor.set(
                     io.github.amsonix.molt.internal.transform.StringEncryptor
                         .fogDescriptor(variantIdentity, seed),

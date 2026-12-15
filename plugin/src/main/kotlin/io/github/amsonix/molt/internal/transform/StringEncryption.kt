@@ -65,6 +65,45 @@ internal object StringEncryptor {
     /** 纯标识符（枚举名、字段名、JSON key 等，保守跳过）。 */
     private val IDENTIFIER = Regex("""^[A-Za-z_$][A-Za-z0-9_$]*$""")
 
+    /**
+     * 字符串加密**主密钥**：32 位十六进制 = 16 字节（128-bit）→ 4 个 key 字。
+     *
+     * 不再从 seed 派生：`seed` 的默认值是 `applicationId.hashCode()`（公开），且只有 32 bit 熵，
+     * A/B/C 的拆分因此只是障眼法。主密钥由 DSL `stringEncrypt.key` 提供；未提供时构建随机生成。
+     * 字序与 [expandKey] 的写出顺序一致（每 4 字节小端打包）。
+     */
+    fun keyFromHex(hex: String): IntArray {
+        val clean = hex.trim().lowercase()
+        require(clean.length == 32 && clean.all { it in "0123456789abcdef" }) {
+            "stringEncrypt.key 必须是 32 位十六进制（16 字节），当前长度=${clean.length}"
+        }
+        return IntArray(4) { i ->
+            var word = 0
+            for (j in 0 until 8) {
+                word = (word shl 4) or Character.digit(clean[i * 8 + j], 16)
+            }
+            Integer.reverseBytes(word)
+        }
+    }
+
+    /** [keyFromHex] 的逆运算：把 4 个 key 字写成 32 位十六进制。 */
+    fun keyToHex(key: IntArray): String = buildString {
+        for (w in key) {
+            var v = w
+            for (j in 0 until 4) {
+                append("%02x".format(v and 0xFF))
+                v = v ushr 8
+            }
+        }
+    }
+
+    /** 每次构建随机生成一个 128-bit 主密钥（未显式配置 `stringEncrypt.key` 时的默认）。 */
+    fun randomKeyHex(): String {
+        val bytes = ByteArray(16)
+        java.security.SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
     fun deriveKey(seed: Int): IntArray {
         val random = SeedRandom.create(seed, "string-fog")
         // 掩码 16 位：与 char 逐位 XOR 后 toChar 截断，否则高位污染导致不可逆。
@@ -101,30 +140,6 @@ internal object StringEncryptor {
      * 使相同明文产出相同密文（保留字符串池去重）的同时，让"只拿到密文"无法解密。
      */
     /**
-     * 把真实密钥拆成三段，使 dex 常量池里**没有**直接可用的 key。
-     *
-     * 还原式：`k[i] = Integer.rotateLeft(A[i] ^ B[i], C[i] & 31)`
-     * 因此生成时先取 `rotateRight(k[i], r)` 作为 `A[i] ^ B[i]` 的目标值，再用随机掩码 `B[i]` 拆开。
-     * 静态 dump 得到三条互不相关的数组，必须理解组合逻辑才能还原——抬高的是"机械复制"的门槛，
-     * 不是密码学强度（PLAN-1.6 §6 已诚实标注）。
-     */
-    private fun splitKey(key: IntArray, seed: Int): Triple<IntArray, IntArray, ByteArray> {
-        val random = SeedRandom.create(seed, "fog-mask")
-        val a = IntArray(key.size)
-        val b = IntArray(key.size)
-        val c = ByteArray(key.size)
-        for (i in key.indices) {
-            val rotate = random.nextInt() and 31
-            val mask = random.nextInt()
-            val combined = Integer.rotateRight(key[i], rotate)
-            a[i] = combined xor mask
-            b[i] = mask
-            c[i] = rotate.toByte()
-        }
-        return Triple(a, b, c)
-    }
-
-    /**
      * 解密入口名。**生成端与调用端必须用同一个函数**，否则会 NoSuchMethodError。
      *
      * 按密文的 hash 分配：相同明文→相同密文→相同入口，行为确定、可复现。
@@ -132,28 +147,42 @@ internal object StringEncryptor {
     fun decryptMethodName(cipher: String, variants: Int): String =
         if (variants <= 1) "d" else "d" + ((cipher.hashCode() and 0x7fffffff) % variants)
 
-    /** 密钥数组声明（所有解密入口共用一份）+ 由 K 导出的 32 字节 ChaCha20 key。 */
-    private fun fogKeyArraysSource(key: IntArray, seed: Int): String {
-        val (a, b, c) = splitKey(key, seed)
-        return """
-            private static final int[] A = {${a.joinToString()}};
-            private static final int[] B = {${b.joinToString()}};
-            private static final byte[] C = {${c.joinToString()}};
-            private static final byte[] KEY = key256();
+    /**
+     * 每类一份独立的 key：KDF(主密钥, 类名) 的前 16 字节。
+     *
+     * 主密钥（[keyFromHex] / `stringEncrypt.key`）只在构建期存在——dex 里只有派生出来的
+     * 各类 key（32 位十六进制常量）。拿到一个类的 key 推不出其它类，也推不出主密钥。
+     */
+    fun classKey(master: IntArray, classType: String): IntArray {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        md.update(keyBytes(master))
+        md.update(classType.toByteArray(Charsets.UTF_8))
+        val digest = md.digest()
+        return IntArray(4) { i ->
+            (digest[i * 4].toInt() and 0xFF) or
+                ((digest[i * 4 + 1].toInt() and 0xFF) shl 8) or
+                ((digest[i * 4 + 2].toInt() and 0xFF) shl 16) or
+                ((digest[i * 4 + 3].toInt() and 0xFF) shl 24)
+        }
+    }
 
-            private static byte[] key256() {
-                int[] k = {
-                    Integer.rotateLeft(A[0] ^ B[0], C[0] & 31),
-                    Integer.rotateLeft(A[1] ^ B[1], C[1] & 31),
-                    Integer.rotateLeft(A[2] ^ B[2], C[2] & 31),
-                    Integer.rotateLeft(A[3] ^ B[3], C[3] & 31),
-                };
+    private fun keyBytes(key: IntArray): ByteArray {
+        val raw = ByteArray(16)
+        for (i in 0..3) {
+            raw[i * 4] = (key[i] and 0xFF).toByte()
+            raw[i * 4 + 1] = ((key[i] ushr 8) and 0xFF).toByte()
+            raw[i * 4 + 2] = ((key[i] ushr 16) and 0xFF).toByte()
+            raw[i * 4 + 3] = ((key[i] ushr 24) and 0xFF).toByte()
+        }
+        return raw
+    }
+
+    /** 生成类里的 `key256(String)`：把调用点传进来的 16 字节 key（hex）SHA-256 成 ChaCha20 key。 */
+    private fun fogKeyHelperSource(): String = """
+            private static byte[] key256(String kh) {
                 byte[] raw = new byte[16];
-                for (int i = 0; i < 4; i++) {
-                    raw[i * 4] = (byte) k[i];
-                    raw[i * 4 + 1] = (byte) (k[i] >>> 8);
-                    raw[i * 4 + 2] = (byte) (k[i] >>> 16);
-                    raw[i * 4 + 3] = (byte) (k[i] >>> 24);
+                for (int i = 0; i < 16; i++) {
+                    raw[i] = (byte) Integer.parseInt(kh.substring(i * 2, i * 2 + 2), 16);
                 }
                 try {
                     return java.security.MessageDigest.getInstance("SHA-256").digest(raw);
@@ -161,18 +190,8 @@ internal object StringEncryptor {
                     throw new RuntimeException(e);
                 }
             }
-        """.trimIndent()
-    }
+    """.trimIndent()
 
-    /**
-     * 一个解密入口的完整实现：ChaCha20 流 + 流式扩散。
-     *
-     * 每个入口带自己的 helper（`qr<后缀>` / `cb<后缀>` / `ks<后缀>`）——共用 helper 会让
-     * "hook 一个入口只拿到 1/N" 失效：hook 共用 block 就能看到所有入口的密文流。
-     *
-     * 密文仍是 `[4-char nonce][chars]`，总长度不变：明文 char 拆成 2 字节，加密后再拼回 char。
-     * 扩散：`c[i] = p[i] ^ ks[i] ^ c[i-1]`（c[-1]=0）——改一个密文字节，后面全崩。
-     */
     private fun fogDecryptMethodSource(methodName: String, suffix: String): String = """
             private static void qr$suffix(int[] x, int a, int b, int c, int d) {
                 x[a] += x[b]; x[d] = Integer.rotateLeft(x[d] ^ x[a], 16);
@@ -217,7 +236,7 @@ internal object StringEncryptor {
                 return out;
             }
 
-            public static String $methodName(String s) {
+            public static String $methodName(String s, String kh) {
                 if (s == null) return null;
                 if (s.length() < 4) return s;
                 int len = s.length() - 4;
@@ -227,7 +246,7 @@ internal object StringEncryptor {
                     in[i * 2] = (byte) c;
                     in[i * 2 + 1] = (byte) (c >>> 8);
                 }
-                byte[] stream = ks$suffix(KEY, s.charAt(0) & 0xFF, s.charAt(1) & 0xFF,
+                byte[] stream = ks$suffix(key256(kh), s.charAt(0) & 0xFF, s.charAt(1) & 0xFF,
                         s.charAt(2) & 0xFF, s.charAt(3) & 0xFF, in.length);
                 byte[] plain = new byte[in.length];
                 int prev = 0;
@@ -245,12 +264,13 @@ internal object StringEncryptor {
     """.trimIndent()
 
     /**
-     * 生成解密类源码片段：数组 + KEY + N 个解密入口（每个入口自带 ChaCha20 helper）。
+     * 生成解密类源码片段：`key256` 帮助方法 + N 个解密入口（每个入口自带 ChaCha20 helper）。
+     * 类里**没有**主密钥：每次调用由调用点传入该类的 key（hex），入口签名 `(String, String)`。
      */
-    fun fogDecryptMethodSource(key: IntArray, seed: Int, variants: Int = 1): String {
+    fun fogDecryptMethodSource(variants: Int = 1): String {
         val names = if (variants <= 1) listOf("d") else (0 until variants).map { "d$it" }
         return buildString {
-            appendLine(fogKeyArraysSource(key, seed))
+            appendLine(fogKeyHelperSource())
             appendLine()
             names.forEachIndexed { index, name ->
                 val suffix = if (variants <= 1) "" else index.toString()
@@ -260,11 +280,11 @@ internal object StringEncryptor {
         }.trimEnd()
     }
 
-    fun buildFogSource(applicationId: String, key: IntArray, seed: Int, variants: Int = 1): String = """
+    fun buildFogSource(applicationId: String, seed: Int, variants: Int = 1): String = """
         package ${fogPackagePrefix(applicationId)};
 
         public final class ${fogClassName(seed)} {
-${fogDecryptMethodSource(key, seed, variants)}
+${fogDecryptMethodSource(variants)}
         }
     """.trimIndent()
 
@@ -287,16 +307,8 @@ ${fogDecryptMethodSource(key, seed, variants)}
     }
 
     /** 32 字节密钥：K（4 个 16-bit）→ 16 字节 → SHA-256。生成端 Java 用同一算式。 */
-    private fun expandKey(key: IntArray): ByteArray {
-        val raw = ByteArray(16)
-        for (i in 0..3) {
-            raw[i * 4] = (key[i] and 0xFF).toByte()
-            raw[i * 4 + 1] = ((key[i] ushr 8) and 0xFF).toByte()
-            raw[i * 4 + 2] = ((key[i] ushr 16) and 0xFF).toByte()
-            raw[i * 4 + 3] = ((key[i] ushr 24) and 0xFF).toByte()
-        }
-        return java.security.MessageDigest.getInstance("SHA-256").digest(raw)
-    }
+    private fun expandKey(key: IntArray): ByteArray =
+        java.security.MessageDigest.getInstance("SHA-256").digest(keyBytes(key))
 
     private fun chachaKeystream(
         key32: ByteArray,
@@ -431,96 +443,6 @@ ${fogDecryptMethodSource(key, seed, variants)}
             return !excluded(dotName, config.excludeClassPatterns)
         }
         return false
-    }
-
-    /** classDef 为 DexRewriter 改写后的（lazy，类型已改名）；只对需加密的类做字符串替换。 */
-    fun rewriteClassStrings(classDef: ClassDef, config: StringEncryptionConfig): ClassDef {
-        val direct = classDef.directMethods.map { rewriteMethod(it, config) }
-        val virtual = classDef.virtualMethods.map { rewriteMethod(it, config) }
-        val withStrings = ImmutableClassDef(
-            classDef.type,
-            classDef.accessFlags,
-            classDef.superclass,
-            classDef.interfaces,
-            classDef.sourceFile,
-            classDef.annotations,
-            classDef.staticFields,
-            classDef.instanceFields,
-            direct,
-            virtual,
-        )
-        // `static final String` 的 ConstantValue 通道**不在这里**：它在 R8 之前的 class 层
-        // （[StringEncryptVisitor.visitField]）处理——初值换密文 + `<clinit>` 还原。
-        // 曾经在这里写过一份 dex 层实现，但这条路径在 12-09 迁到 class 层后就不再被调用
-        // （PostR8ConfigFactory 传 null），单测全绿而产物完全没变化。一条通道只能有一个实现处。
-        return withStrings
-    }
-
-    private fun rewriteMethod(method: Method, config: StringEncryptionConfig): Method {
-        val implementation = method.implementation ?: return method
-        val rewritten = rewriteImplementation(implementation, config) ?: return method
-        return ImmutableMethod(
-            method.definingClass,
-            method.name,
-            method.parameters,
-            method.returnType,
-            method.accessFlags,
-            method.annotations,
-            method.hiddenApiRestrictions,
-            rewritten,
-        )
-    }
-
-    private fun rewriteImplementation(
-        implementation: MethodImplementation,
-        config: StringEncryptionConfig,
-    ): MethodImplementation? {
-        // 用 dexlib2 builder 重写：构造时所有分支/switch/try/debug 偏移都已转为 Label 引用，
-        // 插入指令后 getInstructions()/getTryBlocks() 触发 fixInstructions() 自动重算全部偏移。
-        // 手工拼 Immutable 指令并同步平移偏移的方式（旧实现）会漏掉分支跳转目标，
-        // 导致 "target dex pc 0xXX is not at instruction start" VerifyError。
-        val mmi = MutableMethodImplementation(implementation)
-        val fogMethod = ImmutableMethodReference(
-            config.fogDescriptor,
-            "d",
-            listOf("Ljava/lang/String;"),
-            "Ljava/lang/String;",
-        )
-        var changed = false
-        val instructions = mmi.instructions
-        for (index in instructions.indices.reversed()) {
-            val instruction = instructions[index]
-            if (instruction !is ReferenceInstruction || instruction.reference !is StringReference) continue
-            val string = (instruction.reference as StringReference).string
-            if (!shouldEncrypt(string, config)) continue
-            val register = (instruction as OneRegisterInstruction).registerA
-            mmi.replaceInstruction(
-                index,
-                BuilderInstruction31c(
-                    Opcode.CONST_STRING_JUMBO,
-                    register,
-                    ImmutableStringReference(encrypt(string, config.key)),
-                ),
-            )
-            // INVOKE_STATIC 35c 格式的寄存器只能编码 v0-v15（nibble）；
-            // 原 const-string 寄存器可能 >= v16（16 位编码），此时必须用
-            // invoke-static/range（3rc，short 寄存器），否则写入会报
-            // "Invalid register: v16. Must be between v0 and v15"。
-            if (register < 16) {
-                mmi.addInstruction(
-                    index + 1,
-                    BuilderInstruction35c(Opcode.INVOKE_STATIC, 1, register, 0, 0, 0, 0, fogMethod),
-                )
-            } else {
-                mmi.addInstruction(
-                    index + 1,
-                    BuilderInstruction3rc(Opcode.INVOKE_STATIC_RANGE, register, 1, fogMethod),
-                )
-            }
-            mmi.addInstruction(index + 2, BuilderInstruction11x(Opcode.MOVE_RESULT_OBJECT, register))
-            changed = true
-        }
-        return if (changed) mmi else null
     }
 
     private fun excluded(dotName: String, patterns: List<String>): Boolean =

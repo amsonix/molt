@@ -230,11 +230,13 @@ Post-R8 control-flow obfuscation (unlike `dexPerturb`'s nop injection, this actu
 
 Class-file-stage string encryption (pre-R8, ASM): an `LDC` string is replaced with `LDC`(ciphertext) + `INVOKESTATIC Fog.d`. Only strings in **project packages** (`projectPackagePrefixes`) are encrypted by default; the auto-generated `{applicationId}.shell.fog.Fog` decryption class is kept via generated ProGuard rules. Because this runs **before R8**, the added decrypt calls are included in dex-splitting, so the 65535 method-index limit cannot be hit; the AGP `Scope.ALL` class artifact is used, so dependency classes can be covered as well.
 
-**Ciphertext format: `[4-char nonce][cipher chars]`.** The 4-char prefix is a **nonce** (derived from the seed key, the plaintext hash and the channel domain), not a key — it exists so identical plaintexts produce identical ciphertext and the dex string pool still deduplicates. UTF-16 code units are split into 2 bytes, XORed with a **ChaCha20** stream and chained forward (`c[i] = p[i] ^ ks[i] ^ c[i-1]`, so one flipped byte breaks everything after it), then packed back into chars — total length is unchanged. The key is derived (SHA-256) from the `K` int array inside `Fog`, so **ciphertext alone cannot be decrypted**.
+**Ciphertext format: `[4-char nonce][cipher chars]`.** The 4-char prefix is a **nonce** (derived from the class key, the plaintext hash and the channel domain), not a key. UTF-16 code units are split into 2 bytes, XORed with a **ChaCha20** stream and chained forward (`c[i] = p[i] ^ ks[i] ^ c[i-1]`, so one flipped byte breaks everything after it), then packed back into chars — total length is unchanged. The generated decryptor entry has the signature `dN(String cipher, String classKeyHex)`.
 
-**Key storage.** The decryption key is not stored as one array. It is split into three arrays
-(`A` / `B` / `C`) and recombined at call time via `Integer.rotateLeft(A[i] ^ B[i], C[i] & 31)`,
-so a static dump yields three unrelated arrays that still have to be understood and recombined.
+**Key model (since 12-15).**
+- `stringEncrypt.key` is a 128-bit master key (32 hex chars). **When unset, a random key is generated per build** (with a warning; artifacts are not reproducible). Previously the key was derived from `seed`, whose default is `applicationId.hashCode()` (public), and `deriveKey` only had 4×16-bit entropy — the key was computable from the package name.
+- One key per class: `classKey = SHA-256(masterKey ‖ className)` first 16 bytes. Only class keys enter the dex (as 32-hex-char constants at call sites); **the master key never enters the dex**. One class's key does not reveal another's or the master key.
+- `seed` still drives Fog class names and other randomization, but no longer determines the encryption key.
+- Cost: the same plaintext now yields different ciphertexts in different classes, so **cross-class string-pool dedup is lost** (in-class dedup remains). Measurement tool: `scripts/dedup-cost.py`.
 
 **`static final String` (second channel).** Its `ConstantValue` is encrypted as well: the field
 initial value becomes a ciphertext and is restored at the top of `<clinit>` (`field = Fog.dK("<cipher>")`,
@@ -243,7 +245,7 @@ domain, so a ciphertext found *outside* `<clinit>` means R8 propagated the const
 A probe field with no call sites was verified to have 0 plaintext occurrences in the sample release
 and to decrypt correctly on a real device.
 
-> > The JVM (jar) channel still uses the single-entry `d`; `decryptVariants` is an Android class-layer option.
+> > The JVM (jar) channel also uses per-class keys and `(String, String)` decryptors; `decryptVariants` applies to both channels.
 
 **Self-check.** The build reports how many of the encrypted plaintexts can still be found in
 the final artifact, with a per-class breakdown, and separates the ConstantValue channel: a marked
@@ -252,7 +254,7 @@ outside `<clinit>` means R8 propagated the constant. A non-zero plaintext count 
 *coverage loss* (the same literal also occurs in classes outside the encrypted scope), not a broken
 cipher. `molt.failOnConstantValueLeak=true` turns the two channel-level findings into a build failure.
 
-**What this buys and what it does not.** It defeats `strings` / grep / bulk offline decryption without the key. It is **not** cryptography-grade: the `K` array is still in the dex (retrievable by dumping it), and anyone who extracts it can decrypt everything. Treat it as anti-grep, not as encryption against a determined analyst. Stronger options (key hiding across classes, white-box) are tracked in `PLAN-1.6` §6.
+**What this buys and what it does not.** It defeats `strings` / grep / bulk offline decryption without a targeted search. It is **not** cryptography-grade: the master key is absent from the dex, but every class's key constant and the decryptor are in the dex — a targeted analyst who extracts them can still decrypt. Treat it as anti-grep plus per-class isolation, not as encryption against a determined analyst. White-box and native approaches are explicitly out of scope (see `PLAN-1.6` §6).
 
 **Safety filters (built-in):** class-name FQCNs, dex descriptors (`L...;`), identifiers, and strings containing `/` (paths / URLs) are never encrypted, so reflection / Intent component names keep working. Iterate with `keepStrings` on real apps and verify at runtime.
 
