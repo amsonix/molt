@@ -75,7 +75,8 @@ internal object JunkConfigResolver {
             packageCount = variantPackageCount ?: preset.packageCount,
             classCount = variantClassCount ?: preset.classCount,
             methodsPerClass = variantMethodsPerClass ?: preset.methodsPerClass,
-            activityCountPerPackage = variantActivityCountPerPackage ?: preset.activityCountPerPackage,
+            // Activity 数量是独立于 utility profile 的开关；预设只控制 package/class/method 数量。
+            activityCountPerPackage = variantActivityCountPerPackage ?: globalActivityCountPerPackage,
             excludeActivityJavaFile = variantExcludeActivityJavaFile ?: globalExcludeActivityJavaFile,
             mergeJunkManifest = variantMergeJunkManifest ?: globalMergeJunkManifest,
             resPrefix = variantResPrefix?.takeIf { it.isNotBlank() } ?: globalResPrefix,

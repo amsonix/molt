@@ -15,7 +15,7 @@ class JunkConfigResolverTest {
             globalPackageCount = 99,
             globalClassCount = 99,
             globalMethodsPerClass = 99,
-            globalActivityCountPerPackage = 99,
+            globalActivityCountPerPackage = 0,
             globalExcludeActivityJavaFile = false,
             globalMergeJunkManifest = false,
             globalResPrefix = "junk_",
@@ -25,6 +25,26 @@ class JunkConfigResolverTest {
         assertEquals(30, resolved.classCount)
         assertEquals(8, resolved.methodsPerClass)
         assertEquals(0, resolved.activityCountPerPackage)
+    }
+
+    @Test
+    fun resolve_lightProfileKeepsExplicitActivityCount() {
+        val resolved = JunkConfigResolver.resolve(
+            globalEnabled = true,
+            globalProfile = "light",
+            globalPackageCount = 5,
+            globalClassCount = 30,
+            globalMethodsPerClass = 8,
+            globalActivityCountPerPackage = 2,
+            globalExcludeActivityJavaFile = false,
+            globalMergeJunkManifest = true,
+            globalResPrefix = "junk_",
+            globalPackagePrefix = "com.example.junk",
+        )
+        assertEquals(5, resolved.packageCount)
+        assertEquals(30, resolved.classCount)
+        assertEquals(2, resolved.activityCountPerPackage)
+        assertTrue(resolved.mergeJunkManifest)
     }
 
     @Test

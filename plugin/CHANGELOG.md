@@ -72,6 +72,12 @@
 
 ### Fixed
 
+- **`junkCode.activityCountPerPackage` is no longer ignored with preset profiles.** The resolver
+  used the preset's zero count instead of an explicit activity count, so `light` / `medium` /
+  `heavy` builds silently generated no junk Activities or manifest entries. Real-project
+  full-feature validation caught this; F04 now also asserts the generated manifest contains
+  `<activity>`, so an empty manifest cannot pass again.
+
 - **AAR package channel call sites now match the generated Fog helper's decrypt variants.** The
   AAR package task previously rewrote string call sites to `d(...)` while the Fog helper generated
   by the library's compile-time task has `d0..dN-1` (default 4), so any AAR string decryption would

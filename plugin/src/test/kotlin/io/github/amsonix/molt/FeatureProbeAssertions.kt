@@ -143,9 +143,14 @@ object FeatureProbeAssertions {
         val junkKeep = File(root, "app/build/molt/molt-junk-keep.pro")
         assertTrue("junk keep rules should be generated", junkKeep.isFile)
         val junkManifest = File(root, "app/build/generated/molt/googleRelease/junk/AndroidManifest.xml")
+        assertTrue("junk manifest should be generated for activity junk", junkManifest.isFile)
         assertTrue(
-            "junk manifest should be generated for activity junk",
-            junkManifest.isFile || buildOutput.contains("moltObfuscateJunkCodeGoogleRelease"),
+            "junk manifest should declare generated activities; actual=${junkManifest.readText().take(300)}",
+            junkManifest.readText().contains("<activity"),
+        )
+        assertTrue(
+            "junk code task should have run: build output missing moltObfuscateJunkCodeGoogleRelease",
+            buildOutput.contains("moltObfuscateJunkCodeGoogleRelease"),
         )
     }
 

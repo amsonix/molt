@@ -82,7 +82,7 @@ Preset = 在 `AgpTestFixture.writeFixture` 之上的 **声明式覆盖**（`Feat
 |------------|----------|
 | F01-overlay-rename | generated res 中 `google.xml` 被 rename；`base.xml` 因 keep 保留 |
 | F02-overlay-images | overlay 日志 / 图片 hash 变化 |
-| F04-junk-activity | merged manifest 含 junk Activity；DEX 含 junk 类 |
+| F04-junk-activity | merged manifest 含 junk Activity；DEX 含 junk 类；生成的 junk `AndroidManifest.xml` 非空且含 `<activity>` |
 | F05/F06 default 基线 | task SUCCESS + 产物存在（APK/AAB transform 对照基线） |
 | F07/F08 arsc-* | `resources-mapping.txt` 非空；mode 特定 entry |
 | F09-rename-apk | 合成 mapping 存在；组件改名落地 APK |
