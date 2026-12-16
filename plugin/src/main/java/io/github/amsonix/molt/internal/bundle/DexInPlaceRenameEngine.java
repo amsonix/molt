@@ -4,6 +4,7 @@ import io.github.amsonix.molt.internal.transform.StringEncryptionConfig;
 
 import io.github.amsonix.molt.internal.rename.RenameMapping;
 
+import org.jf.dexlib2.analysis.ClassPath;
 import org.jf.dexlib2.dexbacked.DexBackedDexFile;
 import org.jf.dexlib2.iface.ClassDef;
 import org.jf.dexlib2.iface.DexFile;
@@ -13,6 +14,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import io.github.amsonix.molt.internal.util.BuildLog;
 
@@ -65,6 +67,23 @@ public final class DexInPlaceRenameEngine {
             dexFiles.add(openDex(dexBytes));
         }
         return DexSyntheticCompanionExtender.extendGlobal(dexFiles, mapping);
+    }
+
+    /**
+     * Build a type-analysis class table over all dex files. Used by D1 flatten
+     * verification so references to classes in other dex files do not degrade to
+     * unknown types.
+     */
+    public static ClassPath buildTypeClassPath(
+            List<byte[]> dexBytesList,
+            RenameMapping mapping,
+            Set<String> publicClassDescriptors
+    ) throws IOException {
+        List<DexFile> dexFiles = new ArrayList<>(dexBytesList.size());
+        for (byte[] dexBytes : dexBytesList) {
+            dexFiles.add(openDex(dexBytes));
+        }
+        return new ClassPath(new DexMappedClassProvider(dexFiles, mapping, publicClassDescriptors));
     }
 
     public static byte[] remapBytes(byte[] input, RenameMapping mapping) throws IOException {
@@ -129,6 +148,21 @@ public final class DexInPlaceRenameEngine {
             DexControlFlowConfig controlFlow,
             BuildLog log
     ) throws IOException {
+        return remapBytes(input, mapping, rewritePlan, stringConfig, dexPerturb, assetsEncrypt,
+                controlFlow, log, null);
+    }
+
+    public static byte[] remapBytes(
+            byte[] input,
+            RenameMapping mapping,
+            DexRewritePlan rewritePlan,
+            StringEncryptionConfig stringConfig,
+            DexPerturbationConfig dexPerturb,
+            AssetsEncryptConfig assetsEncrypt,
+            DexControlFlowConfig controlFlow,
+            BuildLog log,
+            ClassPath flattenTypePath
+    ) throws IOException {
         boolean needsRename = !mapping.entries().isEmpty();
         boolean needsEncrypt = stringConfig != null;
         boolean needsPerturb = dexPerturb != null;
@@ -152,7 +186,8 @@ public final class DexInPlaceRenameEngine {
                 dexPerturb,
                 assetsEncrypt,
                 controlFlow,
-                log
+                log,
+                flattenTypePath
         );
     }
 

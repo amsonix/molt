@@ -97,6 +97,25 @@ internal object ZipPostR8RenameProcessor {
         } else {
             null
         }
+        val globalTypeClassPath = if (
+            dexWorkEnabled && dexRewritePlan != null && config.controlFlow?.flattenEnabled == true
+        ) {
+            try {
+                DexInPlaceRenameEngine.buildTypeClassPath(
+                    dexEntries.values.toList(),
+                    dexRewritePlan.mapping,
+                    dexRewritePlan.publicClassDescriptors,
+                )
+            } catch (e: Exception) {
+                config.onWarning(
+                    "molt: 无法构建跨 DEX 的类型分析上下文，将在每个 DEX 内回退到局部类型表: " +
+                        (e.message ?: e.javaClass.simpleName),
+                )
+                null
+            }
+        } else {
+            null
+        }
         val patchedDexEntries = if (dexWorkEnabled && dexRewritePlan != null) {
             dexEntries.mapValues { (_, bytes) ->
                 DexInPlaceRenameEngine.remapBytes(
@@ -108,6 +127,7 @@ internal object ZipPostR8RenameProcessor {
                     config.assetsEncrypt,
                     config.controlFlow,
                     buildLogOf(info = config.onInfo, warn = config.onWarning),
+                    globalTypeClassPath,
                 )
             }
         } else {

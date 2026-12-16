@@ -28,7 +28,7 @@
 
 ## 2. 1.7.0 主轴：DEX 层 flatten
 
-详细设计见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)；D0 真实工程基线已采集（282,592 attempted / 3,969 flattened / 106,888 mixed-register-kinds 跳过），见设计文档 §9。D1 第一切片已落地（dexlib2 MethodAnalyzer 前后读取类型比较，sample 3/18 成功），见设计文档 §10；真实工程 D1 复测、全 dex 类型表与活跃性分析仍待补。
+详细设计见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)；D0 真实工程基线已采集（282,592 attempted / 3,969 flattened / 106,888 mixed-register-kinds 跳过），见设计文档 §9。D1 第一切片已落地（dexlib2 MethodAnalyzer 前后读取类型比较 + 跨 dex 类型表，sample 3/18 成功），见设计文档 §10；真实工程 D1 复测与活跃性分析仍待补。
 
 ### 2.1 当前状态
 

@@ -85,6 +85,19 @@ final class DexBinaryPatchWriter {
             DexControlFlowConfig controlFlow,
             BuildLog log
     ) throws IOException {
+        return patch(input, mapping, publicClassDescriptors, dexPerturb, assetsEncrypt, controlFlow, log, null);
+    }
+
+    static byte[] patch(
+            byte[] input,
+            RenameMapping mapping,
+            Set<String> publicClassDescriptors,
+            DexPerturbationConfig dexPerturb,
+            AssetsEncryptConfig assetsEncrypt,
+            DexControlFlowConfig controlFlow,
+            BuildLog log,
+            ClassPath flattenTypePath
+    ) throws IOException {
         if (mapping.entries().isEmpty()
                 && publicClassDescriptors.isEmpty()
                 && dexPerturb == null
@@ -132,8 +145,7 @@ final class DexBinaryPatchWriter {
             }
             renamedClasses.add(rewritten);
         }
-        ClassPath flattenTypePath = null;
-        if (controlFlow != null && controlFlow.getFlattenEnabled()) {
+        if (flattenTypePath == null && controlFlow != null && controlFlow.getFlattenEnabled()) {
             try {
                 flattenTypePath = new ClassPath(new DexTypeClassProvider(renamedClasses));
             } catch (IOException | RuntimeException e) {

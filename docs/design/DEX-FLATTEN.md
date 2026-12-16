@@ -112,9 +112,9 @@ DEX method
 **D1 第一切片实现状态（2026-12-16）**：没有从零写类型格，而是复用 dexlib2 2.5.2 的
 `MethodAnalyzer` + `ClassPath` 做前后两次类型推导：对平坦化候选，逐条比较每个**原始指令**
 在平坦化前后的读取寄存器类型；任何读取寄存器变成 Conflicted/类型改变，或新插入的
-dispatcher 读取了非 narrow-integer 类型，整方法 skip。当前 ClassPath 只来自本 dex 的
-类型表（跨 dex 是 unknown type），也还没有活跃性/寄存器分裂；因此这是保守的第一切片，
-不是完备的 ART verifier 等价物。实现与 sample 数据见 §10。
+dispatcher 读取了非 narrow-integer 类型，整方法 skip。类型表由所有 dex 的 class 懒加载构建
+（`DexMappedClassProvider`，跨 dex superclass/interface 可解析）；仍没有活跃性/寄存器分裂，
+因此这是保守的第一切片，不是完备的 ART verifier 等价物。实现与 sample 数据见 §10。
 
 ### 4.3 覆盖率工程
 
@@ -205,7 +205,7 @@ dispatcher 读取了非 narrow-integer 类型，整方法 skip。当前 ClassPat
 | 阶段 | 目标 | 退出条件 |
 |---|---|---|
 | D0 基线（已完成） | 打开内部 flatten；sample + 真实工程统计候选/跳过/耗时 | 2026-12-16 得到独立于 class CFF 的基线，见 §9 |
-| D1 类型引擎（第一切片） | verifier 类型/活跃性分析、冲突定位、替换粗守卫 | dexlib2 MethodAnalyzer 前后类型比较 + 粗守卫的验证器路径；真实工程复测与活跃性/全 dex 类型表仍待补 |
+| D1 类型引擎（第一切片） | verifier 类型/活跃性分析、冲突定位、替换粗守卫 | dexlib2 MethodAnalyzer 前后类型比较 + 跨 dex ClassPath + 粗守卫的验证器路径；真实工程复测与活跃性仍待补 |
 | D2 覆盖 | 按真实跳过分布支持 try/catch/switch/throw 等 | 覆盖率提升有数据；失败回退无半成品 |
 | D3 dispatcher | packed/sparse switch、state 编码、行号/异常表规则 | 真机全绿；构建/运行基线可接受 |
 | D4 验收 | stress corpus、两台真机、真实工程 full-feature、性能/强度指标 | 1.7.0 发布门槛通过 |
@@ -287,9 +287,11 @@ dispatcher 读取了非 narrow-integer 类型，整方法 skip。当前 ClassPat
   平坦化候选各做一次类型分析；按原始指令顺序映射，比较每条原始指令的 opcode、
   读取寄存器集合和读取寄存器类型。读取类型改变、读取到 `Conflict`、或新插入的 dispatcher
   读取非 narrow-integer 类型，均返回 skip。
-- 生产路径在 `DexBinaryPatchWriter` 中从本 dex 的 post-rename 类型表构建 `ClassPath`，
-  传入 `DexControlFlow`；只有存在类型验证器时才绕过旧的 `mixed-register-kinds`。
-  没有 `ClassPath` 时仍走旧粗守卫；验证器要求无法满足时按 skip 计数，不产出半成品。
+- 生产路径在 `DexBinaryPatchWriter` 中从本 dex 的 post-rename 类型表构建局部 `ClassPath`；
+  `ZipPostR8RenameProcessor` 在 flatten 开启时另建跨全部 dex 的 `DexMappedClassProvider`，
+  按统一 mapping/publicize 懒加载类型，传入每个 DEX 的 rewrite。只有存在类型验证器时
+  才绕过旧的 `mixed-register-kinds`；没有 `ClassPath` 时仍走旧粗守卫；验证器要求无法满足时
+  按 skip 计数，不产出半成品。
 - `single-block` 从 failed 改成 skip；不再把不适用方法算进失败率。
 - 修复 `DexRegisterRemapper` 对普通 `goto`（10t/20t/30t）的丢失问题；此前这些形态会让含 goto
   的方法在扩容分支直接退化为 `no-free-register`。
@@ -311,12 +313,13 @@ dispatcher 读取了非 narrow-integer 类型，整方法 skip。当前 ClassPat
   新验证器允许平坦化。
 - 新增危险例：String 引用沿 dispatcher 合并到 `return v0`，验证器以 `type-conflict` 拒绝。
 - 无验证器路径仍保留旧 `mixed-register-kinds` 行为；`single-block` 统计归 skip。
-- 完整单元测试：468 通过 / 0 失败 / 14 skipped；新增用例覆盖 goto 扩容、类型安全/不安全形态和统计语义。
+- 完整单元测试：469 通过 / 0 失败 / 14 skipped；新增用例覆盖 goto 扩容、类型安全/不安全形态、
+  统计语义以及跨 dex superclass 映射解析。
 - 本轮设备不可用，未做 ART 真机复验。
 
 ### 尚缺
 
-1. 跨 dex 类型表：当前 `ClassPath` 只包含本 dex，跨 dex 引用会退化为 unknown；
-2. 活跃性分析、真正的死寄存器识别和寄存器分裂；
+1. 活跃性分析、真正的死寄存器识别和寄存器分裂；
+2. 外部框架类（不在 dex 中）的类型层次；当前仍按 unknown 类型保守处理；
 3. 真实工程 full-feature D1 复测与两台真机 ART 验证；
 4. type-conflict 的可审计详情（目前统计只保留类别，明细未进入日志）。
