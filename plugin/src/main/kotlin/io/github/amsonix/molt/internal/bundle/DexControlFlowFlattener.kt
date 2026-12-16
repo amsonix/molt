@@ -49,8 +49,9 @@ import org.jf.dexlib2.builder.instruction.BuilderInstruction22t
  * **安全**：候选必须由 [DexFlattenTypeVerifier] 验证；没有类型分析上下文时不回退旧粗
  * 守卫，而是按 `type-analysis-failed` 跳过。验证器之外还有保守准入守卫（见其 KDoc）。
  *
- * **跳过**：构造器、try/catch、monitor、switch、fill-array-data、throw、过大/块过多，以及
- * 任何无法证明安全的形态。任何一步异常都回退到原方法，绝不产出半成品。
+ * **跳过**：构造器、try/catch、monitor、switch、fill-array-data、过大/块过多，以及
+ * 任何无法证明安全的形态（普通 throw 已作为终端指令支持）。任何一步异常都回退到
+ * 原方法，绝不产出半成品。
  */
 internal object DexControlFlowFlattener {
 
@@ -132,7 +133,9 @@ internal object DexControlFlowFlattener {
                 Opcode.MONITOR_ENTER, Opcode.MONITOR_EXIT -> return safeNoOp(impl, "monitor")
                 Opcode.PACKED_SWITCH, Opcode.SPARSE_SWITCH -> return safeNoOp(impl, "switch")
                 Opcode.FILL_ARRAY_DATA -> return safeNoOp(impl, "fill-array-data")
-                Opcode.THROW -> return safeNoOp(impl, "throw")
+                // Throw is a terminal instruction, like return. It has no successor and no
+                // exception table (try/catch methods are skipped), so it does not need
+                // special dispatch handling; the type verifier still gates the result.
                 else -> Unit
             }
             // 只支持能安全重定位的跳转形态。
@@ -197,6 +200,16 @@ internal object DexControlFlowFlattener {
      * 只在真正产生候选方法时做类型验证；返回未改动的结果时（blocks == 0）无需验证。
      * 验证失败必须是 skip，不是 failed。
      */
+    private fun typeConflictCategory(reason: String): String = when {
+        reason.startsWith("register-family-mix") -> "family-mix"
+        reason.startsWith("reference-family-mix") -> "reference-mix"
+        reason.startsWith("constant-precision") -> "constant-precision"
+        reason.startsWith("base-conflict") -> "base-conflict"
+        reason.startsWith("opcode-shape") || reason.startsWith("read-shape") ||
+            reason.startsWith("write-shape") -> "register-shape"
+        else -> "type-analysis"
+    }
+
     private fun verifyCandidate(
         method: Method,
         originalImpl: MethodImplementation,
@@ -208,10 +221,10 @@ internal object DexControlFlowFlattener {
         if (verifier == null || result !is SafeFlattenResult.Ok || result.blocks == 0) return result
         if (originalIndexMap == null) return safeNoOp(originalImpl, "type-analysis-failed")
         val candidate = methodWithImplementation(method, result.implementation)
-        return when (verifier.verify(method, candidate, originalIndexMap, registerOffset)) {
+        return when (val verification = verifier.verify(method, candidate, originalIndexMap, registerOffset)) {
             DexFlattenTypeVerifier.Result.Safe -> result
             is DexFlattenTypeVerifier.Result.Conflict ->
-                safeNoOp(originalImpl, "type-conflict")
+                safeNoOp(originalImpl, "type-conflict:${typeConflictCategory(verification.reason)}")
             is DexFlattenTypeVerifier.Result.Unsupported ->
                 safeNoOp(originalImpl, "type-analysis-failed")
         }

@@ -73,6 +73,20 @@ class DexControlFlowFlattenerTest {
         ImmutableMethodImplementation(2, instructions, emptyList(), emptyList()),
     )
 
+    private fun throwMethod(instructions: List<Instruction>): Method = ImmutableMethod(
+        "Lfixture/Probe;",
+        "probe",
+        listOf(
+            ImmutableMethodParameter("I", null, null),
+            ImmutableMethodParameter("Ljava/lang/Throwable;", null, null),
+        ),
+        "V",
+        AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+        null,
+        null,
+        ImmutableMethodImplementation(3, instructions, emptyList(), emptyList()),
+    )
+
     private fun flatten(method: Method) = DexControlFlowFlattener.flatten(method, config)
 
     @Test
@@ -256,6 +270,25 @@ class DexControlFlowFlattenerTest {
         assertTrue(result is DexControlFlowFlattener.SafeFlattenResult.Ok)
         assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
         assertEquals("single-block", result.skipReason)
+    }
+
+    /** A plain throw (no try/catch) is terminal and is safe to keep inside flattened code. */
+    @Test
+    fun throwMethodsAreSupported() {
+        val m = throwMethod(
+            listOf(
+                ImmutableInstruction21t(Opcode.IF_EQZ, 1, 3),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+                ImmutableInstruction11x(Opcode.THROW, 2),
+            ),
+        )
+
+        val result = flatten(m)
+
+        assertTrue("throw method should flatten: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue("throw method should have blocks: $result", ok.blocks > 0)
+        assertTrue("flattened throw method should serialize", serialize(m, ok.implementation) > 0)
     }
 
     /**

@@ -106,7 +106,7 @@ class DexFlattenTypeVerifierTest {
 
         assertTrue("unexpected result: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
         assertEquals("unexpected result: $result", 0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
-        assertEquals("unexpected result: $result", "type-conflict", result.skipReason)
+        assertEquals("unexpected result: $result", "type-conflict:family-mix", result.skipReason)
     }
 
     @Test
@@ -129,7 +129,7 @@ class DexFlattenTypeVerifierTest {
 
         assertTrue("unexpected result: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
         assertEquals("unexpected result: $result", 0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
-        assertEquals("unexpected result: $result", "type-conflict", result.skipReason)
+        assertTrue("unexpected result: $result", result.skipReason?.startsWith("type-conflict") == true)
     }
 
     @Test
@@ -209,7 +209,7 @@ class DexFlattenTypeVerifierTest {
 
         assertTrue("float compare conflict must be rejected: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
         assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
-        assertEquals("type-conflict", result.skipReason)
+        assertTrue(result.skipReason?.startsWith("type-conflict") == true)
     }
 
 
