@@ -119,9 +119,12 @@ dispatcher 读取非 narrow-integer / Conflicted 类型，整方法 skip。类�
 生产路径还叠加了一层保守准入：同一寄存器不得跨 int/float/long-lo/long-hi/double-lo/double-hi/ref
 类型族、不得出现多个不同引用类型，且“有数值常量定义 + 有非恒定定义/参数”的寄存器在 float/wide
 使用点必须避免。它还要求 state 寄存器避开方法参数和 wide 高半；dispatcher 只检查确实被原始分支
-引用的块（入口块 0 仅在原始分支指向它时加入）。这些规则把覆盖率压得较低（真实工程安全口径为
-4,576 个方法），但当前离线可用的 ART-safe 第一切片就是这个保守集合；下一阶段应优先恢复精确
-常量/框架类层次分析，而不是放宽这些守卫。实现与真机数据见 §10。
+引用的块（入口块 0 仅在原始分支指向它时加入）。改写完成后还必须把 dispatcher 的入口标签重绑定到
+最终块入口（GOTO 起始块要指向新插入的 state 赋值），并用 `MethodLocation` 而不是旧指令对象追踪
+被 dexlib2 自动加宽的分支。最终构建在真实工程上同时通过了全类 ART verify 和冷启动/首屏运行。
+这些规则把覆盖率压得较低（真实工程安全口径为 4,576 个方法），但当前离线可用的 ART-safe 第一切片
+就是这个保守集合；下一阶段应优先恢复精确常量/框架类层次分析，而不是放宽这些守卫。实现与真机
+数据见 §10。
 
 ### 4.3 覆盖率工程
 
@@ -212,7 +215,7 @@ dispatcher 读取非 narrow-integer / Conflicted 类型，整方法 skip。类�
 | 阶段 | 目标 | 退出条件 |
 |---|---|---|
 | D0 基线（已完成） | 打开内部 flatten；sample + 真实工程统计候选/跳过/耗时 | 2026-12-16 得到独立于 class CFF 的基线，见 §9 |
-| D1 类型引擎（安全第一切片） | verifier 类型/活跃性分析、冲突定位、替换粗守卫 | dexlib2 前后读写类型比较 + 跨 dex ClassPath + 保守准入守卫；真实工程 APK 启动与全类 ART verify 通过，安全口径 4,576 方法；精确常量/框架类层次、活跃性、AAB/第二设备仍待补 |
+| D1 类型引擎（安全第一切片） | verifier 类型/活跃性分析、冲突定位、替换粗守卫 | dexlib2 前后读写类型比较 + 跨 dex ClassPath + 保守准入守卫；真实工程 APK 冷启动/首屏与全类 ART verify 通过，安全口径 4,576 方法；运行期暴露的 dispatcher 标签循环已修复；精确常量/框架类层次、活跃性、AAB/第二设备仍待补 |
 | D2 覆盖 | 按真实跳过分布支持 try/catch/switch/throw 等 | 覆盖率提升有数据；失败回退无半成品 |
 | D3 dispatcher | packed/sparse switch、state 编码、行号/异常表规则 | 真机全绿；构建/运行基线可接受 |
 | D4 验收 | stress corpus、两台真机、真实工程 full-feature、性能/强度指标 | 1.7.0 发布门槛通过 |
@@ -288,9 +291,11 @@ dispatcher 读取非 narrow-integer / Conflicted 类型，整方法 skip。类�
 
 ## 10. D1 安全切片（2026-12-16）
 
-> 本轮结论：D1 已从“只靠 sample/单测”推进到真实工程 full-feature APK 的真机启动和全类 ART 验证通过。
-> 但这个安全结果以严格准入为代价；中间构建曾达到约 2.4 万–4 万成功，均被 ART 找出新的 VerifyError。
-> 最终安全口径下真实工程成功 4,576 个方法，仍保持 opt-in。
+> 本轮结论：D1 已从“只靠 sample/单测”推进到真实工程 full-feature APK 的真机启动、首屏加载和
+> 全类 ART 验证通过。但这个安全结果以严格准入为代价；中间构建曾达到约 2.4 万–4 万成功，均被
+> ART 找出新的 VerifyError。全类 ART 类型验证通过也不等于语义正确：一次中间构建在 ART verify
+> 通过后仍因 dispatcher 入口标签错误在启动时 ANR，必须补做真实运行。最终安全口径下真实工程成功
+> 4,576 个方法，仍保持 opt-in。
 
 ### 实现
 
@@ -314,8 +319,11 @@ dispatcher 读取非 narrow-integer / Conflicted 类型，整方法 skip。类�
 - **空闲寄存器**：修正旧 `usedRegisters` 漏掉 ThreeRegisterInstruction、方法参数和 wide 高半
   的问题；否则 state/temp 会覆盖参数或 long/double 高半。方法入口块不作为 free register
   来源。参数全量保留，宽值低半显式出现时高半也保留。
-- **dispatcher 目标**：只给确实被原始 goto/条件跳转引用的块生成 state 检查；入口块 0 只在
-  被原始分支指向时加入，避免通过 state 0 形成入口回边。GOTO_16/GOTO_32 一并纳入改写。
+- **dispatcher 目标与入口标签**：只给确实被原始 goto/条件跳转引用的块生成 state 检查；入口块 0
+  只在被原始分支指向时加入，避免通过 state 0 形成入口回边。GOTO_16/GOTO_32 一并纳入改写。所有
+  分支改写完成后，dispatcher 的 GOTO 重新指向最终块入口；GOTO 起始块指向插入的 state 赋值，
+  避免跳到改写后的 GOTO 形成无 state 变化的死循环。自动加宽会替换分支指令对象，因此用
+  `MethodLocation` 追踪内部 branch 位置，不保存旧 BuilderInstruction 对象。
 - **无类型上下文 fail-closed**：如果全局和局部 ClassPath 都构建失败，flatten 直接按
   `type-analysis-failed` 跳过并继续走 L1/L2，不再退回旧的 narrow/wide/ref 粗守卫。
 - `single-block` 等不适用原因归 skip；只开 `dexControlFlow.flatten` 也会进入 DEX 改写。
@@ -324,19 +332,21 @@ dispatcher 读取非 narrow-integer / Conflicted 类型，整方法 skip。类�
 
 条件：真实工程全功能开关 + 内部 `flatten=true`，Google release APK，Pixel 4 / Android 13。
 
-- attempted 282,591，成功 **4,576**；
-- skip：single-block 160,953、type-conflict 69,337、try-catch 28,167、throw 8,114、switch 4,573、
+- attempted 282,592，成功 **4,576**；
+- skip：single-block 160,954、type-conflict 69,337、try-catch 28,167、throw 8,114、switch 4,573、
   fill-array-data 1,280、too-large 542、monitor 56、type-analysis-failed 2；
 - failed：invalid-register 3,260、too-many-blocks 1,731；
-- 控制流汇总：L1 56,328 处、L2 19,579 处。
-- **真机验证**：APK 安装、冷启动成功；设备上强制 ART 全类 verify 无 `VerifyError` 记录，
-  启动/进程检查无 FATAL。本轮尚未做 AAB、第二台真机、真实业务页面遍历和 stress corpus。
+- 控制流汇总：L1 56,329 处、L2 19,581 处。
+- **真机验证**：APK 安装和冷启动成功（首屏主界面加载），设备上强制 ART 全类 verify 无
+  `VerifyError`，logcat 无 ANR/FATAL。本轮尚未做 AAB、第二台真机、真实业务页面遍历和
+  stress corpus。
 
-中间构建的教训：在加入保守准入前，D1 曾成功平坦化 24,068（D1I）和 39,697（D1K）个方法；
-但真机启动出现 VerifyError，后续全类 ART verify 又找出更多。因此这些中间数字不是 D1 交付口径。
-最终版本把覆盖主动压到 4,576，优先换取 ART 验证通过。
+中间构建的教训：在加入保守准入前，D1 曾成功平坦化 24,068 和 39,697 个方法；但真机启动出现
+VerifyError，后续全类 ART verify 又找出更多。因此这些中间数字不是 D1 交付口径。即使后来某次
+构建通过了全类 ART verify，仍在真实启动时因 dispatcher 入口错误发生 ANR——类型验证和运行验证
+必须同时做。最终版本把覆盖主动压到 4,576，优先换取类型与运行安全。
 
-### 真机/全类 ART 验证发现并修复的问题
+### 真机、全类 ART 与运行期验证发现并修复的问题
 
 1. float 与运行时整数合并：dexlib2 把 `FLOAT+BYTE` 合成 Float，ART 需要 Conflict。通过 ART
    merge table 补丁修复；首个真机崩溃就是该类形态。
@@ -347,16 +357,22 @@ dispatcher 读取非 narrow-integer / Conflicted 类型，整方法 skip。类�
    参数被 state 覆盖。现保留全部参数、宽值高半，并覆盖 ThreeRegisterInstruction。
 4. dispatcher 人为制造入口回边：所有块都进入 if 链时，入口块通过 state 0 成为可回跳目标，ART
    在入口合并参数/宽类型。现只派发真实分支目标块。
-5. 上述修复后仍有 ART 与 dexlib2 的常量精度/引用层级差异（例如 int 常量参与 float 操作、
+5. GOTO 起始块被 dispatch 时旧标签仍指向改写后的 GOTO，state 未设置就回到 dispatcher，形成
+   死循环并导致真实启动 ANR；全类 ART 类型验证无法发现。所有分支改写完成后按最终块入口重绑
+   dispatcher 标签，并增加语义解释器回归测试。dexlib2 自动加宽分支还会替换 BuilderInstruction
+   对象，造成真实工程 5,709 个方法误报 “Cannot get the location…”，改用 `MethodLocation`
+   追踪后消除，并增加长 dispatcher 回归测试。
+6. 上述修复后仍有 ART 与 dexlib2 的常量精度/引用层级差异（例如 int 常量参与 float 操作、
    宽寄存器低/高半在汇合点被重新归类、框架类层次未解析）。最终以保守准入拒绝，而不是继续
    放宽到“大部分方法能过”。
 
 ### 单元测试
 
-- 最终：**475 通过 / 0 失败 / 14 skipped**。
+- 最终：**477 通过 / 0 失败 / 14 skipped**。
 - 覆盖：ART merge table 安装与补丁；原方法↔候选的寄存器平移/读写类型比较；
   `const/high16` 扩容；21lh/22x/45cc/4rcc；空寄存器/参数/宽高半安全；dispatcher 目标过滤；
-  跨 dex superclass 映射；混合类型族、常量精度和引用类型保守守卫。
+  GOTO 起始块的语义解释器回归；长 dispatcher 自动加宽回归；跨 dex superclass 映射；
+  混合类型族、常量精度和引用类型保守守卫。
 - 临时跟踪真机失败方法的调试测试未纳入版本库。
 
 ### sample 数据（D1 最终安全版本）

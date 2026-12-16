@@ -229,7 +229,7 @@ Post-R8 control-flow obfuscation (unlike `dexPerturb`'s nop injection, this actu
 > (default off, no DSL). The D1 safety slice passed a full-feature real-project APK's cold
 > start and all-class ART verification; because dexlib2 cannot fully model ART precise
 > constants and framework reference hierarchy, a conservative admission guard limits coverage
-> (282,591 attempted / 4,576 flattened on the current real project). See
+> (282,592 attempted / 4,576 flattened on the current real project). See
 > [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md) §10.
 
 ## `stringEncrypt { }`
