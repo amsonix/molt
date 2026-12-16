@@ -115,17 +115,17 @@ DEX method
 dispatcher 读取非 narrow-integer / Conflicted 类型，整方法 skip。类型表由所有 dex 的 class 懒加载
 构建（`DexMappedClassProvider`，跨 dex superclass/interface 可解析）。
 
-真机与全类 ART verify 证明 dexlib2 对 ART 的**精确常量**和**框架引用类型层次**不等价，因此当前
-生产路径还叠加了一层保守准入：同一寄存器不得跨 int/float/long-lo/long-hi/double-lo/double-hi/ref
-类型族、不得使用未初始化引用或无法完整解析超类/接口闭包的引用混用，且“有数值常量定义 + 有非恒定
-定义/参数”的寄存器在 float/wide 使用点必须避免。D2 从 AGP boot classpath 补入 Android 框架
-类层次后，能完整解析的普通引用类型混用改由逐指令类型比较裁决。它还要求 state 寄存器避开方法参数和
-wide 高半；dispatcher 只检查确实被原始分支引用的块（入口块 0 仅在原始分支指向它时加入）。改写完成
-后还必须把 dispatcher 的入口标签重绑定到最终块入口（GOTO 起始块要指向新插入的 state 赋值），并用
-`MethodLocation` 而不是旧指令对象追踪被 dexlib2 自动加宽的分支。当前构建在真实工程上同时通过了
-全类 ART verify 和冷启动/首屏运行，安全口径为 12,747 个方法（D1 为 4,576，D2A 为 4,695）。
-剩余最大瓶颈是 family-mix/精确常量；下一阶段应做活跃性与常量模型，而不是继续放宽粗守卫。
-实现与真机数据见 §10。
+真机与全类 ART verify 证明 dexlib2 对 ART 的**精确常量**、**框架引用类型层次**和 **32 位
+float 字段/数组读取**不等价，因此当前生产路径仍叠加准入：未初始化引用或无法完整解析超类/接口
+闭包的引用混用、数值常量与非恒定定义混用后用于 float/wide、以及引用 float 字段/数组的方法，
+继续使用保守守卫。D2 从 AGP boot classpath 补入 Android 框架类层次后，能完整解析的普通引用
+类型混用改由逐指令类型比较裁决；类型族守卫则收窄到 float 字段/数组来源的方法。它还要求 state
+寄存器避开方法参数和 wide 高半；dispatcher 只检查确实被原始分支引用的块（入口块 0 仅在原始分支
+指向它时加入）。改写完成后还必须把 dispatcher 的入口标签重绑定到最终块入口（GOTO 起始块要指向
+新插入的 state 赋值），并用 `MethodLocation` 而不是旧指令对象追踪被 dexlib2 自动加宽的分支。
+当前构建在真实工程上同时通过了全类 ART verify 和冷启动/首屏运行，安全口径为 27,191 个方法
+（D1 为 4,576，D2A 为 4,695，框架类层次后为 12,747）。剩余最大瓶颈是 reference-mix 与非 float
+类型精度；下一阶段应做活跃性与常量模型，而不是继续放宽粗守卫。实现与真机数据见 §10。
 
 ### 4.3 覆盖率工程
 
@@ -217,7 +217,7 @@ wide 高半；dispatcher 只检查确实被原始分支引用的块（入口块 
 |---|---|---|
 | D0 基线（已完成） | 打开内部 flatten；sample + 真实工程统计候选/跳过/耗时 | 2026-12-16 得到独立于 class CFF 的基线，见 §9 |
 | D1 类型引擎（安全第一切片） | verifier 类型/活跃性分析、冲突定位、替换粗守卫 | dexlib2 前后读写类型比较 + 跨 dex ClassPath + 保守准入守卫；真实工程 APK 冷启动/首屏与全类 ART verify 通过，安全口径 4,576 方法；运行期暴露的 dispatcher 标签循环已修复；精确常量、活跃性、AAB/第二设备仍待补（框架类层次在 D2 补齐） |
-| D2 覆盖（进行中） | 按真实跳过分布支持 try/catch/switch/throw 等 | 已支持普通 throw、细分 type-conflict、接入 Android 框架类层次；真实工程 4,576→12,747，reference-mix 23,003→9,334；family-mix 53,804 与 try/catch 仍是下一目标 |
+| D2 覆盖（进行中） | 按真实跳过分布支持 try/catch/switch/throw 等 | 已支持普通 throw、框架类层次、条件化类型族守卫；真实工程 4,576→27,191；剩余 type-conflict 51,668，reference-mix 30,401 与 try/catch 28,167 是下一目标 |
 | D3 dispatcher | packed/sparse switch、state 编码、行号/异常表规则 | 真机全绿；构建/运行基线可接受 |
 | D4 验收 | stress corpus、两台真机、真实工程 full-feature、性能/强度指标 | 1.7.0 发布门槛通过 |
 | D5 发布 | DSL、文档、版本、CI | 1.7.0 可回滚发布 |
@@ -293,11 +293,11 @@ wide 高半；dispatcher 只检查确实被原始分支引用的块（入口块 
 ## 10. D1 安全切片与 D2 覆盖（2026-12-16）
 
 > 本轮结论：D1 已从“只靠 sample/单测”推进到真实工程 full-feature APK 的真机启动、首屏加载和
-> 全类 ART 验证通过。D2 已纳入普通 `throw`、细分 `type-conflict`，并从 Android boot
-> classpath 补全框架类层次：可完整解析的引用类型变化交给逐指令类型比较。当前安全口径成功
-> **12,747** 个方法（D1 为 4,576，D2A throw 为 4,695），仍保持 opt-in。中间构建曾达到约
-> 2.4 万–4 万成功，均被 ART 找出新的 VerifyError；一次通过全类 ART verify 的中间构建还因
-> dispatcher 入口标签错误在启动时 ANR。类型验证与真实运行验证必须同时做。
+> 全类 ART 验证通过。D2 已纳入普通 `throw`、细分 `type-conflict`，补全 Android 框架类层次，
+> 并把类型族守卫收窄到真正受 dexlib2 32 位 float 字段/数组推断缺口影响的方法。当前安全口径
+> 成功 **27,191** 个方法（D1 为 4,576，D2A throw 为 4,695，引用层修复后为 12,747），仍保持
+> opt-in。中间构建曾达到约 2.4 万–4 万成功，均被 ART 找出新的 VerifyError；一次通过全类 ART
+> verify 的中间构建还因 dispatcher 入口标签错误在启动时 ANR。类型验证与真实运行验证必须同时做。
 
 ### 实现
 
@@ -313,10 +313,13 @@ wide 高半；dispatcher 只检查确实被原始分支引用的块（入口块 
   `AndroidFrameworkClassProvider`，只读取类头（access/superclass/interfaces），把 Android
   框架与 JDK 类挂进同一个 `ClassPath`。真实工程载入 6,230 个框架类（2 个 boot jar）；
   ClassPath 自身的 6 个基础反射类保持原样。每个任务把框架类数量写入 build log。
-- **保守准入守卫**：仍拒绝同一寄存器跨 int/float/long-lo/long-hi/double-lo/double-hi/ref
-  类型族、数值常量与非恒定定义混用后用于 float/wide 的方法，以及含未初始化引用或无法完整
-  解析超类/接口闭包的引用混用。**能完整解析的普通引用类型变化不再一刀切跳过**，由逐指令
+- **保守准入守卫**：数值常量与非恒定定义混用后用于 float/wide 的方法仍跳过；含未初始化引用
+  或无法完整解析超类/接口闭包的引用混用仍跳过。**能完整解析的普通引用类型变化**由逐指令
   读写类型比较裁决；解析不了的类仍走保守 skip。
+- **类型族守卫按 dexlib2 能力收窄**：dexlib2 的 `IGET`/`SGET`/`AGET` 对 32 位通用读取固定
+  推断为 INTEGER，ART 却按字段/数组的声明类型处理 float。方法只要引用 float 字段或 float
+  数组（方法签名、字段/方法/类型引用、调用点，或 AGET/APUT 的数组类型），就仍使用家族守卫；
+  其余方法不再仅因寄存器曾跨类型族而整方法跳过，交给逐指令比较裁决。
 - **D2 第一切片**：普通 `throw` 作为终端指令支持（不再整方法跳过；try/catch 仍跳过，因此还没
   有异常表重算）。`type-conflict` 跳过键已细分：`type-conflict:family-mix`、
   `reference-mix`、`constant-precision`、`base-conflict`、`register-shape`、`type-analysis`。
@@ -339,13 +342,13 @@ wide 高半；dispatcher 只检查确实被原始分支引用的块（入口块 
 
 条件：真实工程全功能开关 + 内部 `flatten=true`，Google release APK，Pixel 4 / Android 13。
 
-- attempted 282,592，成功 **12,747**；
+- attempted 282,592，成功 **27,191**；
 - skip：single-block 162,946、try-catch 28,167、switch 4,592、fill-array-data 1,317、too-large
-  542、monitor 56、type-analysis-failed 26；
-- type-conflict 共 66,334：family-mix 53,804、reference-mix 9,334、type-analysis 2,422、
-  constant-precision 570、base-conflict 204；
-- failed：invalid-register 3,840、too-many-blocks 2,025；
-- 控制流汇总：L1 55,642 处、L2 19,535 处。
+  542、monitor 56、type-analysis-failed 249；
+- type-conflict 共 51,668：reference-mix 30,401、type-analysis 14,204、constant-precision
+  5,345、family-mix 1,511、base-conflict 204、register-shape 3；
+- failed：invalid-register 3,840、too-many-blocks 2,024；
+- 控制流汇总：L1 51,596 处、L2 17,852 处。
 - **真机验证**：APK 安装和冷启动成功（首屏主界面加载），设备上强制 ART 全类 verify 无
   `VerifyError`，logcat 无 ANR/FATAL。AAB build 也通过并载入同样的 6,230 个框架类头；
   universal APK 的安装/启动、第二台真机、真实业务页面遍历和 stress corpus 尚未做。
@@ -354,6 +357,8 @@ wide 高半；dispatcher 只检查确实被原始分支引用的块（入口块 
 VerifyError，后续全类 ART verify 又找出更多。这些数字不是交付口径。即使后来某次构建通过了
 全类 ART verify，仍在真实启动时因 dispatcher 入口错误发生 ANR——类型验证和运行验证必须同时做。
 D1 最终安全口径为 4,576；D2A 加入普通 throw 后为 4,695；补全框架类层次后为 12,747。
+去掉家族守卫的对照构建达到 27,332，但全类 ART verify 发现 1 个 float 字段方法的 VerifyError；
+当前版本只在 float 字段/数组来源处分保留家族守卫，27,191 个方法通过了 ART 验证。
 
 ### 真机、全类 ART 与运行期验证发现并修复的问题
 
@@ -375,39 +380,42 @@ D1 最终安全口径为 4,576；D2A 加入普通 throw 后为 4,695；补全框
    低/高半在汇合点被重新归类）；当前仍以保守准入拒绝，而不是继续放宽到“大部分方法能过”。
    框架类层次缺失曾让引用合并只能靠粗守卫，现已通过 boot classpath 类头提供；未初始化引用和
    无法完整解析超类/接口闭包的引用混用仍跳过。
+7. dexlib2 的 `IGET`/`SGET`/`AGET` 对 32 位通用读取固定推断 INTEGER，即使字段/数组元素是
+   float。去掉家族守卫的对照构建因此让一个 float 字段方法通过验证，但真实 ART verify 失败。
+   现对引用 float 字段/数组的方法保留家族守卫，其余方法使用逐指令比较（27,191 通过）。
 
 ### 单元测试
 
-- 当前：**481 通过 / 0 失败 / 14 skipped**。
+- 当前：**482 通过 / 0 失败 / 14 skipped**。
 - 覆盖：ART merge table 安装与补丁；原方法↔候选的寄存器平移/读写类型比较；
   `const/high16` 扩容；21lh/22x/45cc/4rcc；空寄存器/参数/宽高半安全；dispatcher 目标过滤；
   GOTO 起始块的语义解释器回归；长 dispatcher 自动加宽回归；普通 throw 形态；Android 框架类
-  头解析；已解析/未解析引用混用的保守准入；跨 dex superclass 映射；混合类型族、常量精度和
-  引用类型保守守卫。
+  头解析；已解析/未解析引用混用的保守准入；float 数组参数保留家族守卫；跨 dex superclass
+  映射；常量精度和引用类型保守守卫。
 - 临时跟踪真机失败方法的调试测试未纳入版本库。
 
 ### sample 数据（当前安全版本）
 
 条件：sample `-Pmolt.dexControlFlow.flatten=true`，Google release APK。
 
-- L1=539、L2=425、flattened=2；
-- `DEX flatten 尝试=18 成功=2 跳过={single-block=12, try-catch=2, type-conflict:family-mix=2} 失败={}`；
+- L1=538、L2=425、flattened=3；
+- `DEX flatten 尝试=18 成功=3 跳过={single-block=12, try-catch=2, type-conflict:reference-mix=1} 失败={}`；
 - build log 显示 `Android framework hierarchy classes=5282, jars=2`；
 - `flatprobe=ok`、`flatsem=ok`、无 FATAL、进程存活。
 
 ### 尚缺
 
-1. **family-mix 是当前最大覆盖瓶颈**：当前安全口径 12,747 个方法，type-conflict 66,334；
-   family-mix 53,804、reference-mix 9,334、type-analysis 2,422、constant-precision 570、
-   base-conflict 204。reference-mix 剩余部分主要是未初始化引用或无法完整解析的类/数组组件；
-   下一步是实现更精确的常量/类型/活跃性分析，再评估把 family-mix 放开到有证明的形态。
+1. **type-conflict 仍是主要覆盖瓶颈**：当前安全口径 27,191 个方法，type-conflict 51,668；
+   reference-mix 30,401、type-analysis 14,204、constant-precision 5,345 是主要部分，
+   family-mix 仅剩 1,511。参考类型剩余部分主要是未初始化引用或无法完整解析的类/数组组件；
+   下一阶段要做更精确的常量/类型/活跃性分析，并评估 ART 精确常量模型。
 2. **框架类层次的 API 版本边界**：层次来自 compileSdk 的 boot classpath；当前只在 Pixel 4
    (API 33) 上做了全类 ART/runtime 验证。目标 API 范围、低版本设备和第二台真机仍需验证；
-   AAB build 已通过，但 universal APK 的安装/启动尚未用这个切片复验。
+   AAB universal APK 的安装/启动尚未用这个切片复验。
 3. 活跃性分析、真正的死寄存器识别、寄存器分裂，以及 dispatcher 的 packed/sparse switch
    尚未实现；当前仍为 if 链。
 4. try/catch、switch、fill-array-data 仍是显式 skip；普通 throw 已在 D2A 支持。
 5. 真实工程还缺完整业务页面遍历、stress corpus；`invalid-register` 3,840 与
-   `too-many-blocks` 2,025 仍是可解释的失败但损失覆盖。
+   `too-many-blocks` 2,024 仍是可解释的失败但损失覆盖。
 6. 全类 ART verify 目前是手工验证步骤，需要 CI 或可复现脚本；`type-conflict` 细分已进入
    构建日志。
