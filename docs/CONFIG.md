@@ -230,7 +230,7 @@ Post-R8 control-flow obfuscation (unlike `dexPerturb`'s nop injection, this actu
 > hierarchy from the build boot classpath, and conditional type-family admission) passed a
 > full-feature real-project APK's cold start/first screen and all-class ART verification;
 > because dexlib2 still cannot fully model ART precise constants and 32-bit float field/array
-> reads, conservative admission guards limit coverage (282,592 attempted / 27,191 flattened
+> reads, conservative admission guards limit coverage (282,592 attempted / 38,482 flattened
 > on the current real project). See [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md) §10.
 
 ## `stringEncrypt { }`

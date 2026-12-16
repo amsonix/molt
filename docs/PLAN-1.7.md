@@ -28,7 +28,7 @@
 
 ## 2. 1.7.0 主轴：DEX 层 flatten
 
-详细设计见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)；D0 真实工程基线已采集（282,592 attempted / 3,969 flattened / 106,888 mixed-register-kinds 跳过），见设计文档 §9。D1 安全切片与 D2 覆盖已完成真实工程 full-feature APK 的冷启动/首屏运行和全类 ART 验证（282,592 attempted / **27,191 flattened**；D1 时为 4,576，D2A throw 时为 4,695，框架类层次后为 12,747），见设计文档 §10。D2 已支持普通 `throw`、细分 `type-conflict`，从 Android boot classpath 补入框架类层次（6,230 个类头），并把类型族守卫收窄到引用 float 字段/数组的方法。去掉家族守卫的对照构建为 27,332，但 ART verify 发现 1 个 float 字段方法 VerifyError；当前策略为 27,191 且 ART verify 通过。当前 type-conflict 51,668：reference-mix 30,401 / type-analysis 14,204 / constant-precision 5,345 / family-mix 1,511 / base-conflict 204。中间构建曾达到 2.4–4 万但被 ART 判定不安全，且有一次通过 ART verify 的构建因 dispatcher 入口标签错误在启动时 ANR（已修复）。精确常量/活跃性、参考类型边界、try/catch/switch、AAB universal APK、第二台真机与更多 API 版本仍待补。
+详细设计见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)；D0 真实工程基线已采集（282,592 attempted / 3,969 flattened / 106,888 mixed-register-kinds 跳过），见设计文档 §9。D1 安全切片与 D2 覆盖已完成真实工程 full-feature APK 的冷启动/首屏运行和全类 ART 验证（282,592 attempted / **38,482 flattened**；D1 时为 4,576，D2A throw 时为 4,695，框架类层次后为 12,747，家族守卫收窄后为 27,191，放开已解析未初始化引用后为 28,897），见设计文档 §10。D2 已支持普通 `throw`、细分 `type-conflict`，从 Android boot classpath 补入完整框架类层次（6,230 个类头，基础类也改用 Android 类头），类型族守卫仅对引用 float 字段/数组的方法保留；已解析的普通/未初始化引用混用交由逐指令比较。当前 type-conflict 40,005：type-analysis 30,065 / constant-precision 7,714 / family-mix 1,546 / reference-mix 457 / base-conflict 204 / register-shape 19。中间构建曾达到 2.4–4 万但被 ART 判定不安全，且有一次通过 ART verify 的构建因 dispatcher 入口标签错误在启动时 ANR（已修复）。精确常量/活跃性、try/catch/switch、AAB universal APK、第二台真机与更多 API 版本仍待补。
 
 ### 2.1 当前状态
 
@@ -37,15 +37,15 @@
   - 复用 dexlib2 `MethodAnalyzer`/`ClassPath` 做原始方法↔候选的读写寄存器类型比较，并补 ART merge table；
   - 跨 dex 类型表、寄存器扩容完整格式、fail-closed、state 寄存器避开参数和 wide 高半；
   - dispatcher 只检查真实分支目标，避免入口块回边；改写后重绑定最终块入口，并用 `MethodLocation` 抵抗 dexlib2 自动加宽替换指令对象；
-  - dexlib2 不能完全复刻 ART 精确常量与 32 位 float 字段/数组读取；引用（未初始化/不可解析）与常量/非恒定混用保留保守准入，类型族守卫仅对 float 字段/数组方法保留；框架类层次已由 boot classpath 补齐；
+  - dexlib2 不能完全复刻 ART 精确常量与 32 位 float 字段/数组读取；不可解析引用与常量/非恒定混用保留保守准入，类型族守卫仅对 float 字段/数组方法保留；框架/基础类层次已由 boot classpath 补齐，已解析的未初始化引用也交给逐指令比较；
   - 普通 `throw` 支持；`type-conflict` 细分进入构建日志；
-  - 从 AGP boot classpath 建框架类层次，完整可解析的引用类型混用交由逐指令验证；
-  - 类型族守卫仅对引用 float 字段/数组的方法保留，其余类型族混用交给逐指令比较（当前 27,191 个方法）；
+  - 从 AGP boot classpath 建框架类层次（含基础类），完整可解析的引用类型混用交由逐指令验证；
+  - 已解析的未初始化引用不再整方法跳过；类型族守卫仅对引用 float 字段/数组的方法保留，其余类型族混用交给逐指令比较（当前 38,482 个方法）；
   - 真实工程 APK 冷启动/首屏与全类 ART verify 通过。
 - 但它仍是原型：
   - 只通过内部 Gradle 属性 `molt.dexControlFlow.flatten` 开启，DSL 未暴露；
   - 跳过 try/catch、switch、monitor、fill-array-data、构造器等形态（普通 throw 已支持）；
-  - 保守准入仍产生 type-conflict 51,668（reference-mix 30,401、type-analysis 14,204、constant-precision 5,345、family-mix 1,511）；参考类型边界与精确常量/活跃性分析是最大的覆盖恢复项；
+  - 保守准入仍产生 type-conflict 40,005（type-analysis 30,065、constant-precision 7,714、family-mix 1,546、reference-mix 457）；type-analysis/精确常量/活跃性分析是最大的覆盖恢复项；
   - dispatch 是 if 链而不是 packed-sparse switch；
   - 真正业务页面遍历、AAB universal APK、第二台真机和 stress corpus 尚未做；
   - `DexControlFlowFlattenerTest` 更多是“不能乱动”的安全网，语义/形态覆盖不足。
