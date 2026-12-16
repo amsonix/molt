@@ -507,7 +507,7 @@ gate three states + report + evidence reuse (`leakGate`), retrace task, per-site
 - **alias/trampoline equivalent paths** replacing dead branches (L1 against DSE) — §9.2; not done.
 - **switch key randomization + padding** — §9.2; not done.
 - **FLT default-on** — implemented, opt-in; needs register quota / liveness analysis.
-- **DEX-level flatten** — D1 safety slice and D2 coverage (throw, try/catch, monitor, packed/sparse switch with direct case edges, fill-array-data, Android framework/basic class hierarchy, resolved reference mixes) exist; a full-feature real-project APK passed cold-start and all-class ART verification (81,189 flattened on one API validation: 43,678 shared dispatcher + 37,511 partitioned; successor-set groups preserve predecessor types); precise constants/liveness and broader API coverage remain. See [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md).
+- **DEX-level flatten** — D1 safety slice and D2 coverage (throw, try/catch, monitor, packed/sparse switch with direct case edges and switch-only lowering, fill-array-data, Android framework/basic class hierarchy, resolved reference mixes) exist; a full-feature real-project APK passed cold-start and all-class ART verification (83,118 flattened on one API validation: 45,607 shared dispatcher + 37,511 partitioned; successor-set groups preserve predecessor types); precise constants/liveness and broader API coverage remain. See [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md).
 
 **Pending / low priority**
 - per-replica (3–10 copies, D1, needs R4 data), 3SAT opaque constants (judged likely not chosen).

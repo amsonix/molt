@@ -123,16 +123,18 @@ float 字段/数组读取**不等价，因此当前生产路径仍叠加准入�
 寄存器避开方法参数和 wide 高半；dispatcher 只检查确实被原始分支引用的块（入口块 0 仅在原始分支
 指向它时加入）。改写完成后还必须把 dispatcher 的入口标签重绑定到最终块入口（GOTO 起始块要指向
 新插入的 state 赋值），并用 `MethodLocation` 而不是旧指令对象追踪被 dexlib2 自动加宽的分支。
-当前构建在真实工程上同时通过了全类 ART verify 和冷启动/首屏运行，安全口径为 81,189 个方法
-（共享 dispatcher 43,678 + 后继集合分组回退 37,511；D1 为 4,576，D2A 为 4,695，框架类层次
-后为 12,747，try/catch 首版为 41,140）。try/catch 保留异常表并把 handler 作为额外入口块；
+当前构建在真实工程上同时通过了全类 ART verify 和冷启动/首屏运行，安全口径为 83,118 个方法
+（共享 dispatcher 45,607 + 后继集合分组回退 37,511；D1 为 4,576，D2A 为 4,695，框架类层次
+后为 12,747，try/catch 首版为 41,140）。D2R 将没有其他分支的 switch-only 方法降为 if-eq 链，
+复用正式 dispatcher/类型校验；该类方法在正常路径下使用专门放宽到 64 的块预算（普通方法仍为
+24），并保留 v0/v1 做 selector 副本和 key 临时寄存器。try/catch 保留异常表并把 handler 作为额外入口块；
 handler 可省略未使用的 `move-exception`。monitor 已按普通可抛错指令支持，依赖保留的异常表
 维持进入/退出及异常释放路径。packed/sparse switch 保留原指令与 payload，case 边仍是直接
 边（不经过 state dispatch），因此这是比普通分支更弱的一种形态；case 目标是 GOTO 时跳过。
 fill-array-data 保留指令和 ArrayPayload，作为普通直线指令处理。共享 dispatcher 被类型验证
 拒绝时，按分支源块的精确后继集合分组重试，避免全前驱类型合并；这使覆盖明显提高，但分区
-派发是比共享 dispatcher 更弱的形态。剩余最大瓶颈是 constant-precision 10,494、
-no-dispatch-target 6,705、read-conflict 5,505 和 too-many-blocks 4,056；下一阶段应做
+派发是比共享 dispatcher 更弱的形态。剩余最大瓶颈是 constant-precision 10,540、
+read-conflict 5,505、too-many-blocks 4,062 和 no-dispatch-target 4,696；下一阶段应做
 活跃性/常量模型与剩余形态，而不是继续放宽类型族。实现与真机数据见 §10。
 
 ### 4.3 覆盖率工程
@@ -142,7 +144,7 @@ no-dispatch-target 6,705、read-conflict 5,505 和 too-many-blocks 4,056；下�
 1. **精确类型/活跃性**：`mixed-register-kinds` 已被 D1 类型比较替换；D2K 诊断与 D2L 分组回退已消化大部分全前驱合并冲突；下一步用活跃性/常量模型处理剩余 constant-precision 10,494 与 read-conflict 5,505，并允许更合理地分配 state 寄存器。
 2. **预算**：测量 maxBlocks/maxInstructions 的真实分布；缺省预算只在有证据后调整，并明确日志。
 3. **try/catch**：D2 已支持（异常表、handler 入口、无 `move-exception` handler）；仅剩 handler 首指令为 GOTO 或布局不符的边界。
-4. **switch**：D2N 已保留 packed/sparse switch 与 payload；case 边保持直接（不经过 state dispatch），case 目标为 GOTO 的 15 个方法仍跳过。switch-only 方法落入 no-dispatch-target。
+4. **switch**：D2N 已保留 packed/sparse switch 与 payload；case 边保持直接（不经过 state dispatch），case 目标为 GOTO 的 15 个方法仍跳过。D2R 对没有其他分支的 switch-only 方法降级为 if-eq 链，再走正常 dispatcher；该路径单独使用 64 块上限。仍有 76 个 switch-only 方法处于 no-dispatch-target（预处理不满足）。
 5. **fill-array-data**：D2O 已保留指令和 ArrayPayload；它们是普通直线指令，不影响块边界。无分支的 fill-array 方法仍只会成为 single-block；有分支的方法进入正常平坦化与类型验证。
 7. **monitor**：D2M 已支持常规形态（monitor-enter/exit 按可抛错指令保留，依赖异常表与同步夹具验证）；构造器/`<clinit>` 仍不碰。
 8. **寄存器扩容**：评估 remapper 对大方法、宽类型对、参数和异常表的完整性；不满足就不改。
@@ -225,7 +227,7 @@ no-dispatch-target 6,705、read-conflict 5,505 和 too-many-blocks 4,056；下�
 |---|---|---|
 | D0 基线（已完成） | 打开内部 flatten；sample + 真实工程统计候选/跳过/耗时 | 2026-12-16 得到独立于 class CFF 的基线，见 §9 |
 | D1 类型引擎（安全第一切片） | verifier 类型/活跃性分析、冲突定位、替换粗守卫 | dexlib2 前后读写类型比较 + 跨 dex ClassPath + 保守准入守卫；真实工程 APK 冷启动/首屏与全类 ART verify 通过，安全口径 4,576 方法；运行期暴露的 dispatcher 标签循环已修复；精确常量、活跃性、AAB/第二设备仍待补（框架类层次在 D2 补齐） |
-| D2 覆盖（进行中） | 按真实跳过分布支持 try/catch/switch/throw/monitor/fill-array 等 | 已支持普通 throw、try/catch、monitor、packed/sparse switch（保留直接 case 边）、fill-array-data、框架/基础类层次、条件化类型族守卫、未初始化引用和后继集合分组 dispatcher 回退；真实工程 4,576→81,189（共享 43,678 + 分区派发 37,511）；剩余 constant-precision 10,494、no-dispatch-target 6,705、read-conflict 5,505、too-many-blocks 4,056 是下一目标 |
+| D2 覆盖（进行中） | 按真实跳过分布支持 try/catch/switch/throw/monitor/fill-array 等 | 已支持普通 throw、try/catch、monitor、packed/sparse switch（保留直接 case 边并支持 switch-only 降级）、fill-array-data、框架/基础类层次、条件化类型族守卫、未初始化引用和后继集合分组 dispatcher 回退；真实工程 4,576→83,118（共享 45,607 + 分区派发 37,511）；剩余 constant-precision 10,540、read-conflict 5,505、too-many-blocks 4,062、no-dispatch-target 4,696 是下一目标 |
 | D3 dispatcher | packed/sparse switch、state 编码、行号/异常表规则 | 真机全绿；构建/运行基线可接受 |
 | D4 验收 | stress corpus、两台真机、真实工程 full-feature、性能/强度指标 | 1.7.0 发布门槛通过 |
 | D5 发布 | DSL、文档、版本、CI | 1.7.0 可回滚发布 |
@@ -298,7 +300,7 @@ no-dispatch-target 6,705、read-conflict 5,505 和 too-many-blocks 4,056；下�
 5. 本轮真实工程 **构建通过但未做真机验证**；不得把它理解为“已证明可运行”。
 
 
-## 10. D1 安全切片与 D2/D2L/D2M/D2N/D2O 覆盖（2026-12-16）
+## 10. D1 安全切片与 D2/D2L/D2M/D2N/D2O/D2R 覆盖（2026-12-16/17）
 
 > 本轮结论：D1 已从“只靠 sample/单测”推进到真实工程 full-feature APK 的真机启动、首屏加载和
 > 全类 ART 验证通过。D2 已纳入普通 `throw`、try/catch（保留异常表，handler 作为额外入口块）、
@@ -309,11 +311,13 @@ no-dispatch-target 6,705、read-conflict 5,505 和 too-many-blocks 4,056；下�
 > 组内所有目标，因此不新增前驱类型合并。D2M 进一步把 monitor 纳入支持，用保留的异常表维持
 > monitor 进出与异常释放。D2N 支持 packed/sparse switch，保留原指令与 payload，case 边仍是
 > 直接边；只有 case 目标为 GOTO、payload 共享/布局异常时跳过。D2O 支持 fill-array-data，
-> 保留指令和 ArrayPayload，作为普通直线指令。当前安全口径 **81,189** 个方法（共享
-> dispatcher 43,678 + 分区派发 37,511；D1 为 4,576，D2A throw 为 4,695，引用层修复后为
-> 12,747，基础类层次修复后为 38,482，try/catch 首版为 41,140，try/catch handler 修复后为
-> 42,366，D2L 后为 75,107，D2M 后为 79,726，D2N 后为 81,027），仍保持 opt-in；大部分
-> 分支仍经 state dispatch，但分区派发和直接 switch 边都弱于单一共享 dispatcher。
+> 保留指令和 ArrayPayload，作为普通直线指令。D2R 对没有其他分支的 switch-only 方法先降级
+> 为 if-eq 链，再进入正式 dispatcher/类型验证；这类方法单独使用 64 块预算，普通方法仍为
+> 24。当前安全口径 **83,118** 个方法（共享 dispatcher 45,607 + 分区派发 37,511；D1 为
+> 4,576，D2A throw 为 4,695，引用层修复后为 12,747，基础类层次修复后为 38,482，try/catch
+> 首版为 41,140，try/catch handler 修复后为 42,366，D2L 后为 75,107，D2M 后为 79,726，
+> D2N 后为 81,027，D2O 后为 81,189），仍保持 opt-in；大部分分支仍经 state dispatch，但
+> 分区派发和直接 switch 边都弱于单一共享 dispatcher。
 > 中间构建曾达到约 2.4 万–4 万成功，均被 ART 找出新的 VerifyError；一次通过全类 ART
 > verify 的中间构建还因 dispatcher 入口标签错误在启动时 ANR。类型验证与真实运行验证必须同时做。
 
@@ -374,6 +378,14 @@ no-dispatch-target 6,705、read-conflict 5,505 和 too-many-blocks 4,056；下�
   fill-array→payload 引用。原 1,375 个 fill-array skip 的去向为：162 成功、1,070 single-block
   （本来没有任何可改写分支，仍在随后走 L1/L2）、92 类型冲突、37 invalid-register、
   7 too-many-blocks、5 type-analysis-failed、2 no-dispatch-target。因此本步净增 162。
+- **switch-only 降级（D2R）**：对只含 switch（以及可能的 fill-array）而没有 GOTO/条件跳转的
+  方法，先把 switch 降成 `move/from16` + `const` + `if-eq` 链：selector 复制到 v0、key 常量
+  放 v1，v3/v4 留给 dispatcher（寄存器扩容 5；`usedRegisters` 会把每个操作数的高半邻居也
+  标成已用，所以多留一个）。降级后的方法以自身为类型验证基准，不保留原始 switch/payload。
+  这类方法使用 64 块预算；普通方法仍是 24。D2O→D2R 的 no-dispatch-target 从 6,705 降到
+  4,696：2,009 个方法进入此路径，1,929 个成功、74 个类型冲突、6 个 too-many-blocks。
+  新增成功全部是共享 dispatcher。仍然没有其他分支可用的 4,696 个方法继续 no-dispatch-target
+  （其中 76 个 switch-only 方法不满足降级预处理）。
 - **D2L 后继集合分组 dispatcher（fallback）**：共享 dispatcher 候选被
   `type-conflict:type-analysis*` 拒绝时，按分支源块的**精确后继块集合**分组重试。每个 group
   的 dispatcher 只包含该集合，组内源块只跳到自己的 group。因为同组源块原本都对组内所有目标
@@ -402,30 +414,30 @@ no-dispatch-target 6,705、read-conflict 5,505 和 too-many-blocks 4,056；下�
 
 条件：真实工程全功能开关 + 内部 `flatten=true`，Google release APK，Pixel 4 / Android 13。
 
-- attempted 282,592，成功 **81,189**（共享 dispatcher 43,678 + 分区派发 37,511）；
-- skip：single-block 164,066、constant-precision 10,494、no-dispatch-target 6,705、
-  read-conflict 5,505、family-mix 1,817、type-analysis-failed 990、too-large 892、
-  reference-mix 526、base-conflict 239、register-shape 141、read-type-ref 92、read-type-int 16、
-  switch-goto-target 15、read-type-other 2、try-catch-layout 1；
-- type-conflict 共 18,832：constant-precision 10,494、read-conflict 5,505、family-mix 1,817、
-  reference-mix 526、base-conflict 239、register-shape 141、read-type-ref 92、read-type-int 16、
+- attempted 282,592，成功 **83,118**（共享 dispatcher 45,607 + 分区派发 37,511）；
+- skip：single-block 164,066、constant-precision 10,540、read-conflict 5,505、
+  no-dispatch-target 4,696、family-mix 1,841、type-analysis-failed 990、too-large 892、
+  reference-mix 530、base-conflict 239、register-shape 141、switch-goto-target 15、
+  read-type-ref 92、read-type-int 16、read-type-other 2、try-catch-layout 1；
+- type-conflict 共 18,906：constant-precision 10,540、read-conflict 5,505、family-mix 1,841、
+  reference-mix 530、base-conflict 239、register-shape 141、read-type-ref 92、read-type-int 16、
   read-type-other 2；
-- failed：invalid-register 5,846、too-many-blocks 4,056；
-- 控制流汇总：L1 32,990 处、L2 13,651 处；
-- 本轮 full-feature APK 构建 11m10s，APK 91,857,996 字节（较 D2N 小 16,384 字节）。
-  其中 37,511 个方法（46.2%）是分区派发回退，强度低于共享 dispatcher；另有 1,301 个
+- failed：invalid-register 5,846、too-many-blocks 4,062；
+- 控制流汇总：L1 32,670 处、L2 13,632 处；
+- 本轮 full-feature APK 构建 10m，APK 91,939,916 字节（较 D2O 增加 81,920 字节）。
+  其中 37,511 个方法（45.1%）是分区派发回退，强度低于共享 dispatcher；另有 1,301 个
   D2N 新成功方法保留直接 switch 边。报告覆盖时必须同时说明共享/分区和直接 switch 两个
-  强弱口径。移除 fill-array 跳过使原来的 1,375 个方法进入后续检查（见上）。
-- **真机与多环境验证**：APK 安装和冷启动成功（首屏主界面加载），设备上强制 ART 全类
-  verify 无 `VerifyError`，logcat 无 ANR/FATAL。AAB build 也通过（本次 AAB 为 282,592
-  attempted / 81,189 flattened / 37,511 partitioned，与 APK 一致，载入同样的 6,230 个框架
-  类头，AAB 构建 11m37s）。AAB universal APK 使用项目签名构建；在 Pixel 4（API 33）覆盖
-  安装、启动、首屏和全类 ART verify 通过。另在 API 37.1 / arm64 / 16KB 页大小模拟器上
-  安装同一 universal APK，启动并完成全类 ART verify；首次安装引导/全屏广告流程受模拟器
-  部分网络影响曾停在黑屏广告页，返回后进入首页。后续以 guest 状态 smoke 访问了首页、
-  Shorts、会员付费墙、AI Stories、My List、Profile，以及 Popular/New/Ranking/Anime/
-  Categories 页，无 FATAL/ANR/VerifyError。仍未完成：第二台物理真机、登录/付费/播放的
-  完整业务路径、stress corpus；AAB split APK 未单独验证。
+  强弱口径。D2O→D2R 的 no-dispatch-target 减少 2,009，全部由 switch-only 降级路径处理；
+  其中 1,929 个新成功都走共享 dispatcher。
+- **真机与多环境验证**：D2R APK 安装和冷启动成功，Pixel 4 上出现首页 feed；设备上强制
+  ART 全类 verify 无 `VerifyError`，logcat 无 ANR/FATAL。AAB build 也通过（本次 AAB 为
+  282,591 attempted / 83,118 flattened / 37,511 partitioned，构建 7m14s）。D2R AAB
+  universal APK 使用项目签名构建；在 Pixel 4（API 33）覆盖安装、启动到首页 feed、全类 ART
+  verify 通过。另在 API 37.1 / arm64 / 16KB 页大小模拟器上安装同一 D2R universal APK，
+  启动并完成全类 ART verify，无 FATAL/ANR。D2O 曾以 guest 状态 smoke 访问首页、Shorts、
+  会员付费墙、AI Stories、My List、Profile，以及 Popular/New/Ranking/Anime/Categories 页；
+  D2R 本轮未重复整套页面遍历。仍未完成：第二台物理真机、登录/付费/播放的完整业务路径、
+  stress corpus；AAB split APK 未单独验证。
 
 中间构建的教训：在加入保守准入前，D1 曾成功平坦化 24,068 和 39,697 个方法；但真机启动出现
 VerifyError，后续全类 ART verify 又找出更多。这些数字不是交付口径。即使后来某次构建通过了
@@ -446,7 +458,9 @@ ART verify 和真实启动验证。D2N 保留 packed/sparse switch 与 payload�
 no-dispatch-target、类型冲突、预算失败等；全类 ART verify 与真实启动通过。D2O 保留
 fill-array-data/ArrayPayload，达到 81,189（共享 43,678 + 分区派发 37,511）；1,375 个原
 fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 single-block，其余进入类型/
-预算失败；全类 ART verify 与真实启动通过。
+预算失败；全类 ART verify 与真实启动通过。D2R 将 2,009 个 switch-only 方法降为 if-eq 链
+再平坦化，达到 83,118（共享 45,607 + 分区派发 37,511）；其中 1,929 个成功、74 个类型
+冲突、6 个 too-many-blocks；全类 ART verify 与真实启动通过。
 
 ### 真机、全类 ART 与运行期验证发现并修复的问题
 
@@ -524,19 +538,28 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
    Shorts、会员付费墙、AI Stories、My List 和 Profile，并切换 Popular/New/Ranking/Anime/
    Categories；无 FATAL/ANR/VerifyError。这不是完整业务遍历：登录、付费、播放没有执行，
    且第二台物理真机、stress corpus 仍未完成。
+16. switch-only 降级（D2R）：对只含 switch（可带 fill-array）且没有 GOTO/IF 的方法，先扩充
+   寄存器 5 个（v0 selector 副本，v1 key 常量，v3/v4 留作 dispatcher；v2 被保守 used-register
+   规则标成 v1 的高半邻居），将 switch 降为 `move/from16` + `const` + `if-eq` 链并删除 switch
+   payload，再交给现有 dispatcher/类型验证器；该路径单独允许 64 块（普通方法仍为 24）。真实
+   工程 2,009 个原 no-dispatch 方法进入该路径：1,929 成功、74 类型冲突、6 too-many-blocks；
+   no-dispatch-target 从 6,705 降到 4,696，仍有 76 个 switch-only 方法不满足预处理。sample
+   的 16-case switch-only 夹具在降级后成功平坦化并通过运行期语义检查；新增单测覆盖单 case
+   与 16-case 的降级/预算路径。
 
 ### 单元测试
 
-- 当前：**492 通过 / 0 失败 / 14 skipped**。
+- 当前：**494 通过 / 0 失败 / 14 skipped**。
 - 覆盖：ART merge table 安装与补丁；原方法↔候选的寄存器平移/读写类型比较；
   `const/high16` 扩容；21lh/22x/45cc/4rcc；空寄存器/参数/宽高半安全；dispatcher 目标过滤；
   GOTO 起始块的语义解释器回归；长 dispatcher 自动加宽回归；普通 throw 形态；try/catch 异常表
   保留、handler 起始标签及无 `move-exception` handler；共享 dispatcher 拒绝与后继集合分组
   dispatcher 接受的分界；分组回退的语义解释器回归；monitor 方法不再被整方法跳过且可通过
   类型验证；packed/sparse switch 的 selector 平移、payload 重建与可序列化；switch 方法通过
-  类型验证并平坦化；case 目标为 GOTO 时的保守跳过；fill-array-data 的寄存器平移、payload
-  重建与类型验证；Android 框架类头解析；基础类使用 boot 类头；已解析/未解析引用混用的
-  保守准入；已解析的未初始化引用可通过；float 数组参数保留家族守卫；跨 dex superclass 映射；
+  类型验证并平坦化；case 目标为 GOTO 时的保守跳过；switch-only 方法降级为 if-eq 链后
+  通过类型验证和平坦化，以及 16-case 降级路径使用 64 块预算；fill-array-data 的寄存器平移、
+  payload 重建与类型验证；Android 框架类头解析；基础类使用 boot 类头；已解析/未解析引用
+  混用的保守准入；已解析的未初始化引用可通过；float 数组参数保留家族守卫；跨 dex superclass 映射；
   常量精度和引用类型保守守卫；type-analysis 诊断分桶。
 - 临时跟踪真机失败方法的调试测试未纳入版本库。
 
@@ -544,35 +567,38 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
 
 条件：sample `-Pmolt.dexControlFlow.flatten=true`，Google release APK。
 
-- L1=536、L2=425、flattened=8（分区派发=1）；
-- `DEX flatten 尝试=22 成功=8 分区派发=1 跳过={no-dispatch-target=1, single-block=12, too-large=1} 失败={}`；
+- L1=536、L2=425、flattened=9（分区派发=1）；
+- `DEX flatten 尝试=23 成功=9 分区派发=1 跳过={no-dispatch-target=1, single-block=12, too-large=1} 失败={}`；
 - build log 显示 `Android framework hierarchy classes=5282, jars=2`；
 - `FlattenProbe.tryCatch` 的正常解析路径和异常 catch 路径、`monitorCatch` 的正常/异常返回
   与 monitor 释放路径、`switchProbe` 的 packed-switch 正常/default/负值路径，以及
   `fillProbe` 的 fill-array-data+ArrayPayload 数组初始化与读取路径都在 flattened 方法中验证；
-  `flatprobe=ok`、`flatsem=ok`、无 FATAL、进程存活。
+  `switchOnlyProbe` 的 16-case switch-only 方法被降级并平坦化，正常 case 与 default 路径
+  运行正确；`flatprobe=ok`、`flatsem=ok`、无 FATAL、进程存活。
 
 ### 尚缺
 
-1. **type-conflict 仍是主要覆盖瓶颈**：当前安全口径 81,189 个方法，type-conflict 18,832；
-   constant-precision 10,494、read-conflict 5,505、family-mix 1,817 是主要部分，read-type-ref
+1. **type-conflict 仍是主要覆盖瓶颈**：当前安全口径 83,118 个方法，type-conflict 18,906；
+   constant-precision 10,540、read-conflict 5,505、family-mix 1,841 是主要部分，read-type-ref
    92、read-type-int 16。分组回退解决了大部分由全前驱合并导致的 type-analysis，但仍有
    5,505 个 read-conflict 尚未解释；D2J 也证明粗粒度整数精度放宽不可行，后续需要精确
-   ART 常量/类型合并模型或进一步细化分组。monitor/switch/fill-array 放开后新增候选也贡献
-   了一部分 constant-precision/read-conflict。
+   ART 常量/类型合并模型或进一步细化分组。monitor/switch/fill-array/switch-only 降级后新增
+   候选也贡献了一部分 constant-precision/read-conflict。
 2. **框架类层次的 API 版本边界**：层次来自 compileSdk 的 boot classpath；除 Pixel 4
-   (API 33) 外，D2O 已在 API 37.1 / arm64 / 16KB 页大小模拟器上完成安装、启动和全类 ART
+   (API 33) 外，D2R 已在 API 37.1 / arm64 / 16KB 页大小模拟器上完成安装、启动和全类 ART
    验证，AAB universal 也已完成安装/启动。第二台物理真机、低 API（24–28）和登录/付费/
    播放等业务路径仍需验证。
 3. 活跃性分析、真正的死寄存器识别、寄存器分裂，以及 dispatcher 的 packed/sparse switch
    尚未实现；当前仍为 if 链。分区派发回退使 37,511 个方法使用局部 group dispatcher（弱于全局
    共享），另有 1,301 个方法保留直接 switch 边；需要评估是否接受这种强度/覆盖/构建时间折中。
 4. try/catch、monitor、switch、fill-array-data 已支持常规方法（真实工程按 `try-catch-layout`
-   仅跳过 1 个 handler 首指令为 GOTO 的方法；switch-goto-target 15）。no-dispatch-target 6,705
-   仍是显式 skip；switch-only 方法和无分支 fill-array 方法因为没有可改写分支而落入
-   no-dispatch-target/single-block。普通 throw 已在 D2A 支持。
-5. 真实工程还缺登录/付费/播放的完整业务页面遍历和 stress corpus；guest 状态已 smoke
-   访问首页、Shorts、会员付费墙、AI Stories、My List、Profile 和顶部分类页，无 FATAL/ANR/
-   VerifyError。`invalid-register` 5,846 与 `too-many-blocks` 4,056 仍是可解释的失败。
+   仅跳过 1 个 handler 首指令为 GOTO 的方法；switch-goto-target 15）。D2R 已将 2,009 个
+   switch-only 方法降级并进入 dispatcher，其中 1,929 个成功；no-dispatch-target 4,696 仍是
+   显式 skip，其中含 76 个不满足降级预处理的 switch-only 方法。无分支 fill-array 方法
+   仍落入 single-block。普通 throw 已在 D2A 支持。
+5. 真实工程还缺登录/付费/播放的完整业务页面遍历和 stress corpus；D2O 的 guest 状态已
+   smoke 访问首页、Shorts、会员付费墙、AI Stories、My List、Profile 和顶部分类页；D2R
+   重新验证了启动到首页、AAB universal 和全类 ART，没有重复整套页面遍历。`invalid-register`
+   5,846 与 `too-many-blocks` 4,062 仍是可解释的失败。
 6. 全类 ART verify 目前是手工验证步骤，需要 CI 或可复现脚本；`type-conflict` 细分已进入
    构建日志。
