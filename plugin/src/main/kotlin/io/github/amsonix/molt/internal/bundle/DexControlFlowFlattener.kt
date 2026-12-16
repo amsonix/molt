@@ -10,8 +10,11 @@ import org.jf.dexlib2.builder.instruction.BuilderInstruction10x
 import org.jf.dexlib2.builder.instruction.BuilderInstruction11x
 import org.jf.dexlib2.builder.instruction.BuilderInstruction21t
 import org.jf.dexlib2.builder.instruction.BuilderInstruction31t
+import org.jf.dexlib2.iface.ExceptionHandler
 import org.jf.dexlib2.iface.Method
 import org.jf.dexlib2.iface.MethodImplementation
+import org.jf.dexlib2.iface.TryBlock
+import org.jf.dexlib2.iface.debug.DebugItem
 import org.jf.dexlib2.iface.instruction.Instruction
 import org.jf.dexlib2.iface.instruction.NarrowLiteralInstruction
 import org.jf.dexlib2.iface.instruction.OffsetInstruction
@@ -49,9 +52,9 @@ import org.jf.dexlib2.builder.instruction.BuilderInstruction22t
  * **安全**：候选必须由 [DexFlattenTypeVerifier] 验证；没有类型分析上下文时不回退旧粗
  * 守卫，而是按 `type-analysis-failed` 跳过。验证器之外还有保守准入守卫（见其 KDoc）。
  *
- * **跳过**：构造器、try/catch、monitor、switch、fill-array-data、过大/块过多，以及
- * 任何无法证明安全的形态（普通 throw 已作为终端指令支持）。任何一步异常都回退到
- * 原方法，绝不产出半成品。
+ * **跳过**：构造器、monitor、switch、fill-array-data、过大/块过多，以及
+ * 任何无法证明安全的形态（普通 throw 已作为终端指令支持；try/catch 保留异常表并
+ * 把 handler 作为额外入口块）。任何一步异常都回退到原方法，绝不产出半成品。
  */
 internal object DexControlFlowFlattener {
 
@@ -121,9 +124,6 @@ internal object DexControlFlowFlattener {
         val impl = method.implementation
             ?: return SafeFlattenResult.Failed("no-impl")
 
-        // try/catch 会让块边界与异常表交叉，重算成本高、收益低——直接不碰。
-        if (impl.tryBlocks.isNotEmpty()) return safeNoOp(impl, "try-catch")
-
         val instructions = impl.instructions.toList()
         val parameterRegisterCount = MethodUtil.getParameterRegisterCount(method)
         if (instructions.size > config.maxInstructions) return safeNoOp(impl, "too-large")
@@ -133,9 +133,9 @@ internal object DexControlFlowFlattener {
                 Opcode.MONITOR_ENTER, Opcode.MONITOR_EXIT -> return safeNoOp(impl, "monitor")
                 Opcode.PACKED_SWITCH, Opcode.SPARSE_SWITCH -> return safeNoOp(impl, "switch")
                 Opcode.FILL_ARRAY_DATA -> return safeNoOp(impl, "fill-array-data")
-                // Throw is a terminal instruction, like return. It has no successor and no
-                // exception table (try/catch methods are skipped), so it does not need
-                // special dispatch handling; the type verifier still gates the result.
+                // Throw is a terminal instruction, like return. It has no normal
+                // successor; if it is inside a try range, the preserved exception table
+                // still routes it to the handler. The type verifier gates the result.
                 else -> Unit
             }
             // 只支持能安全重定位的跳转形态。
@@ -172,9 +172,20 @@ internal object DexControlFlowFlattener {
             }
             val widened = DexRegisterRemapper.widen(impl, 2)
             if (widened != null) {
+                // DexRegisterRemapper shifts registers only; instruction widths stay the
+                // same, so the original try-block code addresses remain valid. Keep the
+                // exception table when flattening a widened method.
+                val widenedInput: MethodImplementation = if (impl.tryBlocks.isEmpty()) {
+                    widened
+                } else {
+                    if (!sameInstructionLayout(impl, widened)) {
+                        return safeNoOp(impl, "try-catch-layout")
+                    }
+                    TryBlockPreservingImplementation(widened, impl.tryBlocks)
+                }
                 var widenedIndexMap: IntArray? = null
                 val registerOffset = widened.registerCount - impl.registerCount
-                flattenCore(widened, config, forcedRegisters = 0 to 1, parameterRegisterCount = parameterRegisterCount) { widenedIndexMap = it }?.let { result ->
+                flattenCore(widenedInput, config, forcedRegisters = 0 to 1, parameterRegisterCount = parameterRegisterCount) { widenedIndexMap = it }?.let { result ->
                     return verifyCandidate(method, impl, result, widenedIndexMap, verifier, registerOffset)
                 }
             }
@@ -283,6 +294,20 @@ internal object DexControlFlowFlattener {
             if (instruction is OffsetInstruction) {
                 addressToIndex[indexToAddress[index] + instruction.codeOffset]?.let { leaders += it }
                 if (index + 1 < instructions.size) leaders += index + 1
+            }
+        }
+        // Exception handlers are alternate block entries; their labels must survive the
+        // shared dispatcher. R8 omits move-exception when the exception object is unused,
+        // so the handler may start with any instruction. An unconditional GOTO would need
+        // its state assignment placed before the handler label; skip that shape for now.
+        for (tryBlock in impl.tryBlocks) {
+            for (handler in tryBlock.exceptionHandlers) {
+                val handlerIndex = addressToIndex[handler.handlerCodeAddress]
+                    ?: return safeNoOp(impl, "try-catch-layout")
+                if (instructions[handlerIndex].opcode in GOTO_OPCODES) {
+                    return safeNoOp(impl, "try-catch-layout")
+                }
+                leaders += handlerIndex
             }
         }
         val starts = leaders.filter { it in 0 until instructions.size }.sorted()
@@ -434,6 +459,18 @@ internal object DexControlFlowFlattener {
         return SafeFlattenResult.Ok(mmi, blocks.size)
     }
 
+
+    private fun sameInstructionLayout(
+        original: MethodImplementation,
+        widened: MethodImplementation,
+    ): Boolean {
+        val a = original.instructions.iterator()
+        val b = widened.instructions.iterator()
+        while (a.hasNext() && b.hasNext()) {
+            if (a.next().codeUnits != b.next().codeUnits) return false
+        }
+        return !a.hasNext() && !b.hasNext()
+    }
 
     private val GOTO_OPCODES = setOf(Opcode.GOTO, Opcode.GOTO_16, Opcode.GOTO_32)
 
@@ -634,4 +671,19 @@ internal object DexControlFlowFlattener {
         }
         return used
     }
+}
+
+/**
+ * Wraps a register-widened implementation while retaining the source try/catch table.
+ * The code addresses are valid because [DexRegisterRemapper] never changes instruction
+ * widths; callers verify that invariant before constructing this wrapper.
+ */
+private class TryBlockPreservingImplementation(
+    private val delegate: MethodImplementation,
+    private val sourceTryBlocks: List<TryBlock<out ExceptionHandler>>,
+) : MethodImplementation {
+    override fun getRegisterCount(): Int = delegate.registerCount
+    override fun getInstructions(): Iterable<Instruction> = delegate.instructions
+    override fun getTryBlocks(): List<TryBlock<out ExceptionHandler>> = sourceTryBlocks
+    override fun getDebugItems(): Iterable<DebugItem> = delegate.debugItems
 }

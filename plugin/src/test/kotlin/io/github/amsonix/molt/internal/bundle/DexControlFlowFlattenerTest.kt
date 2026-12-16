@@ -99,27 +99,6 @@ class DexControlFlowFlattenerTest {
     }
 
     @Test
-    fun tryCatchMethodsAreSkipped() {
-        // try/catch 与块边界交叉，重算异常表成本高且容易出错——直接不碰。
-        val tryBlock = ImmutableTryBlock(
-            0, // startCodeAddress
-            2, // codeUnitCount
-            listOf(ImmutableExceptionHandler("Ljava/lang/Exception;", 2)),
-        )
-        val m = method(
-            instructions = listOf(
-                ImmutableInstruction10x(Opcode.NOP),
-                ImmutableInstruction10x(Opcode.RETURN_VOID),
-            ),
-            tryBlocks = listOf(tryBlock),
-        )
-
-        val result = flatten(m)
-        assertTrue("应安全跳过", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
-        assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
-    }
-
-    @Test
     fun monitorMethodsAreSkipped() {
         val m = method(
             instructions = listOf(

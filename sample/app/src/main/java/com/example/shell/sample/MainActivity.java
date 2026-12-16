@@ -65,8 +65,11 @@ public class MainActivity extends Activity {
         int fl2 = FlattenProbe.classify(7);
         int fl3 = FlattenProbe.classify(-3);
         int fl4 = FlattenProbe.classify(0);
+        int fl5 = FlattenProbe.tryCatch("41");
+        int fl6 = FlattenProbe.tryCatch("not-a-number");
         android.util.Log.i(TAG, "flatprobe=" + (fl1 == 2 && fl2 == 1 && fl3 == -1 && fl4 == 0
-                ? "ok" : "bad:" + fl1 + "," + fl2 + "," + fl3 + "," + fl4));
+                && fl5 == 41 && fl6 == -7
+                ? "ok" : "bad:" + fl1 + "," + fl2 + "," + fl3 + "," + fl4 + "," + fl5 + "," + fl6));
 
         // flatten 语义等价性：固定输入 → 固定期望（CffProbe 这几个方法会被 dex 层平坦化）。
         int f1 = CffProbe.compute(3);      // 2*3 = 6

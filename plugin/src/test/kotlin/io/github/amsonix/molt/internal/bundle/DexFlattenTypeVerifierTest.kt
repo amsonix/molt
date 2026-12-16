@@ -9,8 +9,11 @@ import org.jf.dexlib2.analysis.RegisterType
 import org.jf.dexlib2.dexbacked.DexBackedDexFile
 import org.jf.dexlib2.iface.Method
 import org.jf.dexlib2.iface.instruction.Instruction
+import org.jf.dexlib2.iface.instruction.NarrowLiteralInstruction
 import org.jf.dexlib2.immutable.ImmutableClassDef
+import org.jf.dexlib2.immutable.ImmutableExceptionHandler
 import org.jf.dexlib2.immutable.ImmutableMethod
+import org.jf.dexlib2.immutable.ImmutableTryBlock
 import org.jf.dexlib2.immutable.ImmutableMethodImplementation
 import org.jf.dexlib2.immutable.ImmutableMethodParameter
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10t
@@ -335,6 +338,151 @@ class DexFlattenTypeVerifierTest {
         assertTrue(result is DexControlFlowFlattener.SafeFlattenResult.Ok)
         assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
         assertEquals("mixed-register-kinds", result.skipReason)
+    }
+
+    @Test
+    fun tryCatchMethodsKeepTheirExceptionTable() {
+        val m = ImmutableMethod(
+            "Lfixture/TypeProbe;",
+            "probe",
+            listOf(ImmutableMethodParameter("I", null, null)),
+            "I",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            ImmutableMethodImplementation(
+                2,
+                listOf(
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 0),
+                    ImmutableInstruction21t(Opcode.IF_EQZ, 1, 3),
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 1),
+                    ImmutableInstruction11x(Opcode.RETURN, 0),
+                    ImmutableInstruction11x(Opcode.MOVE_EXCEPTION, 0),
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 2),
+                    ImmutableInstruction11x(Opcode.RETURN, 0),
+                ),
+                listOf(
+                    ImmutableTryBlock(
+                        3,
+                        1,
+                        listOf(ImmutableExceptionHandler("Ljava/lang/RuntimeException;", 5)),
+                    ),
+                ),
+                emptyList(),
+            ),
+        )
+        val verifier = DexFlattenTypeVerifier(classPathFor(m))
+
+        val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+
+        assertTrue("try/catch method should flatten: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue("try/catch method should have blocks", ok.blocks > 0)
+        val tryBlock = ok.implementation.tryBlocks.single()
+        assertTrue("try/catch table must survive flattening", tryBlock.exceptionHandlers.isNotEmpty())
+
+        fun instructionAt(target: Int): Instruction {
+            var address = 0
+            for (instruction in ok.implementation.instructions) {
+                if (address == target) return instruction
+                address += instruction.codeUnits
+            }
+            error("no instruction at code address $target")
+        }
+
+        val protectedInstruction = instructionAt(tryBlock.startCodeAddress)
+        assertEquals(Opcode.CONST_4, protectedInstruction.opcode)
+        assertEquals(1, (protectedInstruction as NarrowLiteralInstruction).narrowLiteral)
+        val handler = tryBlock.exceptionHandlers.single()
+        assertEquals(Opcode.MOVE_EXCEPTION, instructionAt(handler.handlerCodeAddress).opcode)
+    }
+
+    @Test
+    fun tryCatchHandlerWithoutMoveExceptionIsFlattened() {
+        val m = ImmutableMethod(
+            "Lfixture/TypeProbe;",
+            "probe",
+            listOf(ImmutableMethodParameter("I", null, null)),
+            "I",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            ImmutableMethodImplementation(
+                2,
+                listOf(
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 0),
+                    ImmutableInstruction21t(Opcode.IF_EQZ, 1, 3),
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 1),
+                    ImmutableInstruction11x(Opcode.RETURN, 0),
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 2),
+                    ImmutableInstruction11x(Opcode.RETURN, 0),
+                ),
+                listOf(
+                    ImmutableTryBlock(
+                        3,
+                        1,
+                        listOf(ImmutableExceptionHandler("Ljava/lang/RuntimeException;", 5)),
+                    ),
+                ),
+                emptyList(),
+            ),
+        )
+        val verifier = DexFlattenTypeVerifier(classPathFor(m))
+
+        val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+
+        assertTrue("handler without move-exception should flatten: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue(ok.blocks > 0)
+        val handler = ok.implementation.tryBlocks.single().exceptionHandlers.single()
+        var address = 0
+        var handlerInstruction: Instruction? = null
+        for (instruction in ok.implementation.instructions) {
+            if (address == handler.handlerCodeAddress) handlerInstruction = instruction
+            address += instruction.codeUnits
+        }
+        assertEquals(Opcode.CONST_4, handlerInstruction?.opcode)
+    }
+
+    @Test
+    fun tryCatchHandlerStartingWithGotoIsSafelySkipped() {
+        val m = ImmutableMethod(
+            "Lfixture/TypeProbe;",
+            "probe",
+            listOf(ImmutableMethodParameter("I", null, null)),
+            "I",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            ImmutableMethodImplementation(
+                2,
+                listOf(
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 0),
+                    ImmutableInstruction21t(Opcode.IF_EQZ, 1, 3),
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 1),
+                    ImmutableInstruction11x(Opcode.RETURN, 0),
+                    ImmutableInstruction10t(Opcode.GOTO, 1),
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 2),
+                    ImmutableInstruction11x(Opcode.RETURN, 0),
+                ),
+                listOf(
+                    ImmutableTryBlock(
+                        3,
+                        1,
+                        listOf(ImmutableExceptionHandler("Ljava/lang/RuntimeException;", 5)),
+                    ),
+                ),
+                emptyList(),
+            ),
+        )
+        val verifier = DexFlattenTypeVerifier(classPathFor(m))
+
+        val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+
+        assertTrue(result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertEquals(0, ok.blocks)
+        assertEquals("try-catch-layout", ok.skipReason)
     }
 
     @Test
