@@ -58,13 +58,16 @@
     switch-only 方法先降级为 if-eq 链（v0 selector 副本、v1 key 常量、64 块专门预算），再交给
     正式 dispatcher/类型验证；2,009 个原 no-dispatch 方法进入该路径，1,929 个成功。安全口径
     达到 83,118（共享 45,607 + 分区派发 37,511）；sample 的 16-case switch-only 夹具通过。
+  - DEX flatten 产品化：已暴露 `dexControlFlow.flatten`（默认 false，必须 `enabled=true`；内部属性
+    `molt.dexControlFlow.flatten` 保留为覆盖）。sample 分别用 `-PflattenDsl` 和内部属性构建，
+    均 23 attempts / 9 flattened；单测 495 通过。仍保持 opt-in，未默认开启。
   - 未采纳的后续覆盖试验：D2S 把分区回退扩到全部 type-conflict，仅 +2（83,118→83,120），
     且扩大局部 dispatcher 使用，已回退；D2T 把普通块预算 24→48，成功仅 +157
     （83,118→83,275），但新增 3,146 个 type-conflict 和 169 个 type-analysis-failed，
     too-many-blocks 从 4,062 降到 590，仍不划算，已回退。当前默认块预算保持 24、
     switch-only 降级 64，分区回退仍只用于 type-analysis。
 - 但它仍是原型：
-  - 只通过内部 Gradle 属性 `molt.dexControlFlow.flatten` 开启，DSL 未暴露；
+  - DEX flatten 已通过 `dexControlFlow.flatten` DSL 暴露但默认关闭；需 `enabled=true`，失败逐方法回退；
   - 跳过 no-dispatch-target 4,696、构造器，以及 switch-goto-target 15 等边界；try/catch、monitor、switch、fill-array-data 已支持常规形态；switch-only 方法多数已降级成功，剩余 76 个不满足预处理；无分支 fill-array 方法仍落在 single-block；
   - 保守准入仍产生 type-conflict 18,906（constant-precision 10,540、read-conflict 5,505、family-mix 1,841、reference-mix 530 等）；精确常量/活跃性与剩余 read-conflict 是下一批覆盖恢复项；
   - dispatch 是 if 链而不是 packed-sparse switch；

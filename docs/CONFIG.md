@@ -221,12 +221,13 @@ Post-R8 control-flow obfuscation (unlike `dexPerturb`'s nop injection, this actu
 | `enabled` | `Boolean` | `false` | Control-flow obfuscation switch |
 | `intensity` | `String` | `light` | `light`: one predicate site per method + roughly half of eligible instructions; `full`: up to three sites + all eligible instructions |
 | `excludeMethods` | `List<String>` | empty | Regex list matched against full signatures (e.g. `Lcom/x/Hot;->run()V`) |
+| `flatten` | `Boolean` | `false` | Opt-in post-R8 DEX basic-block flattening. Requires `enabled`; candidates pass the ART type verifier and fall back per method on failure. |
 
 > Post-R8 only; of limited value when `minifyEnabled=false`. Sample with everything on: 896 L1 sites / 298 L2 sites, `classes.dex` +16%.
 
-> **DEX-level basic-block flattening (`flatten`) is experimental and not exposed.** It can be
-> enabled only through the internal Gradle property `-Pmolt.dexControlFlow.flatten=true`
-> (default off, no DSL). The D1 safe slice plus D2 coverage (throw, try/catch, monitor,
+> **DEX-level basic-block flattening (`flatten`)** is opt-in, controlled by
+> `dexControlFlow { enabled.set(true); flatten.set(true) }`. The internal Gradle property
+> `-Pmolt.dexControlFlow.flatten=true` remains as an explicit CI override. The D1 safe slice plus D2 coverage (throw, try/catch, monitor,
 > packed/sparse switch with direct case edges (and switch-only lowering), fill-array-data,
 > Android framework and basic-class hierarchy from the build boot classpath, resolved reference
 > mixes, conditional type-family admission, and a predecessor-preserving successor-set

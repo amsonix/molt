@@ -38,6 +38,18 @@ internal object MoltObfuscateVariantWiring {
         val resourceTask: TaskProvider<MoltObfuscateResourcesTask>,
     )
 
+    /**
+     * DSL [DexControlFlowExtension.flatten] is authoritative unless the internal CI property
+     * `molt.dexControlFlow.flatten` is explicitly supplied, in which case it overrides.
+     */
+    internal fun resolveControlFlowFlattenEnabled(
+        project: Project,
+        extension: DexControlFlowExtension,
+    ): Provider<Boolean> =
+        project.providers.gradleProperty("molt.dexControlFlow.flatten")
+            .map { it.toBoolean() }
+            .orElse(extension.flatten)
+
     fun registerPrepareMappingTask(
         project: Project,
         extension: MoltObfuscateExtension,
@@ -568,8 +580,7 @@ internal object MoltObfuscateVariantWiring {
                 controlFlowIntensity.set(extension.dexControlFlow.intensity)
                 controlFlowPredicateTier.set(extension.dexControlFlow.predicateTier)
                 controlFlowFlattenEnabled.set(
-                    project.providers.gradleProperty("molt.dexControlFlow.flatten")
-                        .map { it.toBoolean() }.orElse(false),
+                    resolveControlFlowFlattenEnabled(project, extension.dexControlFlow),
                 )
                 controlFlowExcludeMethods.set(extension.dexControlFlow.excludeMethods)
                 obfuscateAttrNames.set(extension.obfuscateAttrNames)
@@ -700,8 +711,7 @@ internal object MoltObfuscateVariantWiring {
                 controlFlowIntensity.set(extension.dexControlFlow.intensity)
                 controlFlowPredicateTier.set(extension.dexControlFlow.predicateTier)
                 controlFlowFlattenEnabled.set(
-                    project.providers.gradleProperty("molt.dexControlFlow.flatten")
-                        .map { it.toBoolean() }.orElse(false),
+                    resolveControlFlowFlattenEnabled(project, extension.dexControlFlow),
                 )
                 controlFlowExcludeMethods.set(extension.dexControlFlow.excludeMethods)
                 obfuscateAttrNames.set(extension.obfuscateAttrNames)

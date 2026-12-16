@@ -141,6 +141,10 @@ molt {
     }
     cff.includeClasses.set(['com/example/shell/sample/CffProbe', 'com/example/shell/sample/CffMath', 'com/example/shell/sample/CffText'])
     dexControlFlow.intensity.set("full")
+    // DSL path for DEX flatten; kept opt-in. Use -PflattenDsl to exercise it.
+    if (project.hasProperty('flattenDsl')) {
+        dexControlFlow.flatten.set(true)
+    }
     obfuscateAttrNames.set(project.hasProperty('obfuscateAttrNames'))
     assetsEncrypt.enabled.set(true)
     assetsEncrypt.filePatterns.set(["config.json", "molt_raw_probe.txt"])

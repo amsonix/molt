@@ -44,6 +44,8 @@
 - JAR 通道：`SecretFixture.greeting/greetingAgain` 走 per-site；`-PjvmKey` 验证 key 决定性。
 - 开关：`-PnoSampleKey` 验证未设置 key 告警；`-PmoltLeakGate=warn|off` 验证门禁档位；
   `-Pmolt.stacktrace` + `sample/retrace-probe.txt` 验证 retrace。
+- DEX flatten：`-PflattenDsl` 走 `dexControlFlow.flatten` DSL；`-Pmolt.dexControlFlow.flatten=true`
+  走内部/CI 覆盖路径。两者都需 `dexControlFlow.enabled`。
 - 门禁真实场景：`-PleakProbe`（同值明文残留）与 `-PleakGateEmpty`（空清单）配合
   `-PmoltLeakGate=warn|off` 验证 fail/warn/off 三态；见 `scripts/regression.sh`。
 - AAR retrace：`./gradlew -p sample :library:retraceReleaseAarStackTrace -Pmolt.aarStacktrace=sample/library-retrace-probe.txt`

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.0 (unreleased)
+
+### Added
+
+- **DEX flatten is now exposed through the DSL**: `dexControlFlow { enabled.set(true); flatten.set(true) }`.
+  It remains opt-in and defaults to false; the internal `-Pmolt.dexControlFlow.flatten=true`
+  switch is retained as an explicit CI override. Sample builds using either path produce the
+  same flattening results.
+
 ## 1.6.0
 
 ### Security

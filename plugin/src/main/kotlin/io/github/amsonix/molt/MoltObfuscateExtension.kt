@@ -505,6 +505,15 @@ abstract class DexControlFlowExtension @Inject constructor(
     val excludeMethods: ListProperty<String> =
         project.objects.listProperty(String::class.java).convention(emptyList())
 
+    /**
+     * post-R8 DEX 基本块平坦化（DEX 层 flatten）。默认关闭，仍为 opt-in。
+     *
+     * 开启后对满足类型/结构准入的方法做 post-R8 基本块平坦化，失败逐方法回退。需要
+     * [enabled] 同时为 true；可通过内部属性 `-Pmolt.dexControlFlow.flatten` 覆盖（CI 用途）。
+     * 当前只支持普通分支、try/catch、monitor、switch、fill-array-data 等可用类型验证的形态。
+     */
+    val flatten: Property<Boolean> =
+        project.objects.property(Boolean::class.java).convention(false)
 }
 
 /**

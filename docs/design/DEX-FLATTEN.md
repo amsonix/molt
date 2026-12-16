@@ -141,7 +141,7 @@ read-conflict 5,505、too-many-blocks 4,062 和 no-dispatch-target 4,696；下�
 
 按真实工程的跳过分布排序，不要平均用力：
 
-1. **精确类型/活跃性**：`mixed-register-kinds` 已被 D1 类型比较替换；D2K 诊断与 D2L 分组回退已消化大部分全前驱合并冲突；下一步用活跃性/常量模型处理剩余 constant-precision 10,494 与 read-conflict 5,505，并允许更合理地分配 state 寄存器。
+1. **精确类型/活跃性**：`mixed-register-kinds` 已被 D1 类型比较替换；D2K 诊断与 D2L 分组回退已消化大部分全前驱合并冲突；下一步用活跃性/常量模型处理剩余 constant-precision 10,540 与 read-conflict 5,505，并允许更合理地分配 state 寄存器。
 2. **预算**：测量 maxBlocks/maxInstructions 的真实分布；缺省预算只在有证据后调整，并明确日志。
 3. **try/catch**：D2 已支持（异常表、handler 入口、无 `move-exception` handler）；仅剩 handler 首指令为 GOTO 或布局不符的边界。
 4. **switch**：D2N 已保留 packed/sparse switch 与 payload；case 边保持直接（不经过 state dispatch），case 目标为 GOTO 的 15 个方法仍跳过。D2R 对没有其他分支的 switch-only 方法降级为 if-eq 链，再走正常 dispatcher；该路径单独使用 64 块上限。仍有 76 个 switch-only 方法处于 no-dispatch-target（预处理不满足）。
@@ -214,7 +214,7 @@ read-conflict 5,505、too-many-blocks 4,062 和 no-dispatch-target 4,696；下�
 
 ## 6. API 和发布策略
 
-- 1.7.0 暴露 DSL：`dexControlFlow.flatten`，**始终 opt-in（默认 false）**；真机验证通过后也不改默认，并保留内部属性兼容或提供弃用提示；
+- 1.7.0 暴露 DSL：`dexControlFlow.flatten`，**始终 opt-in（默认 false）**；真机验证通过后也不改默认，并保留内部属性兼容；**2026-12-17 已实现，sample `-PflattenDsl` 与内部属性路径均验证通过**；
 - `enabled=false` 时 flatten 不运行；`enabled=true, flatten=true` 时先尝试 flatten，失败/不适用再按既有 L1/L2 路径处理；
 - 构建日志至少输出：flattened 方法数、失败/跳过原因、块/指令上限、state 寄存器扩容次数；
 - 1.7.0 发布前由真实工程数据和真机结果决定 opt-in 形态；即使验证通过，也不把 flatten 改为默认；
@@ -587,7 +587,7 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
 
 ### 单元测试
 
-- 当前：**494 通过 / 0 失败 / 14 skipped**。
+- 当前：**495 通过 / 0 失败 / 14 skipped**。
 - 覆盖：ART merge table 安装与补丁；原方法↔候选的寄存器平移/读写类型比较；
   `const/high16` 扩容；21lh/22x/45cc/4rcc；空寄存器/参数/宽高半安全；dispatcher 目标过滤；
   GOTO 起始块的语义解释器回归；长 dispatcher 自动加宽回归；普通 throw 形态；try/catch 异常表

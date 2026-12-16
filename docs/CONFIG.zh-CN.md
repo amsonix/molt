@@ -192,11 +192,13 @@ R8 完成后对 DEX 做控制流混淆（与 `dexPerturb` 的 nop 注入不同�
 | `enabled` | `Boolean` | `false` | 控制流混淆开关 |
 | `intensity` | `String` | `light` | `light`：每方法 1 个谓词点 + 约一半可替换指令；`full`：最多 3 个谓词点 + 全部可替换指令 |
 | `excludeMethods` | `List<String>` | 空 | 正则列表，匹配完整签名（如 `Lcom/x/Hot;->run()V`）；用于排除热点/校验/签名相关方法 |
+| `flatten` | `Boolean` | `false` | opt-in 的 post-R8 DEX 基本块平坦化；需同时开启 `enabled`，候选经 ART 类型验证，失败逐方法回退 |
 
 > 只在 post-R8 阶段生效，`minifyEnabled=false` 时意义有限。sample 全开档实测：L1 896 处 / L2 298 处，`classes.dex` +16%。
 
-> **dex 层基本块平坦化（`flatten`）是实验性、未暴露的。** 内部 Gradle 属性
-> `-Pmolt.dexControlFlow.flatten=true` 可打开（默认关、无 DSL）。D1 安全切片与 D2 覆盖
+> **dex 层基本块平坦化（`flatten`）** 已通过 DSL
+> `dexControlFlow { enabled.set(true); flatten.set(true) }` opt-in 开启；内部 Gradle 属性
+> `-Pmolt.dexControlFlow.flatten=true` 保留为 CI 显式覆盖。D1 安全切片与 D2 覆盖
 > （普通 throw + try/catch + monitor + 保留直接 case 边的 packed/sparse switch +
 > switch-only 降级 + fill-array-data + 来自构建 boot classpath 的 Android 框架/基础类层次 +
 > 已解析引用混用 + 条件化类型族守卫 + 保留前驱类型的后继集合分组 dispatcher 回退）已通过
