@@ -84,6 +84,29 @@ public final class FlattenProbe {
         }
     }
 
+    /** 只有 switch、没有其他分支；用于验证 switch-only 降级后进入正常 dispatcher。 */
+    public static int switchOnlyProbe(int value) {
+        switch (value) {
+            case 1: return 11;
+            case 2: return 22;
+            case 3: return 33;
+            case 4: return 44;
+            case 5: return 55;
+            case 6: return 66;
+            case 7: return 77;
+            case 8: return 88;
+            case 9: return 99;
+            case 10: return 110;
+            case 11: return 111;
+            case 12: return 112;
+            case 13: return 113;
+            case 14: return 114;
+            case 15: return 115;
+            case 16: return 116;
+            default: return -1;
+        }
+    }
+
     /** 数组字面量应保留 fill-array-data；带一个 if 分支以便进入 flatten。 */
     public static int fillProbe(int index) {
         int[] values = {

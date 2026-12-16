@@ -82,16 +82,21 @@ public class MainActivity extends Activity {
         int fi0 = FlattenProbe.fillProbe(0);
         int fi15 = FlattenProbe.fillProbe(15);
         int fin = FlattenProbe.fillProbe(-1);
+        int so1 = FlattenProbe.switchOnlyProbe(1);
+        int so16 = FlattenProbe.switchOnlyProbe(16);
+        int sod = FlattenProbe.switchOnlyProbe(999);
         android.util.Log.i(TAG, "flatprobe=" + (fl1 == 2 && fl2 == 1 && fl3 == -1 && fl4 == 0
                 && fl5 == 41 && fl6 == -7 && fl7 == 41 && fl8 == -9 && !fl9
                 && sw1 == 11 && sw2 == 22 && sw3 == 33 && sw4 == 44
                 && sw7 == 77 && sw9 == 99 && swd == -1 && swn == 22
                 && fi0 == 2 && fi15 == 53 && fin == -1
+                && so1 == 11 && so16 == 116 && sod == -1
                 ? "ok" : "bad:" + fl1 + "," + fl2 + "," + fl3 + "," + fl4 + "," + fl5 + "," + fl6
                         + "," + fl7 + "," + fl8 + ",holdsLock=" + fl9
                         + ",switch=" + sw1 + "," + sw2 + "," + sw3 + "," + sw4 + ","
                         + sw7 + "," + sw9 + "," + swd + ",neg=" + swn
-                        + ",fill=" + fi0 + "," + fi15 + "," + fin));
+                        + ",fill=" + fi0 + "," + fi15 + "," + fin
+                        + ",switchOnly=" + so1 + "," + so16 + "," + sod));
 
         // flatten 语义等价性：固定输入 → 固定期望（CffProbe 这几个方法会被 dex 层平坦化）。
         int f1 = CffProbe.compute(3);      // 2*3 = 6

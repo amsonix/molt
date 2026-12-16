@@ -30,6 +30,7 @@
     public static int monitorCatch(java.lang.Object, java.lang.String);
     public static int switchProbe(int);
     public static int fillProbe(int);
+    public static int switchOnlyProbe(int);
 }
 
 # per-site key 夹具：方法必须活到字符串加密阶段（否则两处相同明文被 R8 合并，测不到 per-site）。

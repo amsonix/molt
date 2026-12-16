@@ -213,6 +213,79 @@ class DexFlattenTypeVerifierTest {
     }
 
     @Test
+    fun switchOnlyMethodsAreLoweredAndFlattened() {
+        val m = ImmutableMethod(
+            "Lfixture/TypeProbe;",
+            "probe",
+            listOf(ImmutableMethodParameter("I", null, null)),
+            "I",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            ImmutableMethodImplementation(
+                2,
+                listOf(
+                    ImmutableInstruction31t(Opcode.PACKED_SWITCH, 1, 8),
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, -1),
+                    ImmutableInstruction11x(Opcode.RETURN, 0),
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 2),
+                    ImmutableInstruction11x(Opcode.RETURN, 0),
+                    ImmutableInstruction10x(Opcode.NOP),
+                    ImmutablePackedSwitchPayload(listOf(ImmutableSwitchElement(5, 5))),
+                ),
+                emptyList(),
+                emptyList(),
+            ),
+        )
+        val verifier = DexFlattenTypeVerifier(classPathFor(m))
+
+        val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+
+        assertTrue("switch-only method should flatten: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue("switch-only method should have blocks", ok.blocks > 0)
+        assertTrue(
+            "switch should be lowered to if-eq chains",
+            ok.implementation.instructions.none {
+                it.opcode == Opcode.PACKED_SWITCH || it.opcode == Opcode.SPARSE_SWITCH
+            },
+        )
+    }
+
+    @Test
+    fun switchOnlyWithManyCasesUsesLoweredBudget() {
+        val instructions = mutableListOf<Instruction>()
+        instructions += ImmutableInstruction31t(Opcode.PACKED_SWITCH, 1, 38)
+        instructions += ImmutableInstruction11n(Opcode.CONST_4, 0, -1)
+        instructions += ImmutableInstruction11x(Opcode.RETURN, 0)
+        repeat(16) { i ->
+            instructions += ImmutableInstruction11n(Opcode.CONST_4, 0, -8 + i)
+            instructions += ImmutableInstruction11x(Opcode.RETURN, 0)
+        }
+        instructions += ImmutableInstruction10x(Opcode.NOP)
+        instructions += ImmutablePackedSwitchPayload(
+            (1..16).map { key -> ImmutableSwitchElement(key, 5 + 2 * (key - 1)) },
+        )
+        val m = ImmutableMethod(
+            "Lfixture/TypeProbe;",
+            "probe",
+            listOf(ImmutableMethodParameter("I", null, null)),
+            "I",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            ImmutableMethodImplementation(2, instructions, emptyList(), emptyList()),
+        )
+        val verifier = DexFlattenTypeVerifier(classPathFor(m))
+
+        val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+
+        assertTrue("16-case switch-only method should fit lowered budget: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue("switch-only 16-case should have blocks: $result", ok.blocks > 0)
+    }
+
+    @Test
     fun fillArrayMethodsAreFlattened() {
         val m = ImmutableMethod(
             "Lfixture/TypeProbe;",

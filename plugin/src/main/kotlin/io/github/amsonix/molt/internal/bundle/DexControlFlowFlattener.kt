@@ -65,6 +65,9 @@ import org.jf.dexlib2.builder.instruction.BuilderInstruction22t
  */
 internal object DexControlFlowFlattener {
 
+    /** Budget heading for switch-only methods after lowering; all candidates still pass type verification. */
+    private const val LOWERED_SWITCH_MAX_BLOCKS = 64
+
     data class Config(
         val maxBlocks: Int = 24,
         val maxInstructions: Int = 400,
@@ -114,7 +117,26 @@ internal object DexControlFlowFlattener {
         verifier: DexFlattenTypeVerifier? = null,
     ): SafeFlattenResult {
         stats.attempted++
-        val result = flattenInternal(method, config, verifier)
+        val switchOnly = lowerSwitchOnlyIfPossible(method, config, verifier)
+        val result = if (switchOnly != null) {
+            // Lowering one N-case switch creates roughly N comparison blocks plus N case
+            // target blocks. Keep the normal 24-block budget for normal methods, but give
+            // this explicitly lowered path room to reach the dispatcher/type verifier.
+            val loweredConfig = config.copy(
+                maxBlocks = maxOf(config.maxBlocks, LOWERED_SWITCH_MAX_BLOCKS),
+            )
+            val lowered = flattenInternal(switchOnly, loweredConfig, verifier)
+            if (lowered is SafeFlattenResult.Ok && lowered.blocks == 0) {
+                safeNoOp(
+                    method.implementation!!,
+                    lowered.skipReason ?: "not-applicable",
+                )
+            } else {
+                lowered
+            }
+        } else {
+            flattenInternal(method, config, verifier)
+        }
         when (result) {
             is SafeFlattenResult.Ok -> {
                 if (result.blocks > 0) {
@@ -127,6 +149,64 @@ internal object DexControlFlowFlattener {
             is SafeFlattenResult.Failed -> stats.fail(result.reason)
         }
         return result
+    }
+
+    /**
+     * A switch-only method has no GOTO/conditional branch to flatten. Lower its switches
+     * to if-eq chains and let the normal dispatcher handle the resulting branches. This
+     * path is intentionally conservative:
+     *
+     * - only if there is no other OffsetInstruction besides switch/fill-array;
+     * - only with a type verifier;
+     * - widen by 5 so v0/v1 can hold the selector copy/key constant while v3/v4 stay
+     *   available to the dispatcher later. The extra register beyond the two temps is
+     *   needed because the conservative used-register pass marks each operand's high
+     *   neighbour, so a v1 operand also marks v2;
+     * - switch shape and fill-array payload layout must already be safe.
+     *
+     * The returned method becomes the verifier's base. Lowering only introduces int
+     * comparisons and branches; candidate semantics are still checked against the full
+     * lowered CFG before any artifact is emitted.
+     */
+    private fun lowerSwitchOnlyIfPossible(
+        method: Method,
+        config: Config,
+        verifier: DexFlattenTypeVerifier?,
+    ): Method? {
+        if (verifier == null) return null
+        if (method.name == "<init>" || method.name == "<clinit>") return null
+        val impl = method.implementation ?: return null
+        val instructions = impl.instructions.toList()
+        if (instructions.none { it.opcode in SWITCH_OPCODES }) return null
+        if (instructions.any {
+                it is OffsetInstruction &&
+                    it.opcode !in SWITCH_OPCODES &&
+                    it.opcode != Opcode.FILL_ARRAY_DATA
+            }
+        ) {
+            return null
+        }
+        if (instructions.size > config.maxInstructions) return null
+        if (switchShapeSkip(instructions) != null) return null
+        if (fillArrayShapeSkip(instructions) != null) return null
+
+        val widened = try {
+            DexRegisterRemapper.widen(impl, 5)
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+        val widenedImpl: MethodImplementation = if (impl.tryBlocks.isEmpty()) {
+            widened
+        } else {
+            if (!sameInstructionLayout(impl, widened)) return null
+            TryBlockPreservingImplementation(widened, impl.tryBlocks)
+        }
+        val lowered = try {
+            DexSwitchLowerer.lower(widenedImpl, selectorTemp = 0, keyTemp = 1)
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+        return methodWithImplementation(method, lowered)
     }
 
     /**
