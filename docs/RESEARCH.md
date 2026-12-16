@@ -503,11 +503,11 @@ gate three states + report + evidence reuse (`leakGate`), retrace task, per-site
 **Control flow (class-level CFF / DEX level)**
 - **Multi-region dispatcher** — option C of D2; not done, benefit unverified.
 - **Flattening methods with try/catch** — class-level CFF still skips it. DEX-level flatten now supports common shapes (exception table preserved; handler entries; unused-exception handlers); only handler starts that are unconditional GOTO remain skipped (1 real method).
-- **Payload relocation** (switch / fill-array-data) — flatten skips switch methods.
+- **Payload relocation** (switch / fill-array-data) — DEX-level flatten now preserves switch instructions/payloads and fill-array-data/ArrayPayload; widening rebuilds those references. Switch case edges remain direct. Class-level CFF still skips these shapes.
 - **alias/trampoline equivalent paths** replacing dead branches (L1 against DSE) — §9.2; not done.
 - **switch key randomization + padding** — §9.2; not done.
 - **FLT default-on** — implemented, opt-in; needs register quota / liveness analysis.
-- **DEX-level flatten** — D1 safety slice and D2 coverage (throw, try/catch, monitor, packed/sparse switch with direct case edges, Android framework/basic class hierarchy, resolved reference mixes) exist; a full-feature real-project APK passed cold-start and all-class ART verification (81,027 flattened on one API validation: 43,527 shared dispatcher + 37,500 partitioned; successor-set groups preserve predecessor types); precise constants/liveness, fill-array-data and broader API coverage remain. See [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md).
+- **DEX-level flatten** — D1 safety slice and D2 coverage (throw, try/catch, monitor, packed/sparse switch with direct case edges, fill-array-data, Android framework/basic class hierarchy, resolved reference mixes) exist; a full-feature real-project APK passed cold-start and all-class ART verification (81,189 flattened on one API validation: 43,678 shared dispatcher + 37,511 partitioned; successor-set groups preserve predecessor types); precise constants/liveness and broader API coverage remain. See [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md).
 
 **Pending / low priority**
 - per-replica (3–10 copies, D1, needs R4 data), 3SAT opaque constants (judged likely not chosen).
@@ -611,14 +611,14 @@ per-site is only worth it for a few high-value strings); (3) native only when th
 | 4 | state → dual XOR share | **Implemented** (D2) |
 | 5 | Multi-region dispatcher | not done (option C of D2, benefit unverified) |
 | 6 | Support flattening try/catch methods | **Partially landed**: DEX-level flatten preserves exception tables and supports handler entries, including R8 handlers without `move-exception`; class-level CFF still skips try/catch |
-| 7 | Payload relocation (fill-array-data / switch) | not done (flatten skips switch methods) |
+| 7 | Payload relocation (fill-array-data / switch) | **Landed at DEX level**: switches and fill-array payloads are preserved and re-bound during register widening; switch case edges remain direct. Class-level CFF still skips these shapes |
 
 ### 9.2 Items not yet absorbed by other sections
 
 - **alias/trampoline paths**: DexCfgObfuscator replaces dead branches with "reachable equivalent alias/trampoline paths";
   molt's L1 is still a dead branch (`const v,0; if-eqz`) or FLT. Benefit unverified; marked **pending**.
 - **switch key randomization + padding**: DexCfgObfuscator encodes switch keys with 32-bit random values and adds padding;
-  molt does not handle this, and flatten skips switch methods.
+  molt now preserves switch instructions/payloads but does not yet randomize keys or pad payloads.
 - **3SAT opaque constants** (Moser 2007): turn constants into a form where "solving requires solving 3SAT"; the judgment at the time was
   "we know the path exists, but will most likely not choose it" (runtime computation + size).
 - **R8 config analyzer**: the official tool provides a config analyzer to count overly broad keep rules; molt has not wired this feedback loop.

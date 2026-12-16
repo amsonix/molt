@@ -506,11 +506,11 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 **控制流（class 层 CFF / DEX 层）**
 - **多 region dispatcher**——D2 的 C 项；未做、收益未验证。
 - **try/catch 方法的平坦化**——class 层 CFF 仍跳过。DEX 层 flatten 已支持常规形态（保留异常表、handler 入口、R8 省略未使用异常对象的 handler）；仅 handler 首指令为无条件 GOTO 的真实方法仍保守跳过（1 个）。
-- **payload 重定位**（switch / fill-array-data）——flatten 跳过 switch 方法。
+- **payload 重定位**（switch / fill-array-data）——DEX 层 flatten 已保留 switch 指令/payload 和 fill-array-data/ArrayPayload；寄存器扩容会重建这些引用，switch 的 case 边保持直接。class 层 CFF 仍跳过这些形态。
 - **alias/trampoline 等价路径**替代死分支（L1 抗 DSE）——§9.2；未做。
 - **switch key 随机化 + padding**——§9.2；未做。
 - **FLT 默认启用**——已实现、opt-in；需寄存器配额/活跃性分析。
-- **DEX 层 flatten**——已有 D1 安全切片与 D2 覆盖（普通 throw + try/catch + monitor + 保留直接 case 边的 packed/sparse switch + Android 框架/基础类层次 + 已解析引用混用；共享 dispatcher + ART 类型准入；真实工程 full-feature APK 通过冷启动与全类 ART 验证，当前安全口径 81,027：共享 dispatcher 43,527 + 后继集合分组回退 37,500，分组保持目标块的前驱类型集合）；精确常量/活跃性、fill-array-data 与更多 API 版本验证仍待做。见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)。
+- **DEX 层 flatten**——已有 D1 安全切片与 D2 覆盖（普通 throw + try/catch + monitor + 保留直接 case 边的 packed/sparse switch + fill-array-data + Android 框架/基础类层次 + 已解析引用混用；共享 dispatcher + ART 类型准入；真实工程 full-feature APK 通过冷启动与全类 ART 验证，当前安全口径 81,189：共享 dispatcher 43,678 + 后继集合分组回退 37,511，分组保持目标块的前驱类型集合）；精确常量/活跃性与更多 API 版本验证仍待做。见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)。
 
 **待定 / 低优先**
 - per-replica（3–10 副本，D1，需 R4 数据）、3SAT 不透明常量（判断大概率不选）。
@@ -614,14 +614,14 @@ hook）；(4) 不要把白盒当字符串保护目标；若做，作为独立的
 | 4 | state 改双 XOR share | **已实施**（D2） |
 | 5 | 多 region dispatcher | 未做（D2 的 C 项，收益未验证） |
 | 6 | 支持 try/catch 方法平坦化 | **部分落地**：DEX 层 flatten 保留异常表并支持 handler 入口，包括 R8 省略 `move-exception` 的 handler；class 层 CFF 仍跳过 try/catch |
-| 7 | payload 重定位（fill-array-data / switch） | 未做（flatten 跳过 switch 方法） |
+| 7 | payload 重定位（fill-array-data / switch） | **DEX 层已落地**：保留 switch/fill-array payload，扩容时重建引用；switch case 边保持直接。class 层 CFF 仍跳过 |
 
 ### 9.2 尚未被其他章节吸收的条目
 
 - **alias/trampoline 路径**：DexCfgObfuscator 用"可达的等价 alias/trampoline 路径"替代死分支；
   molt 的 L1 仍是死分支（`const v,0; if-eqz`）或 FLT。收益未验证，记**待定**。
 - **switch key 随机化 + padding**：DexCfgObfuscator 对 switch key 做 32 位随机编码并加 padding；
-  molt 不处理，且 flatten 跳过 switch 方法。
+  molt 已保留 switch 指令/payload，但尚未做 key 随机化或 payload padding。
 - **3SAT 不透明常量**（Moser 2007）：把常量变成"求解需要解 3SAT"的形式；当时判断是
   "知道有这条路，但大概率不选"（运行时计算 + 体积）。
 - **R8 配置分析器**：官方提供 config analyzer 统计过宽 keep 规则；molt 没接这个反馈回路。
