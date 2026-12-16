@@ -41,7 +41,11 @@
   - 普通 `throw` 支持；try/catch 保留异常表、handler 作为额外入口块，允许 R8 省略未使用的 `move-exception`；handler 首指令为无条件 GOTO 的 1 个真实方法仍保守跳过；`type-conflict` 细分进入构建日志；
   - 从 AGP boot classpath 建框架类层次（含基础类），完整可解析的引用类型混用交由逐指令验证；
   - 已解析的未初始化引用不再整方法跳过；类型族守卫仅对引用 float 字段/数组的方法保留，其余类型族混用交给逐指令比较（当前 42,366 个方法）；
-  - 真实工程 APK 冷启动/首屏与全类 ART verify 通过。
+  - 真实工程 APK 冷启动/首屏与全类 ART verify 通过；
+  - 2026-12-16 类型精度首次尝试（D2J）把整数常量类别按整数族放宽，候选成功数 42,366→42,999，
+    但真实启动被 ART 精确常量/Boolean 规则拒绝（Imprecise Constant: 127 vs boolean return）；
+    已完全回退，安全口径仍为 42,366。后续需保留前驱类型精度（dispatcher 分区/局部平坦化）
+    或实现精确 ART 常量模型，不能继续放宽粗类型族。
 - 但它仍是原型：
   - 只通过内部 Gradle 属性 `molt.dexControlFlow.flatten` 开启，DSL 未暴露；
   - 跳过 switch、monitor、no-dispatch-target、fill-array-data、构造器等形态；try/catch 已支持常规形态，仅剩 handler 首指令为 GOTO/布局不匹配等边界；

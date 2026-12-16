@@ -377,7 +377,8 @@ D1 最终安全口径为 4,576；D2A 加入普通 throw 后为 4,695；补全框
 当前版本只在 float 字段/数组来源处分保留家族守卫，随后放开已解析的未初始化引用达到 28,897。
 基础类改用 Android boot 类头后，因宿主 JDK 假接口导致的 reference-mix 进一步降到 457，
 安全口径达到 38,482。加入 try/catch 后首先达到 41,140；发现 R8 会省略未使用的
-`move-exception`，去掉该错误限制后达到 42,366，全部通过 ART 验证。
+`move-exception`，去掉该错误限制后达到 42,366，全部通过 ART 验证。D2J 的类型精度放宽
+一度达到 42,999，但被真实启动的 ART 校验拒绝，已回退；它没有改变安全交付口径。
 
 ### 真机、全类 ART 与运行期验证发现并修复的问题
 
@@ -412,6 +413,13 @@ D1 最终安全口径为 4,576；D2A 加入普通 throw 后为 4,695；补全框
    sample 的异常夹具也无法平坦化。现允许这类 handler，仅保留 handler 首指令为无条件 GOTO 的
    保守跳过；真实工程该跳过类别 5,333→1，成功 41,140→42,366。sample 的 try/catch 夹具现在
    同时经验证正常解析路径和 catch 异常路径。
+10. 类型精度放宽的失败尝试（D2J，已回退）：为减少 type-analysis，曾把 dexlib2 的整数常量类别
+   在 base/candidate 比较中按“同属整数族”视为兼容；单元测试与 sample 通过，真实工程的
+   候选成功数从 42,366 提高到 42,999。但 APK 启动被 ART 拒绝：一个 boolean 返回方法的
+   寄存器类型为 `Imprecise Constant: 127`，而 `return` 期望布尔值。说明 ART 的精确常量/
+   Boolean 类型不能按粗整数族放宽。该改动已完全回退，安全口径仍为 42,366；不能把
+   42,999 作为覆盖口径。后续要解决 type-analysis，必须保留前驱类型精度（dispatcher 分区/
+   局部平坦化）或实现更精确的 ART 常量模型。
 
 ### 单元测试
 
@@ -438,7 +446,8 @@ D1 最终安全口径为 4,576；D2A 加入普通 throw 后为 4,695；补全框
 
 1. **type-conflict 仍是主要覆盖瓶颈**：当前安全口径 42,366 个方法，type-conflict 49,066；
    type-analysis 37,191、constant-precision 9,426、family-mix 1,679 是主要部分，reference-mix
-   只剩 508。下一阶段要做更精确的常量/类型/活跃性分析，并评估 ART 精确常量模型。
+   只剩 508。D2J 尝试粗粒度放宽整数精度被真实 ART 拒绝并回退，说明这里必须做保留前驱类型
+   精度的 dispatcher 分区/局部平坦化，或实现精确 ART 常量模型；继续放宽粗类型族不可行。
 2. **框架类层次的 API 版本边界**：层次来自 compileSdk 的 boot classpath；当前只在 Pixel 4
    (API 33) 上做了全类 ART/runtime 验证。目标 API 范围、低版本设备和第二台真机仍需验证；
    AAB universal APK 的安装/启动尚未复验。
