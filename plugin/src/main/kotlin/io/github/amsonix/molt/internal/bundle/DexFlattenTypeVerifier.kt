@@ -130,14 +130,14 @@ internal class DexFlattenTypeVerifier(
                 val baseType = baseAnalyzed.getPreInstructionRegisterType(register)
                 val candidateType = candidateAnalyzed.getPreInstructionRegisterType(register + registerOffset)
                 if (typeKey(baseType) != typeKey(candidateType)) {
-                    return Result.Conflict("read-type@$baseIndex:v$register")
+                    return Result.Conflict("read-type-${typeChangeKind(baseType, candidateType)}@$baseIndex:v$register")
                 }
             }
             for (register in baseWrites) {
                 val baseType = baseAnalyzed.getPostInstructionRegisterType(register)
                 val candidateType = candidateAnalyzed.getPostInstructionRegisterType(register + registerOffset)
                 if (typeKey(baseType) != typeKey(candidateType)) {
-                    return Result.Conflict("write-type@$baseIndex:v$register")
+                    return Result.Conflict("write-type-${typeChangeKind(baseType, candidateType)}@$baseIndex:v$register")
                 }
             }
         }
@@ -485,6 +485,35 @@ internal class DexFlattenTypeVerifier(
     private fun typeKey(type: RegisterType): String {
         val descriptor = type.type?.type
         return "${type.category}:${descriptor ?: ""}"
+    }
+
+    /** Diagnostic bucket for a base/candidate type mismatch; never changes acceptance. */
+    private fun typeChangeKind(base: RegisterType, candidate: RegisterType): String {
+        val b = base.category
+        val c = candidate.category
+        if (b == RegisterType.CONFLICTED || c == RegisterType.CONFLICTED) return "conflict"
+        if (isIntegerCategory(b) && isIntegerCategory(c)) return "int"
+        if (isReferenceCategory(b) && isReferenceCategory(c)) return "ref"
+        if (isFloatOrWideCategory(b) || isFloatOrWideCategory(c)) return "float-wide"
+        return "other"
+    }
+
+    private fun isIntegerCategory(category: Byte): Boolean = when (category) {
+        RegisterType.ONE, RegisterType.BOOLEAN, RegisterType.BYTE, RegisterType.POS_BYTE,
+        RegisterType.SHORT, RegisterType.POS_SHORT, RegisterType.CHAR, RegisterType.INTEGER,
+        -> true
+        else -> false
+    }
+
+    private fun isReferenceCategory(category: Byte): Boolean = when (category) {
+        RegisterType.NULL, RegisterType.UNINIT_REF, RegisterType.UNINIT_THIS, RegisterType.REFERENCE -> true
+        else -> false
+    }
+
+    private fun isFloatOrWideCategory(category: Byte): Boolean = when (category) {
+        RegisterType.FLOAT, RegisterType.LONG_LO, RegisterType.LONG_HI,
+        RegisterType.DOUBLE_LO, RegisterType.DOUBLE_HI -> true
+        else -> false
     }
 
     private companion object {

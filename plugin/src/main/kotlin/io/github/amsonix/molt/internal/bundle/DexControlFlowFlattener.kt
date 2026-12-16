@@ -218,6 +218,12 @@ internal object DexControlFlowFlattener {
         reason.startsWith("base-conflict") -> "base-conflict"
         reason.startsWith("opcode-shape") || reason.startsWith("read-shape") ||
             reason.startsWith("write-shape") -> "register-shape"
+        // type-analysis is the dominant bucket; split its diagnostic subcategories
+        // without changing which methods are accepted.
+        reason.startsWith("conflicted-read") -> "type-analysis:read-conflict"
+        reason.startsWith("dispatch-read-type") -> "type-analysis:dispatch-read"
+        reason.startsWith("read-type") || reason.startsWith("write-type") ->
+            "type-analysis:${reason.substringBefore('@')}"
         else -> "type-analysis"
     }
 
