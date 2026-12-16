@@ -443,19 +443,23 @@ read-conflict 5,505、too-many-blocks 4,062 和 no-dispatch-target 4,696；下�
   split 集合的覆盖安装（base + arm64_v8a + xxxhdpi，原应用签名一致）；启动后关闭欢迎/
   签到弹窗进入首页 feed，guest 状态访问 Shorts、会员付费墙、AI Stories、My List、Profile，
   全类 ART verify 通过，无 FATAL/ANR/VerifyError。本轮自动化没有执行登录、购买和播放，
-  顶部标签页也未在 D2R 重跑。用户随后在两台设备上手工操作了登录、付费、播放相关页面，
-  核对见下条。stress corpus 仍未完成。
+  顶部标签页也未在 D2R 重跑。用户随后在两台设备上手工操作了登录、付费、播放相关页面；
+  当前网络无法访问登录/购买所需外网，登录和购买的成功验证计划在 2026-12-18 复验；第二台
+  Play 环境不完整，不能正常购买或进行三方登录。核对见下条。stress corpus 仍未完成。
 
 - **用户手工业务路径核对（2026-12-17）**：用户在两台物理真机上手工访问了登录、付费、
-  播放相关页面。核对日志和设备当前状态：
+  播放相关页面。当前网络无法访问登录/购买所需外网；第二台 OnePlus 的 Google Play 不完整，
+  无法正常购买或进行三方登录。因此本次登录/购买只能按“路径访问和尝试”记录，成功性需要
+  2026-12-18 在具备外网和完整 Play 环境的设备上复验。核对日志和设备当前状态：
   - 播放：Pixel 4 日志出现视频播放器 Activity、MediaCodec 视频解码和 AAudio 播放；
     两台设备的观看历史都有最近几分钟的记录。播放链路有实际执行证据。
   - 付费：Pixel 4 日志在 01:09–01:14 有 Google Play Billing 产品查询，`getBillingConfig`
     返回 12、`getSkuDetails` 返回 6；第二台日志在 01:18 打开了付费详情页。两台当前
-    Profile 都显示 Guest，没有观察到购买成功或会员状态。不能把这次操作计为支付成功；
-    Billing 失败也没有被归因到插件或应用——本地侧载、Play 账号/测试配置都可能影响。
-  - 登录：第二台日志出现登录全屏页和 Google SignIn 流程；Pixel 4 当前日志窗口没有登录页
-    记录。两台当前 Profile 仍显示 Guest，未观察到登录成功状态。
+    Profile 都显示 Guest，没有观察到购买成功或会员状态。`12`/`6` 的失败与当前无外网和
+    第二台 Play 不完整的环境限制一致，不能作为插件或应用缺陷的证据。
+  - 登录：第二台日志出现登录全屏页和 Google SignIn 流程，但该机 Play 不完整，无法完成
+    三方登录；Pixel 4 当前日志窗口没有登录页记录。两台当前 Profile 仍显示 Guest，未观察
+    到登录成功状态；登录成功验证同样推迟到外网环境。
   - 本阶段验证过程中多次清过 logcat；更早的手工操作记录可能因此丢失，上述结论只覆盖
     残留日志、当前界面和观看历史，后续验证不再清日志。
 
@@ -622,7 +626,8 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
    (API 33) 外，D2R 已在 API 37.1 / arm64 / 16KB 页大小模拟器上完成安装、启动和全类 ART
    验证，AAB universal 和 split 集合也都已完成安装/启动；第二台物理真机（OnePlus /
    Android 16 / API 36）也已完成 D2R split 安装、启动、guest 页面 smoke 和全类 ART。
-   低 API（24–28）、登录/支付成功状态和 stress corpus 仍需验证。
+   低 API（24–28）、登录/支付成功状态和 stress corpus 仍需验证；登录/支付成功复验需要
+   外网和完整 Play 环境，第二台 OnePlus 的 Play 不完整，不适合作为购买/三方登录环境。
 3. 活跃性分析、真正的死寄存器识别、寄存器分裂，以及 dispatcher 的 packed/sparse switch
    尚未实现；当前仍为 if 链。分区派发回退使 37,511 个方法使用局部 group dispatcher（弱于全局
    共享），另有 1,301 个方法保留直接 switch 边；需要评估是否接受这种强度/覆盖/构建时间折中。
@@ -632,8 +637,9 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
    显式 skip，其中含 76 个不满足降级预处理的 switch-only 方法。无分支 fill-array 方法
    仍落入 single-block。普通 throw 已在 D2A 支持。
 5. 用户已手工访问登录、付费、播放路径；播放有观看历史/媒体日志证据，但登录和支付
-   成功状态未确认（两台仍是 Guest；Pixel 4 Billing 产品查询返回 12/6），且验证期间清过
-   logcat，更早记录可能丢失。stress corpus 尚未做；D2O 的 guest 状态已 smoke 访问首页、
+   成功状态未确认（两台仍是 Guest；Pixel 4 Billing 产品查询返回 12/6）。当前网络无法连接
+   登录/购买所需外网，第二台 OnePlus Play 不完整，无法购买或三方登录；成功验证需 2026-12-18
+   在完整 Play + 外网环境复验，且验证期间清过 logcat，更早记录可能丢失。stress corpus 尚未做；D2O 的 guest 状态已 smoke 访问首页、
    Shorts、会员付费墙、AI Stories、My List、Profile 和顶部分类页；D2R 在第二台 Android 16
    真机上访问了底部页面，顶部标签页没有重跑。`invalid-register` 5,846 与 `too-many-blocks`
    4,062 仍是可解释的失败。
