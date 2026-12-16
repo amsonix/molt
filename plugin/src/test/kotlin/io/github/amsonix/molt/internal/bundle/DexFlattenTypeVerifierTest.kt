@@ -5,6 +5,7 @@ import org.jf.dexlib2.Opcode
 import org.jf.dexlib2.Opcodes
 import org.jf.dexlib2.analysis.ClassPath
 import org.jf.dexlib2.analysis.DexClassProvider
+import org.jf.dexlib2.analysis.RegisterType
 import org.jf.dexlib2.dexbacked.DexBackedDexFile
 import org.jf.dexlib2.iface.Method
 import org.jf.dexlib2.iface.instruction.Instruction
@@ -16,7 +17,9 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11n
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21c
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21ih
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21t
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction23x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction35c
 import org.jf.dexlib2.immutable.reference.ImmutableMethodReference
 import org.jf.dexlib2.immutable.reference.ImmutableStringReference
@@ -28,11 +31,11 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 
 /**
- * D1：用 dexlib2 MethodAnalyzer 比较平坦化前后的寄存器读取类型。
+ * D1：用 dexlib2 MethodAnalyzer 比较平坦化前后的寄存器类型。
  *
- * 两个用例故意让 v0 同时被当作 int 和 String：旧 `mixed-register-kinds` 都会跳过；
- * 前者每个 block 都先写后读、平坦化安全，后者会把 C 路径的 String 合并到 B 路径的
- * `return v0`，必须被新的类型验证器拒绝。
+ * ART 的常量精度与框架引用层级比 dexlib2 更精确，D1 对无法证明的方法采取保守拒绝：
+ * 同一寄存器跨类型族、跨引用类型，或常量与非恒定定义混用后又用于 float/wide 时，
+ * 在平坦化之前就跳过。下面的混合 int/String 用例即由该保守守卫拒绝。
  */
 class DexFlattenTypeVerifierTest {
     private val config = DexControlFlowFlattener.Config()
@@ -71,7 +74,7 @@ class DexFlattenTypeVerifierTest {
     )
 
     @Test
-    fun mixedButEachBlockDefinesBeforeReadIsFlattened() {
+    fun mixedFamiliesAreRejectedBeforeFlattening() {
         val m = method(
             registerCount = 2,
             instructions = listOf(
@@ -101,8 +104,9 @@ class DexFlattenTypeVerifierTest {
         val verifier = DexFlattenTypeVerifier(classPathFor(m))
         val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
 
-        assertTrue("应通过类型验证: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
-        assertTrue("应真正平坦化: $result", (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks > 0)
+        assertTrue("unexpected result: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertEquals("unexpected result: $result", 0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
+        assertEquals("unexpected result: $result", "type-conflict", result.skipReason)
     }
 
     @Test
@@ -149,4 +153,101 @@ class DexFlattenTypeVerifierTest {
         assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
         assertEquals("mixed-register-kinds", result.skipReason)
     }
+
+    @Test
+    fun artCompatiblePrimitiveMergeRulesAreInstalled() {
+        val m = method(
+            registerCount = 2,
+            instructions = listOf(ImmutableInstruction11x(Opcode.RETURN, 0)),
+        )
+        DexFlattenTypeVerifier(classPathFor(m))
+        assertEquals(
+            RegisterType.CONFLICTED,
+            RegisterType.FLOAT_TYPE.merge(RegisterType.BYTE_TYPE).category,
+        )
+        assertEquals(
+            RegisterType.CONFLICTED,
+            RegisterType.LONG_LO_TYPE.merge(RegisterType.DOUBLE_LO_TYPE).category,
+        )
+    }
+
+    /**
+     * 真实工程 ART 失败的回归：float 参数寄存器在另一块被比较结果（DECODED 为 BYTE）
+     * 覆盖，共享 dispatcher 把它们合并。dexlib2 默认把 Float+Byte 合并成 Float，会漏报。
+     */
+    @Test
+    fun floatCompareResultMergingWithFloatIsRejected() {
+        val m = ImmutableMethod(
+            "Lfixture/TypeProbe;",
+            "probe",
+            listOf(
+                ImmutableMethodParameter("F", null, null),
+                ImmutableMethodParameter("F", null, null),
+                ImmutableMethodParameter("F", null, null),
+            ),
+            "F",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            ImmutableMethodImplementation(
+                4,
+                listOf(
+                    ImmutableInstruction23x(Opcode.CMPG_FLOAT, 0, 1, 2),
+                    ImmutableInstruction21t(Opcode.IF_GEZ, 0, 3),
+                    ImmutableInstruction11x(Opcode.RETURN, 2),
+                    ImmutableInstruction23x(Opcode.CMPL_FLOAT, 2, 1, 3),
+                    ImmutableInstruction21t(Opcode.IF_LEZ, 2, 3),
+                    ImmutableInstruction11x(Opcode.RETURN, 3),
+                    ImmutableInstruction11x(Opcode.RETURN, 1),
+                ),
+                emptyList(),
+                emptyList(),
+            ),
+        )
+        val verifier = DexFlattenTypeVerifier(classPathFor(m))
+        val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+
+        assertTrue("float compare conflict must be rejected: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
+        assertEquals("type-conflict", result.skipReason)
+    }
+
+
+    /**
+     * 宽化后 const/high16 也必须随其它寄存器一起移动；否则会写入 state 寄存器并把
+     * 本应保持 float 的参数寄存器留成 int。直接映射检查会拒绝任何寄存器错位。
+     */
+    @Test
+    fun constHigh16IsShiftedWhenFlatteningWidens() {
+        val m = ImmutableMethod(
+            "Lfixture/TypeProbe;",
+            "probe",
+            listOf(ImmutableMethodParameter("I", null, null)),
+            "F",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            ImmutableMethodImplementation(
+                2,
+                listOf(
+                    ImmutableInstruction21t(Opcode.IF_EQZ, 1, 5),
+                    ImmutableInstruction21ih(Opcode.CONST_HIGH16, 0, 0x3f800000),
+                    ImmutableInstruction11x(Opcode.RETURN, 0),
+                    ImmutableInstruction21ih(Opcode.CONST_HIGH16, 0, 0),
+                    ImmutableInstruction11x(Opcode.RETURN, 0),
+                ),
+                emptyList(),
+                emptyList(),
+            ),
+        )
+        val verifier = DexFlattenTypeVerifier(classPathFor(m))
+        val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+
+        assertTrue("const/high16 method should flatten: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertTrue(
+            "const/high16 method should actually be flattened",
+            (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks > 0,
+        )
+    }
+
 }

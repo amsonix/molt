@@ -12,6 +12,10 @@ import org.jf.dexlib2.iface.instruction.OneRegisterInstruction
 import org.jf.dexlib2.iface.instruction.RegisterRangeInstruction
 import org.jf.dexlib2.iface.instruction.ThreeRegisterInstruction
 import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction
+import org.jf.dexlib2.iface.instruction.ReferenceInstruction
+import org.jf.dexlib2.iface.reference.FieldReference
+import org.jf.dexlib2.iface.reference.MethodReference
+import org.jf.dexlib2.util.MethodUtil
 
 /**
  * 用 dexlib2 的类型分析验证平坦化后的方法。
@@ -22,19 +26,27 @@ import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction
  * 寄存器误杀。
  *
  * 这里不做自己的类型推导，直接复用 dexlib2 的 [MethodAnalyzer]，并把**平坦化前后对应
- * 原始指令的读取类型**逐寄存器比较：只要任一被读取的寄存器类型发生冲突或变宽，
- * 就拒绝整次平坦化。原始方法由 R8 产出，类型合法是前提；因此"每个原始读取点的类型
- * 不变"足以保留原来的类型约束。新插入的 dispatcher 指令只允许读 integer 类型，
- * 且绝不能读 Conflicted。
+ * 原始指令的读取/写入寄存器集合及类型**逐寄存器比较。调用方传入原始方法（不是
+ * widen 后的临时方法），并通过 registerOffset 说明寄存器整体平移量；因此寄存器扩容
+ * 本身的遗漏也会被发现。只要任一读取类型异常、读写集合错位、或原始指令的结果类型
+ * 改变，就拒绝整次平坦化。原始方法由 R8 产出，类型合法是前提。
  *
- * 局限：当前 ClassPath 由本 dex 的类型表构建；跨 dex 或被移除的框架类会成为
- * dexlib2 的 unknown type。此时我们只会比较原方法和新方法的类型，无法利用完整的
- * 类层次做更细的证明；这属于保守方向（类型未知不会让验证通过更多方法），但跨 dex
- * 引用类的合并冲突仍可能被低估。D1 后续把 ClassPath 扩成全 dex 后再收紧。
+ * 新插入的 dispatcher 指令只允许读 integer 类型，且绝不能读 Conflicted。
+ *
+ * 局限：ClassPath 由所有输入 dex 的类型表构建，但外部框架类仍是 unknown；当前离线模型
+ * 不能分辨 ART 的精确常量，也不做活跃性/寄存器分裂。因此验证前还叠加保守准入：
+ * 跨 primitive/ref 类型族、引用类型变化，以及数值常量与非恒定定义混用且用于 float/wide
+ * 的方法直接跳过。真机 ART 仍是最终裁判。
  */
 internal class DexFlattenTypeVerifier(
     private val classPath: ClassPath,
 ) {
+    init {
+        // Reference ensures the ART-compatible primitive merge table is installed before
+        // any MethodAnalyzer is constructed for this verifier.
+        DexArtMergeRules.installed
+    }
+
     sealed interface Result {
         data object Safe : Result
         data class Conflict(val reason: String) : Result
@@ -45,7 +57,9 @@ internal class DexFlattenTypeVerifier(
         base: Method,
         candidate: Method,
         baseToCandidate: IntArray,
+        registerOffset: Int = 0,
     ): Result {
+        if (!DexArtMergeRules.installed) return Result.Unsupported("art-merge-table")
         val baseImpl = base.implementation ?: return Result.Unsupported("base-no-implementation")
         val candidateImpl = candidate.implementation ?: return Result.Unsupported("candidate-no-implementation")
         val baseInstructions = baseImpl.instructions.toList()
@@ -55,6 +69,9 @@ internal class DexFlattenTypeVerifier(
         }
 
         val baseAnalyzer = analyze(base) ?: return Result.Unsupported("base-analysis")
+        conservativeRegisterGuard(base, baseAnalyzer, baseImpl)?.let {
+            return Result.Conflict(it)
+        }
         val candidateAnalyzer = analyze(candidate) ?: return Result.Unsupported("candidate-analysis")
         val baseByIndex = baseAnalyzer.analyzedInstructions.associateBy { it.instructionIndex }
         val candidateByIndex = candidateAnalyzer.analyzedInstructions.associateBy { it.instructionIndex }
@@ -83,19 +100,33 @@ internal class DexFlattenTypeVerifier(
                 ?: return Result.Unsupported("candidate-index-$candidateIndex")
             mappedCandidateIndices[candidateIndex] = true
 
-            val baseReads = readRegisters(baseAnalyzed, baseImpl.registerCount)
-            val candidateReads = readRegisters(candidateAnalyzed, candidateImpl.registerCount)
-            if (baseReads != candidateReads) {
-                return Result.Conflict("operand-shape@$baseIndex")
-            }
             if (baseAnalyzed.instruction.opcode != candidateAnalyzed.instruction.opcode) {
                 return Result.Conflict("opcode-shape@$baseIndex")
             }
+            val baseReads = readRegisters(baseAnalyzed, baseImpl.registerCount)
+            val candidateReads = readRegisters(candidateAnalyzed, candidateImpl.registerCount)
+            val expectedCandidateReads = baseReads.mapTo(linkedSetOf()) { it + registerOffset }
+            if (expectedCandidateReads != candidateReads) {
+                return Result.Conflict("read-shape@$baseIndex")
+            }
+            val baseWrites = writeRegisters(baseAnalyzed)
+            val candidateWrites = writeRegisters(candidateAnalyzed)
+            val expectedCandidateWrites = baseWrites.mapTo(linkedSetOf()) { it + registerOffset }
+            if (expectedCandidateWrites != candidateWrites) {
+                return Result.Conflict("write-shape@$baseIndex")
+            }
             for (register in baseReads) {
                 val baseType = baseAnalyzed.getPreInstructionRegisterType(register)
-                val candidateType = candidateAnalyzed.getPreInstructionRegisterType(register)
+                val candidateType = candidateAnalyzed.getPreInstructionRegisterType(register + registerOffset)
                 if (typeKey(baseType) != typeKey(candidateType)) {
                     return Result.Conflict("read-type@$baseIndex:v$register")
+                }
+            }
+            for (register in baseWrites) {
+                val baseType = baseAnalyzed.getPostInstructionRegisterType(register)
+                val candidateType = candidateAnalyzed.getPostInstructionRegisterType(register + registerOffset)
+                if (typeKey(baseType) != typeKey(candidateType)) {
+                    return Result.Conflict("write-type@$baseIndex:v$register")
                 }
             }
         }
@@ -122,6 +153,164 @@ internal class DexFlattenTypeVerifier(
             null
         }
     }
+
+    /**
+     * ART's verifier models integer/wide constants more precisely than dexlib2, and
+     * resolves reference hierarchies through the Android framework. Until that model is
+     * available here, reject registers whose type family is reused, whose reference
+     * types change, or whose numeric constant may lose constantness before a float/wide
+     * use. This is intentionally conservative: the flatten feature is opt-in and an
+     * unverifiable method must stay untouched.
+     */
+    private fun conservativeRegisterGuard(
+        base: Method,
+        analyzer: MethodAnalyzer,
+        impl: org.jf.dexlib2.iface.MethodImplementation,
+    ): String? {
+        val count = impl.registerCount
+        val familyMask = IntArray(count)
+        val referenceTypes = Array(count) { linkedSetOf<String>() }
+        val constantDef = BooleanArray(count)
+        val nonConstantDef = BooleanArray(count)
+
+        val parameterCount = MethodUtil.getParameterRegisterCount(base)
+        for (r in (count - parameterCount).coerceAtLeast(0) until count) {
+            nonConstantDef[r] = true
+        }
+
+        fun family(type: RegisterType): Int = when (type.category) {
+            RegisterType.ONE, RegisterType.BOOLEAN, RegisterType.BYTE, RegisterType.POS_BYTE,
+            RegisterType.SHORT, RegisterType.POS_SHORT, RegisterType.CHAR, RegisterType.INTEGER -> 1
+            RegisterType.FLOAT -> 2
+            RegisterType.LONG_LO -> 4
+            RegisterType.LONG_HI -> 8
+            RegisterType.DOUBLE_LO -> 16
+            RegisterType.DOUBLE_HI -> 32
+            RegisterType.REFERENCE, RegisterType.UNINIT_REF, RegisterType.UNINIT_THIS -> 64
+            else -> 0
+        }
+        fun observe(register: Int, type: RegisterType) {
+            if (register !in 0 until count) return
+            familyMask[register] = familyMask[register] or family(type)
+            if (type.category == RegisterType.REFERENCE ||
+                type.category == RegisterType.UNINIT_REF ||
+                type.category == RegisterType.UNINIT_THIS
+            ) {
+                val descriptor = type.type?.type
+                referenceTypes[register] += descriptor ?: "<unknown-ref>"
+            }
+        }
+
+        for (ai in analyzer.analyzedInstructions) {
+            for (r in readRegisters(ai, count)) {
+                val type = ai.getPreInstructionRegisterType(r)
+                observe(r, type)
+                if (type.category == RegisterType.CONFLICTED) {
+                    return "base-conflict@v$r"
+                }
+            }
+            for (r in writeRegisters(ai)) {
+                val type = ai.getPostInstructionRegisterType(r)
+                observe(r, type)
+                if (type.category == RegisterType.CONFLICTED) {
+                    return "base-conflict@v$r"
+                }
+                if (isNumericConst(ai.instruction.opcode.name)) constantDef[r] = true
+                else nonConstantDef[r] = true
+            }
+        }
+
+        val floatUse = BooleanArray(count)
+        val wideUse = BooleanArray(count)
+        fun markFloat(register: Int) {
+            if (register in 0 until count) floatUse[register] = true
+        }
+        fun markWide(register: Int) {
+            if (register in 0 until count) {
+                wideUse[register] = true
+                if (register + 1 < count) wideUse[register + 1] = true
+            }
+        }
+        fun conversionSource(name: String): Char? = when {
+            name.startsWith("int-to-") -> 'I'
+            name.startsWith("float-to-") -> 'F'
+            name.startsWith("long-to-") || name.startsWith("double-to-") -> 'W'
+            else -> null
+        }
+
+        for (ai in analyzer.analyzedInstructions) {
+            val instruction = ai.instruction
+            val name = instruction.opcode.name
+            val reads = readRegisters(ai, count)
+
+            val source = conversionSource(name)
+            when (source) {
+                'F' -> reads.forEach(::markFloat)
+                'W' -> reads.forEach(::markWide)
+                // 'I' conversions read a narrow integral, so they do not create a
+                // float/wide constant-conversion requirement.
+            }
+            if (source == null) {
+                when {
+                    name.contains("float") -> reads.forEach(::markFloat)
+                    name.contains("long") || name.contains("double") -> reads.forEach(::markWide)
+                    name.startsWith("move-wide") -> reads.forEach(::markWide)
+                }
+            }
+
+            if (instruction is ReferenceInstruction) {
+                when (val reference = instruction.reference) {
+                    is MethodReference -> if (name.startsWith("invoke-")) {
+                        val regs = registerOperands(instruction)
+                        var index = if (name.startsWith("invoke-static")) 0 else 1
+                        for (type in reference.parameterTypes) {
+                            if (index !in regs.indices) break
+                            when (type) {
+                                "F" -> markFloat(regs[index])
+                                "J", "D" -> markWide(regs[index])
+                            }
+                            index += if (type == "J" || type == "D") 2 else 1
+                        }
+                    }
+                    is FieldReference -> if (name.startsWith("iput") || name.startsWith("sput")) {
+                        val valueRegister = when (instruction) {
+                            is TwoRegisterInstruction -> instruction.registerA
+                            is OneRegisterInstruction -> instruction.registerA
+                            else -> -1
+                        }
+                        when (reference.type) {
+                            "F" -> markFloat(valueRegister)
+                            "J", "D" -> markWide(valueRegister)
+                        }
+                    }
+                }
+            }
+            if (name.startsWith("return")) {
+                val register = (instruction as? OneRegisterInstruction)?.registerA ?: -1
+                when (base.returnType) {
+                    "F" -> markFloat(register)
+                    "J", "D" -> markWide(register)
+                }
+            }
+        }
+
+        for (register in 0 until count) {
+            if (Integer.bitCount(familyMask[register]) > 1) {
+                return "register-family-mix@v$register"
+            }
+            if (referenceTypes[register].size > 1) {
+                return "reference-family-mix@v$register"
+            }
+            if ((floatUse[register] || wideUse[register]) &&
+                constantDef[register] && nonConstantDef[register]
+            ) {
+                return "constant-precision@v$register"
+            }
+        }
+        return null
+    }
+
+    private fun isNumericConst(name: String): Boolean = name in NUMERIC_CONST_OPCODES
 
     /**
      * Registers whose values are actually read by this instruction.
@@ -156,6 +345,15 @@ internal class DexFlattenTypeVerifier(
         return reads
     }
 
+    private fun writeRegisters(analyzed: AnalyzedInstruction): Set<Int> {
+        val opcode = analyzed.instruction.opcode
+        if (!opcode.setsRegister()) return emptySet()
+        val destination = analyzed.destinationRegister
+        val writes = linkedSetOf(destination)
+        if (opcode.setsWideRegister()) writes.add(destination + 1)
+        return writes
+    }
+
     private fun registerOperands(instruction: Instruction): List<Int> = when (instruction) {
         is FiveRegisterInstruction -> {
             val regs = intArrayOf(
@@ -178,6 +376,13 @@ internal class DexFlattenTypeVerifier(
         return "${type.category}:${descriptor ?: ""}"
     }
 
+    private companion object {
+        val NUMERIC_CONST_OPCODES = setOf(
+            "const/4", "const/16", "const", "const/high16",
+            "const-wide/16", "const-wide/32", "const-wide", "const-wide/high16",
+        )
+    }
+
     private fun isNarrowInteger(category: Byte): Boolean = when (category) {
         // `const/16 secondRegister, 0` may be typed as NULL by dexlib2; the dispatch
         // comparison treats the zero constant as an integer.
@@ -192,5 +397,58 @@ internal class DexFlattenTypeVerifier(
         RegisterType.INTEGER,
         -> true
         else -> false
+    }
+}
+
+/**
+ * dexlib2 2.5.2's primitive merge table disagrees with ART in a few places that matter
+ * after flattening: it lets Float merge with runtime integral types and lets long/double
+ * low/high halves merge. The first defect produced a real ART VerifyError in
+ * `sv8.m(FFF)F` (a float register overwritten by a compare result on another path).
+ *
+ * Patching the table is intentionally narrow: only pairs that ART treats as Conflict are
+ * changed. If the dependency layout changes and the table cannot be installed, the
+ * verifier fails closed (returns Unsupported) instead of accepting candidates with the
+ * old, unsound merge rules.
+ */
+private object DexArtMergeRules {
+    val installed: Boolean = install()
+
+    private fun install(): Boolean {
+        return try {
+            val field = RegisterType::class.java.getDeclaredField("mergeTable")
+            field.isAccessible = true
+            @Suppress("UNCHECKED_CAST")
+            val table = field.get(null) as Array<ByteArray>
+            val conflict = RegisterType.CONFLICTED
+            val float = RegisterType.FLOAT.toInt()
+            val runtimeIntegral = intArrayOf(
+                RegisterType.BOOLEAN.toInt(),
+                RegisterType.BYTE.toInt(),
+                RegisterType.POS_BYTE.toInt(),
+                RegisterType.SHORT.toInt(),
+                RegisterType.POS_SHORT.toInt(),
+                RegisterType.CHAR.toInt(),
+                RegisterType.INTEGER.toInt(),
+            )
+            for (category in runtimeIntegral) {
+                table[float][category] = conflict
+                table[category][float] = conflict
+            }
+            val widePairs = arrayOf(
+                RegisterType.LONG_LO to RegisterType.DOUBLE_LO,
+                RegisterType.LONG_HI to RegisterType.DOUBLE_HI,
+            )
+            for ((first, second) in widePairs) {
+                table[first.toInt()][second.toInt()] = conflict
+                table[second.toInt()][first.toInt()] = conflict
+            }
+            // Verify the patched entries before claiming success.
+            RegisterType.FLOAT_TYPE.merge(RegisterType.BYTE_TYPE).category == RegisterType.CONFLICTED &&
+                RegisterType.LONG_LO_TYPE.merge(RegisterType.DOUBLE_LO_TYPE).category ==
+                RegisterType.CONFLICTED
+        } catch (_: Throwable) {
+            false
+        }
     }
 }

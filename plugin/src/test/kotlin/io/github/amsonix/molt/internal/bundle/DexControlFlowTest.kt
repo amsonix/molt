@@ -66,6 +66,24 @@ class DexControlFlowTest {
         method.implementation!!.instructions.map { it.opcode }
 
     @Test
+    fun flattenWithoutTypeContextIsSkippedInsteadOfUsingLegacyGuard() {
+        val method = methodWith {
+            addInstruction(BuilderInstruction23x(Opcode.ADD_INT, 0, 1, 2))
+        }
+        val flattenConfig = DexControlFlowConfig(
+            seed = 7,
+            intensity = "full",
+            flattenEnabled = true,
+        )
+
+        val outcome = DexControlFlow.rewriteClass(classOf(method), flattenConfig)
+
+        assertEquals(1, outcome.flattenAttempted)
+        assertEquals(0, outcome.flattenedMethods)
+        assertEquals(1, outcome.flattenSkipped["type-analysis-failed"])
+    }
+
+    @Test
     fun replacesAddIntWithEquivalentTriple() {
         val method = methodWith {
             addInstruction(BuilderInstruction23x(Opcode.ADD_INT, 0, 1, 2))

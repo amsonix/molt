@@ -150,7 +150,7 @@ final class DexBinaryPatchWriter {
                 flattenTypePath = new ClassPath(new DexTypeClassProvider(renamedClasses));
             } catch (IOException | RuntimeException e) {
                 if (log != null) {
-                    log.warn("molt: 无法构建 DEX flatten 类型分析上下文，回退到保守寄存器种类检查: "
+                    log.warn("molt: 无法构建 DEX flatten 类型分析上下文，flatten 将按 type-analysis-failed 跳过: "
                             + e.getMessage());
                 }
             }

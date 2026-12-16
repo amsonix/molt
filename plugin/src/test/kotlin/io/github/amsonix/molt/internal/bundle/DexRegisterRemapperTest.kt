@@ -13,6 +13,13 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction22t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction23x
 import org.jf.dexlib2.builder.MutableMethodImplementation
+import org.jf.dexlib2.builder.instruction.BuilderInstruction21ih
+import org.jf.dexlib2.builder.instruction.BuilderInstruction21lh
+import org.jf.dexlib2.builder.instruction.BuilderInstruction22x
+import org.jf.dexlib2.builder.instruction.BuilderInstruction45cc
+import org.jf.dexlib2.builder.instruction.BuilderInstruction4rcc
+import org.jf.dexlib2.immutable.reference.ImmutableMethodProtoReference
+import org.jf.dexlib2.immutable.reference.ImmutableMethodReference
 import org.jf.dexlib2.dexbacked.DexBackedDexFile
 import org.jf.dexlib2.writer.io.MemoryDataStore
 import org.jf.dexlib2.writer.pool.DexPool
@@ -154,6 +161,46 @@ class DexRegisterRemapperTest {
         val store = MemoryDataStore()
         pool.writeTo(store)
         assertTrue(store.data.isNotEmpty())
+    }
+
+    /**
+     * 真实工程 kc6.p 回归：旧 remapper 不认 const/high16（21ih），在 builder 指令上
+     * 静默透传、不移动寄存器，导致 flatten 后 float 值写进了 state 寄存器。
+     * 21lh/22x 同样需要处理。
+     */
+    @Test
+    fun shiftsBuilderInstructionsWithWideAndHighLiterals() {
+        val original = MutableMethodImplementation(2)
+        original.addInstruction(BuilderInstruction21ih(Opcode.CONST_HIGH16, 0, 0x3f800000))
+        original.addInstruction(BuilderInstruction21lh(Opcode.CONST_WIDE_HIGH16, 1, 0x3ff0000000000000L))
+        original.addInstruction(BuilderInstruction22x(Opcode.MOVE_FROM16, 0, 1))
+
+        val widened = DexRegisterRemapper.widen(original, 2)
+
+        assertNotNull(widened)
+        val insns = widened!!.instructions.toList()
+        assertEquals(2, (insns[0] as org.jf.dexlib2.iface.instruction.formats.Instruction21ih).registerA)
+        assertEquals(3, (insns[1] as org.jf.dexlib2.iface.instruction.formats.Instruction21lh).registerA)
+        val move = insns[2] as org.jf.dexlib2.iface.instruction.formats.Instruction22x
+        assertEquals(2, move.registerA)
+        assertEquals(3, move.registerB)
+    }
+
+    /** DEX 038 的 invoke-polymorphic 双引用格式也必须完整平移寄存器。 */
+    @Test
+    fun shiftsPolymorphicInvokeFormats() {
+        val methodRef = ImmutableMethodReference("Lp/R;", "m", emptyList(), "V")
+        val proto = ImmutableMethodProtoReference(emptyList(), "V")
+        val original = MutableMethodImplementation(2)
+        original.addInstruction(BuilderInstruction45cc(Opcode.INVOKE_POLYMORPHIC, 1, 0, 0, 0, 0, 0, methodRef, proto))
+        original.addInstruction(BuilderInstruction4rcc(Opcode.INVOKE_POLYMORPHIC_RANGE, 0, 1, methodRef, proto))
+
+        val widened = DexRegisterRemapper.widen(original, 2)!!
+
+        val invoke = widened.instructions.first() as org.jf.dexlib2.iface.instruction.formats.Instruction45cc
+        assertEquals(2, invoke.registerC)
+        val range = widened.instructions.last() as org.jf.dexlib2.iface.instruction.formats.Instruction4rcc
+        assertEquals(2, range.startRegister)
     }
 
     /** extra 非法时拒绝，不产出半成品。 */

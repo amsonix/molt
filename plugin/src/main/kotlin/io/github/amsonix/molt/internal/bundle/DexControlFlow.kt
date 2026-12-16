@@ -70,8 +70,9 @@ internal data class DexControlFlowConfig(
     /**
      * dex 层基本块平坦化开关。
      *
-     * **默认关闭**：变换已实现并通过结构验证，但语义等价性只能在真机/ART 上确认，
-     * 在验证完成前不改变任何人的构建产物。打开它属于实验性使用。
+     * **默认关闭**：D1 安全切片已通过真实工程 full-feature APK 冷启动与全类 ART 验证，
+     * 但覆盖仍受保守准入限制，AAB/第二台真机/业务遍历也尚未完成；因此仍保持 opt-in。
+     * 该功能依赖类型分析上下文，拿不到上下文时会跳过 flatten 而不是退回旧粗守卫。
      */
     val flattenEnabled: Boolean = false,
     val flattenMaxBlocks: Int = 24,
@@ -201,27 +202,34 @@ internal object DexControlFlow {
         }
         // 平坦化与 L1/L2 互斥：平坦化已经重写了整个控制流，再插谓词只会互相破坏。
         if (config.flattenEnabled && !isFlattenExcluded(method.definingClass)) {
-            val flattenerConfig = DexControlFlowFlattener.Config(
-                maxBlocks = config.flattenMaxBlocks,
-                maxInstructions = config.flattenMaxInstructions,
-            )
-            val result = DexControlFlowFlattener.flatten(method, flattenerConfig, flattenStats, typeVerifier)
-            if (result is DexControlFlowFlattener.SafeFlattenResult.Ok && result.blocks > 0) {
-                return MethodOutcome(
-                    ImmutableMethod(
-                        method.definingClass,
-                        method.name,
-                        method.parameters,
-                        method.returnType,
-                        method.accessFlags,
-                        method.annotations,
-                        method.hiddenApiRestrictions,
-                        result.implementation,
-                    ),
-                    0,
-                    0,
-                    flattened = true,
+            if (typeVerifier == null) {
+                // 没有类型分析上下文时不能退回旧的粗守卫：真实工程验证证明它挡不住
+                // ART 的常量精度/引用层级冲突。宁可本方法不 flatten，继续走 L1/L2。
+                flattenStats.attempted++
+                flattenStats.skip("type-analysis-failed")
+            } else {
+                val flattenerConfig = DexControlFlowFlattener.Config(
+                    maxBlocks = config.flattenMaxBlocks,
+                    maxInstructions = config.flattenMaxInstructions,
                 )
+                val result = DexControlFlowFlattener.flatten(method, flattenerConfig, flattenStats, typeVerifier)
+                if (result is DexControlFlowFlattener.SafeFlattenResult.Ok && result.blocks > 0) {
+                    return MethodOutcome(
+                        ImmutableMethod(
+                            method.definingClass,
+                            method.name,
+                            method.parameters,
+                            method.returnType,
+                            method.accessFlags,
+                            method.annotations,
+                            method.hiddenApiRestrictions,
+                            result.implementation,
+                        ),
+                        0,
+                        0,
+                        flattened = true,
+                    )
+                }
             }
         }
 

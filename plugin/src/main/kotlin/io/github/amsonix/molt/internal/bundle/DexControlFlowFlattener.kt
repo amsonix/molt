@@ -26,6 +26,7 @@ import org.jf.dexlib2.iface.instruction.WideLiteralInstruction
 import org.jf.dexlib2.iface.reference.MethodReference
 import org.jf.dexlib2.iface.instruction.formats.*
 import org.jf.dexlib2.immutable.ImmutableMethod
+import org.jf.dexlib2.util.MethodUtil
 import org.jf.dexlib2.builder.instruction.BuilderInstruction21s
 import org.jf.dexlib2.builder.instruction.BuilderInstruction22t
 
@@ -36,15 +37,19 @@ import org.jf.dexlib2.builder.instruction.BuilderInstruction22t
  * **R8 之后**才成型的指令上：class 阶段已经看不见的形态（内联展开、合成方法）只能在这里处理。
  *
  * 形态：每块前面有 `const state, k`，块尾 `goto dispatch`；当前 dispatch 是状态比较链
- * （1.7.0 计划改为 packed/sparse switch，见 docs/design/DEX-FLATTEN.md）。
- * 条件跳转拆成 taken / fall 两条 state 赋值。
+ * （外层计划改为 packed/sparse switch，见 docs/design/DEX-FLATTEN.md）。条件跳转拆成
+ * taken / fall 两条 state 赋值；dispatcher 只为真实分支目标块生成检查，避免入口块
+ * 通过 state 0 成为回边。
  *
- * **寄存器**：`MutableMethodImplementation.getRegisterCount()` 只读，无法扩栈。因此 state 只能
- * 用方法里**从未被任何指令引用过**的寄存器——这比活跃性分析保守，但不需要数据流分析，
- * 且严格安全（没被引用的寄存器不可能有活值）。找不到就跳过该方法是正确行为。
+ * **寄存器**：`MutableMethodImplementation.getRegisterCount()` 只读。优先用未被任何指令
+ * 引用且不在方法参数区的本地寄存器（wide 高半也按引用处理）；不足时由
+ * [DexRegisterRemapper] 整体扩容。选不到/扩容失败则跳过，绝不半扩容。
  *
- * **跳过**：构造器、try/catch、monitor、switch、JSR/RET、以及任何形态识别不了的方法。
- * 任何一步异常都回退到原方法（[SafeFlattenResult.Failed]），绝不产出半成品。
+ * **安全**：候选必须由 [DexFlattenTypeVerifier] 验证；没有类型分析上下文时不回退旧粗
+ * 守卫，而是按 `type-analysis-failed` 跳过。验证器之外还有保守准入守卫（见其 KDoc）。
+ *
+ * **跳过**：构造器、try/catch、monitor、switch、fill-array-data、throw、过大/块过多，以及
+ * 任何无法证明安全的形态。任何一步异常都回退到原方法，绝不产出半成品。
  */
 internal object DexControlFlowFlattener {
 
@@ -118,6 +123,7 @@ internal object DexControlFlowFlattener {
         if (impl.tryBlocks.isNotEmpty()) return safeNoOp(impl, "try-catch")
 
         val instructions = impl.instructions.toList()
+        val parameterRegisterCount = MethodUtil.getParameterRegisterCount(method)
         if (instructions.size > config.maxInstructions) return safeNoOp(impl, "too-large")
 
         for (instruction in instructions) {
@@ -157,14 +163,15 @@ internal object DexControlFlowFlattener {
             // 先按现状找空闲寄存器；不够就扩两个再试（DexRegisterRemapper 会把所有
             // 既有索引整体上移，参数随之自动前移）。第二次仍不够才算失败。
             var originalIndexMap: IntArray? = null
-            flattenCore(impl, config, forcedRegisters = null) { originalIndexMap = it }?.let { result ->
-                return verifyCandidate(method, impl, impl, result, originalIndexMap, verifier)
+            flattenCore(impl, config, forcedRegisters = null, parameterRegisterCount = parameterRegisterCount) { originalIndexMap = it }?.let { result ->
+                return verifyCandidate(method, impl, result, originalIndexMap, verifier, registerOffset = 0)
             }
             val widened = DexRegisterRemapper.widen(impl, 2)
             if (widened != null) {
                 var widenedIndexMap: IntArray? = null
-                flattenCore(widened, config, forcedRegisters = 0 to 1) { widenedIndexMap = it }?.let { result ->
-                    return verifyCandidate(method, impl, widened, result, widenedIndexMap, verifier)
+                val registerOffset = widened.registerCount - impl.registerCount
+                flattenCore(widened, config, forcedRegisters = 0 to 1, parameterRegisterCount = parameterRegisterCount) { widenedIndexMap = it }?.let { result ->
+                    return verifyCandidate(method, impl, result, widenedIndexMap, verifier, registerOffset)
                 }
             }
             SafeFlattenResult.Failed("no-free-register")
@@ -192,16 +199,15 @@ internal object DexControlFlowFlattener {
     private fun verifyCandidate(
         method: Method,
         originalImpl: MethodImplementation,
-        baseImpl: MethodImplementation,
         result: SafeFlattenResult,
         originalIndexMap: IntArray?,
         verifier: DexFlattenTypeVerifier?,
+        registerOffset: Int,
     ): SafeFlattenResult {
         if (verifier == null || result !is SafeFlattenResult.Ok || result.blocks == 0) return result
         if (originalIndexMap == null) return safeNoOp(originalImpl, "type-analysis-failed")
-        val base = methodWithImplementation(method, baseImpl)
         val candidate = methodWithImplementation(method, result.implementation)
-        return when (verifier.verify(base, candidate, originalIndexMap)) {
+        return when (verifier.verify(method, candidate, originalIndexMap, registerOffset)) {
             DexFlattenTypeVerifier.Result.Safe -> result
             is DexFlattenTypeVerifier.Result.Conflict ->
                 safeNoOp(originalImpl, "type-conflict")
@@ -232,14 +238,15 @@ internal object DexControlFlowFlattener {
         impl: org.jf.dexlib2.iface.MethodImplementation,
         config: Config,
         forcedRegisters: Pair<Int, Int>?,
+        parameterRegisterCount: Int,
         onCandidate: ((IntArray) -> Unit)? = null,
     ): SafeFlattenResult? {
         val instructions = impl.instructions.toList()
         val (stateRegister, secondRegister) = if (forcedRegisters != null) {
             forcedRegisters
         } else {
-            val first = findFreeRegister(impl, instructions) ?: return null
-            val second = findFreeRegisterExcept(impl, instructions, first) ?: return null
+            val first = findFreeRegister(impl, instructions, parameterRegisterCount) ?: return null
+            val second = findFreeRegisterExcept(impl, instructions, first, parameterRegisterCount) ?: return null
             first to second
         }
 
@@ -289,10 +296,36 @@ internal object DexControlFlowFlattener {
         // 1) 为每个块的**原首条指令**创建 label（插入后它仍指向同一指令，已验证）。
         val blockLabels = blocks.map { (start, _) -> mmi.newLabelForIndex(start) }
 
+        // Only blocks that are targets of rewritten branches need a dispatcher entry.
+        // Dispatching blocks that are not branch targets adds verifier-only edges from
+        // the entry block (state 0) back into arbitrary code, which makes ART merge
+        // parameter/wide types across unrelated points. Entry block 0 is included only
+        // when an original branch actually targets it.
+        val blockIdByStart = blocks.withIndex().associate { (id, range) -> range.first to id }
+        fun blockIdOfAddress(address: Int): Int? =
+            addressToIndex[address]?.let { blockIdByStart[it] }
+        val dispatchTargets = linkedSetOf<Int>()
+        instructions.forEachIndexed { index, instruction ->
+            if (instruction is OffsetInstruction) {
+                val targetAddress = indexToAddress[index] + instruction.codeOffset
+                if (instruction.opcode in GOTO_OPCODES) {
+                    blockIdOfAddress(targetAddress)?.let { dispatchTargets += it }
+                } else if (instruction.isConditionalBranch()) {
+                    blockIdOfAddress(targetAddress)?.let { dispatchTargets += it }
+                    if (index + 1 < instructions.size) {
+                        val fallAddress = indexToAddress[index + 1]
+                        blockIdOfAddress(fallAddress)?.let { dispatchTargets += it }
+                    }
+                }
+            }
+        }
+        if (dispatchTargets.isEmpty()) return safeNoOp(impl, "no-dispatch-target")
+
         // 2) 追加 dispatch：if 链把 state 分派到块 label。
         //    先把指令加进去，再回头把 if 的跳转目标修正为"下一个检查"。
+        val dispatchIds = blocks.indices.filter { it in dispatchTargets }
         val checkIndices = mutableListOf<Int>()
-        blocks.forEachIndexed { id, _ ->
+        dispatchIds.forEach { id ->
             checkIndices += mmi.instructions.size
             mmi.addInstruction(BuilderInstruction21s(Opcode.CONST_16, secondRegister, id))
             // 占位目标：稍后替换成真正的下一个检查 label。
@@ -319,7 +352,7 @@ internal object DexControlFlowFlattener {
             if (instruction !is OffsetInstruction) continue
             val targetAddress = indexToAddress[index] + instruction.codeOffset
             when {
-                instruction.opcode == Opcode.GOTO -> {
+                instruction.opcode in GOTO_OPCODES -> {
                     val target = blockOf(targetAddress) ?: return safeNoOp(impl, "goto-to-non-block")
                     // 先插 state 赋值，再改 goto 目标（插入会让 goto 后移一位）。
                     addTracked(index, BuilderInstruction21s(Opcode.CONST_16, stateRegister, target))
@@ -352,6 +385,8 @@ internal object DexControlFlowFlattener {
         return SafeFlattenResult.Ok(mmi, blocks.size)
     }
 
+
+    private val GOTO_OPCODES = setOf(Opcode.GOTO, Opcode.GOTO_16, Opcode.GOTO_32)
 
     private fun OffsetInstruction.isConditionalBranch(): Boolean = when (opcode) {
         Opcode.IF_EQZ, Opcode.IF_NEZ, Opcode.IF_LTZ, Opcode.IF_GEZ, Opcode.IF_GTZ, Opcode.IF_LEZ,
@@ -478,8 +513,9 @@ internal object DexControlFlowFlattener {
         impl: org.jf.dexlib2.iface.MethodImplementation,
         instructions: List<Instruction>,
         taken: Int,
+        parameterRegisterCount: Int,
     ): Int? {
-        val used = usedRegisters(impl, instructions)
+        val used = usedRegisters(impl, instructions, parameterRegisterCount)
         for (r in impl.registerCount - 1 downTo 0) {
             if (r != taken && (r >= used.size || !used[r])) return r
         }
@@ -495,8 +531,9 @@ internal object DexControlFlowFlattener {
     private fun findFreeRegister(
         impl: org.jf.dexlib2.iface.MethodImplementation,
         instructions: List<Instruction>,
+        parameterRegisterCount: Int,
     ): Int? {
-        val used = usedRegisters(impl, instructions)
+        val used = usedRegisters(impl, instructions, parameterRegisterCount)
         for (r in impl.registerCount - 1 downTo 0) {
             if (!used[r]) return r
         }
@@ -506,33 +543,44 @@ internal object DexControlFlowFlattener {
     private fun usedRegisters(
         impl: org.jf.dexlib2.iface.MethodImplementation,
         instructions: List<Instruction>,
+        parameterRegisterCount: Int,
     ): BooleanArray {
         val used = BooleanArray(impl.registerCount)
+        // Never allocate a state register over a method parameter (including this and
+        // both halves of J/D parameters). The old code only looked at explicit
+        // instruction operands, so high halves were considered free.
+        val parameterStart = (impl.registerCount - parameterRegisterCount).coerceAtLeast(0)
+        for (r in parameterStart until impl.registerCount) used[r] = true
+        fun mark(register: Int) {
+            if (register !in used.indices) return
+            used[register] = true
+            // A wide value's high half may never appear explicitly in the instruction.
+            // Mark it conservatively for every operand; this can over-approximate
+            // narrow operands, but never under-approximates a wide pair.
+            if (register + 1 in used.indices) used[register + 1] = true
+        }
         instructions.forEach { instruction ->
-            when (instruction) {
-                is OneRegisterInstruction -> used[instruction.registerA] = true
-                is TwoRegisterInstruction -> {
-                    used[instruction.registerA] = true
-                    used[instruction.registerB] = true
+            if (instruction is OneRegisterInstruction) mark(instruction.registerA)
+            if (instruction is TwoRegisterInstruction) {
+                mark(instruction.registerA)
+                mark(instruction.registerB)
+            }
+            if (instruction is ThreeRegisterInstruction) {
+                mark(instruction.registerA)
+                mark(instruction.registerB)
+                mark(instruction.registerC)
+            }
+            if (instruction is FiveRegisterInstruction) {
+                val regs = intArrayOf(
+                    instruction.registerC, instruction.registerD, instruction.registerE,
+                    instruction.registerF, instruction.registerG,
+                )
+                for (i in 0 until instruction.registerCount) mark(regs[i])
+            }
+            if (instruction is RegisterRangeInstruction) {
+                for (r in instruction.startRegister until instruction.startRegister + instruction.registerCount) {
+                    mark(r)
                 }
-                is RegisterRangeInstruction -> {
-                    for (r in instruction.startRegister until instruction.startRegister + instruction.registerCount) {
-                        if (r in used.indices) used[r] = true
-                    }
-                }
-                is Instruction35c -> {
-                    val regs = intArrayOf(
-                        instruction.registerC, instruction.registerD, instruction.registerE,
-                        instruction.registerF, instruction.registerG,
-                    )
-                    for (i in 0 until instruction.registerCount) used[regs[i]] = true
-                }
-                is Instruction3rc -> {
-                    for (r in instruction.startRegister until instruction.startRegister + instruction.registerCount) {
-                        if (r in used.indices) used[r] = true
-                    }
-                }
-                else -> Unit
             }
         }
         return used

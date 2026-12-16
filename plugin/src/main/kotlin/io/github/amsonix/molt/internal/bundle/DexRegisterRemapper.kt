@@ -5,8 +5,13 @@ import org.jf.dexlib2.builder.BuilderInstruction
 import org.jf.dexlib2.builder.MutableMethodImplementation
 import org.jf.dexlib2.builder.instruction.*
 import org.jf.dexlib2.iface.MethodImplementation
+import org.jf.dexlib2.iface.instruction.FiveRegisterInstruction
 import org.jf.dexlib2.iface.instruction.Instruction
 import org.jf.dexlib2.iface.instruction.OffsetInstruction
+import org.jf.dexlib2.iface.instruction.OneRegisterInstruction
+import org.jf.dexlib2.iface.instruction.RegisterRangeInstruction
+import org.jf.dexlib2.iface.instruction.ThreeRegisterInstruction
+import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction
 import org.jf.dexlib2.iface.instruction.formats.*
 
 /**
@@ -53,7 +58,9 @@ internal object DexRegisterRemapper {
             val targetIndex = targetIndexOf(index, insn) ?: if (isJump(insn)) return null else null
             val rebuilt = shift(insn, extra)
             if (rebuilt == null) {
-                // 无寄存器操作数的普通指令：直接复用（不与 label 绑定）。
+                // 无寄存器操作数的普通指令才可以原样复用；任何未知的寄存器格式都
+                // 必须让扩张失败，绝不能像旧实现那样静默保留旧寄存器编号。
+                if (hasRegisterOperands(insn)) return null
                 val passthrough = insn as? BuilderInstruction ?: return null
                 out.addInstruction(passthrough)
             } else {
@@ -76,6 +83,11 @@ internal object DexRegisterRemapper {
         return out
     }
 
+    private fun hasRegisterOperands(insn: Instruction): Boolean =
+        insn is OneRegisterInstruction || insn is TwoRegisterInstruction ||
+            insn is ThreeRegisterInstruction || insn is FiveRegisterInstruction ||
+            insn is RegisterRangeInstruction
+
     /** 只认代码跳转；`*switch` 的目标是 payload 而不是指令位置，不在其中。 */
     private fun isJump(insn: Instruction): Boolean =
         insn is OffsetInstruction && when (insn.opcode) {
@@ -87,6 +99,7 @@ internal object DexRegisterRemapper {
         }
 
     private fun shift(insn: Instruction, extra: Int): BuilderInstruction? = when (insn) {
+        is Instruction10x -> BuilderInstruction10x(insn.opcode)
         // 跳转类：先占位（NOP），第二遍再替换。
         is Instruction10t -> BuilderInstruction10x(Opcode.NOP)
         is Instruction20t -> BuilderInstruction10x(Opcode.NOP)
@@ -99,10 +112,13 @@ internal object DexRegisterRemapper {
         is Instruction12x -> BuilderInstruction12x(insn.opcode, insn.registerA + extra, insn.registerB + extra)
         is Instruction21c -> BuilderInstruction21c(insn.opcode, insn.registerA + extra, insn.reference)
         is Instruction21s -> BuilderInstruction21s(insn.opcode, insn.registerA + extra, insn.narrowLiteral)
+        is Instruction21ih -> BuilderInstruction21ih(insn.opcode, insn.registerA + extra, insn.narrowLiteral)
+        is Instruction21lh -> BuilderInstruction21lh(insn.opcode, insn.registerA + extra, insn.wideLiteral)
         is Instruction22b ->
             BuilderInstruction22b(insn.opcode, insn.registerA + extra, insn.registerB + extra, insn.narrowLiteral)
         is Instruction22c ->
             BuilderInstruction22c(insn.opcode, insn.registerA + extra, insn.registerB + extra, insn.reference)
+        is Instruction22x -> BuilderInstruction22x(insn.opcode, insn.registerA + extra, insn.registerB + extra)
         is Instruction22s ->
             BuilderInstruction22s(insn.opcode, insn.registerA + extra, insn.registerB + extra, insn.narrowLiteral)
         is Instruction23x -> BuilderInstruction23x(
@@ -121,6 +137,21 @@ internal object DexRegisterRemapper {
                 insn.reference,
             )
         }
+        is Instruction45cc -> {
+            val n = insn.registerCount
+            fun reg(i: Int, raw: Int) = if (i < n) raw + extra else 0
+            BuilderInstruction45cc(
+                insn.opcode, n,
+                reg(0, insn.registerC), reg(1, insn.registerD), reg(2, insn.registerE),
+                reg(3, insn.registerF), reg(4, insn.registerG),
+                insn.reference, insn.reference2,
+            )
+        }
+        is Instruction4rcc ->
+            BuilderInstruction4rcc(
+                insn.opcode, insn.startRegister + extra, insn.registerCount,
+                insn.reference, insn.reference2,
+            )
         is Instruction3rc ->
             BuilderInstruction3rc(insn.opcode, insn.startRegister + extra, insn.registerCount, insn.reference)
         is Instruction51l -> BuilderInstruction51l(insn.opcode, insn.registerA + extra, insn.wideLiteral)
