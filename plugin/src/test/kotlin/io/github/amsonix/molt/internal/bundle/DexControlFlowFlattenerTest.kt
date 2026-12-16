@@ -3,11 +3,18 @@ package io.github.amsonix.molt.internal.bundle
 import org.jf.dexlib2.AccessFlags
 import org.jf.dexlib2.Opcode
 import org.jf.dexlib2.iface.Method
+import org.jf.dexlib2.iface.instruction.Instruction
+import org.jf.dexlib2.iface.instruction.NarrowLiteralInstruction
+import org.jf.dexlib2.iface.instruction.OffsetInstruction
+import org.jf.dexlib2.iface.instruction.OneRegisterInstruction
+import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction
 import org.jf.dexlib2.immutable.ImmutableExceptionHandler
 import org.jf.dexlib2.immutable.ImmutableMethod
 import org.jf.dexlib2.immutable.ImmutableMethodImplementation
+import org.jf.dexlib2.immutable.ImmutableMethodParameter
 import org.jf.dexlib2.immutable.ImmutableTryBlock
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10x
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11n
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21s
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21t
@@ -42,6 +49,28 @@ class DexControlFlowFlattenerTest {
         null,
         null,
         ImmutableMethodImplementation(registerCount, instructions, tryBlocks, emptyList()),
+    )
+
+    private fun intMethod(instructions: List<Instruction>): Method = ImmutableMethod(
+        "Lfixture/Probe;",
+        "probe",
+        listOf(ImmutableMethodParameter("I", null, null)),
+        "I",
+        AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+        null,
+        null,
+        ImmutableMethodImplementation(2, instructions, emptyList(), emptyList()),
+    )
+
+    private fun voidMethodWithIntParam(instructions: List<Instruction>): Method = ImmutableMethod(
+        "Lfixture/Probe;",
+        "probe",
+        listOf(ImmutableMethodParameter("I", null, null)),
+        "V",
+        AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+        null,
+        null,
+        ImmutableMethodImplementation(2, instructions, emptyList(), emptyList()),
     )
 
     private fun flatten(method: Method) = DexControlFlowFlattener.flatten(method, config)
@@ -227,6 +256,122 @@ class DexControlFlowFlattenerTest {
         assertTrue(result is DexControlFlowFlattener.SafeFlattenResult.Ok)
         assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
         assertEquals("single-block", result.skipReason)
+    }
+
+    /**
+     * dexlib2 widens branches while building the flattened method, replacing instruction
+     * objects. Tracking dispatcher instructions by identity would leave detached objects
+     * and fail with "Cannot get the location..."; track their MethodLocation instead.
+     */
+    @Test
+    fun longDispatcherDoesNotDetachBranchInstructions() {
+        val instructions = buildList<Instruction> {
+            repeat(200) { add(ImmutableInstruction10x(Opcode.NOP)) }
+            add(ImmutableInstruction21t(Opcode.IF_EQZ, 1, -200))
+            add(ImmutableInstruction10x(Opcode.RETURN_VOID))
+        }
+        val m = voidMethodWithIntParam(instructions)
+
+        val result = flatten(m)
+
+        assertTrue("large method should flatten: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertTrue(
+            "large method should have blocks",
+            (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks > 0,
+        )
+    }
+
+    /**
+     * A block that starts with a GOTO is a dispatcher target (e.g. the fall-through of a
+     * conditional that jumps over a substring block). The inserted state assignment is
+     * placed before that GOTO; dispatching to the old instruction label would land on the
+     * rewritten GOTO and loop forever without setting state. This fixture has that shape
+     * and also checks the flattened semantics for both argument paths.
+     */
+    @Test
+    fun gotoOnlyBlockIsDispatchedToItsStateEntry() {
+        val m = intMethod(
+            listOf(
+                ImmutableInstruction11n(Opcode.CONST_4, 0, 0),
+                ImmutableInstruction21t(Opcode.IF_EQZ, 1, 4),
+                ImmutableInstruction11n(Opcode.CONST_4, 0, 1),
+                ImmutableInstruction10t(Opcode.GOTO, 2),
+                ImmutableInstruction10t(Opcode.GOTO, 1),
+                ImmutableInstruction11x(Opcode.RETURN, 0),
+            ),
+        )
+
+        val result = flatten(m)
+        assertTrue("should flatten: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue("should actually flatten: $result", ok.blocks > 0)
+        assertEquals(0, executeInt(m, ok.implementation, 0))
+        assertEquals(1, executeInt(m, ok.implementation, 1))
+    }
+
+    /**
+     * Tiny interpreter for the value flow used by flatten fixtures. A blocked/infinite
+     * dispatch returns null instead of hanging the test.
+     */
+    private fun executeInt(
+        method: Method,
+        implementation: org.jf.dexlib2.iface.MethodImplementation,
+        argument: Int,
+    ): Int? {
+        val instructions = implementation.instructions.toList()
+        val addressOf = IntArray(instructions.size + 1)
+        val indexOfAddress = HashMap<Int, Int>()
+        var address = 0
+        instructions.forEachIndexed { index, instruction ->
+            addressOf[index] = address
+            indexOfAddress[address] = index
+            address += instruction.codeUnits
+        }
+        addressOf[instructions.size] = address
+
+        val registers = IntArray(implementation.registerCount)
+        registers[implementation.registerCount - 1] = argument
+        var index = 0
+        var steps = 0
+        while (steps++ < 10_000) {
+            val instruction = instructions[index]
+            val next = when (instruction.opcode) {
+                Opcode.CONST_4, Opcode.CONST_16, Opcode.CONST -> {
+                    val destination = (instruction as OneRegisterInstruction).registerA
+                    registers[destination] = (instruction as NarrowLiteralInstruction).narrowLiteral
+                    index + 1
+                }
+                Opcode.NOP -> index + 1
+                Opcode.IF_EQZ, Opcode.IF_NEZ -> {
+                    val register = (instruction as OneRegisterInstruction).registerA
+                    val offset = (instruction as OffsetInstruction).codeOffset
+                    val taken = if (instruction.opcode == Opcode.IF_EQZ) {
+                        registers[register] == 0
+                    } else {
+                        registers[register] != 0
+                    }
+                    if (taken) indexOfAddress.getValue(addressOf[index] + offset) else index + 1
+                }
+                Opcode.IF_EQ, Opcode.IF_NE -> {
+                    val pair = instruction as TwoRegisterInstruction
+                    val offset = (instruction as OffsetInstruction).codeOffset
+                    val taken = if (instruction.opcode == Opcode.IF_EQ) {
+                        registers[pair.registerA] == registers[pair.registerB]
+                    } else {
+                        registers[pair.registerA] != registers[pair.registerB]
+                    }
+                    if (taken) indexOfAddress.getValue(addressOf[index] + offset) else index + 1
+                }
+                Opcode.GOTO -> {
+                    val offset = (instruction as OffsetInstruction).codeOffset
+                    indexOfAddress.getValue(addressOf[index] + offset)
+                }
+                Opcode.RETURN -> return registers[(instruction as OneRegisterInstruction).registerA]
+                else -> error("unsupported opcode in test fixture: ${instruction.opcode}")
+            }
+            index = next
+        }
+        return null
     }
 
     /**

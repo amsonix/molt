@@ -2,6 +2,7 @@ package io.github.amsonix.molt.internal.bundle
 
 import org.jf.dexlib2.Opcode
 import org.jf.dexlib2.builder.Label
+import org.jf.dexlib2.builder.MethodLocation
 import org.jf.dexlib2.builder.MutableMethodImplementation
 import org.jf.dexlib2.builder.BuilderInstruction
 import org.jf.dexlib2.builder.instruction.BuilderInstruction10t
@@ -293,7 +294,7 @@ internal object DexControlFlowFlattener {
             }
         }
 
-        // 1) 为每个块的**原首条指令**创建 label（插入后它仍指向同一指令，已验证）。
+        // 1) 先给每个块的原首条指令建 label，用于占位和稍后重绑定。
         val blockLabels = blocks.map { (start, _) -> mmi.newLabelForIndex(start) }
 
         // Only blocks that are targets of rewritten branches need a dispatcher entry.
@@ -325,12 +326,17 @@ internal object DexControlFlowFlattener {
         //    先把指令加进去，再回头把 if 的跳转目标修正为"下一个检查"。
         val dispatchIds = blocks.indices.filter { it in dispatchTargets }
         val checkIndices = mutableListOf<Int>()
+        val dispatchGotoLocations = HashMap<Int, MethodLocation>()
         dispatchIds.forEach { id ->
             checkIndices += mmi.instructions.size
             mmi.addInstruction(BuilderInstruction21s(Opcode.CONST_16, secondRegister, id))
             // 占位目标：稍后替换成真正的下一个检查 label。
             mmi.addInstruction(BuilderInstruction22t(Opcode.IF_NE, stateRegister, secondRegister, blockLabels[0]))
-            mmi.addInstruction(BuilderInstruction10t(Opcode.GOTO, blockLabels[id]))
+            val dispatchGoto = BuilderInstruction10t(Opcode.GOTO, blockLabels[id])
+            mmi.addInstruction(dispatchGoto)
+            // Store the location, not the instruction object: dexlib2 may widen/replace a
+            // branch instruction when fixInstructions() runs, leaving the old object detached.
+            dispatchGotoLocations[id] = dispatchGoto.location
         }
         val dispatchLabel = mmi.newLabelForIndex(dispatchStart)
         checkIndices.forEachIndexed { i, checkIndex ->
@@ -347,6 +353,7 @@ internal object DexControlFlowFlattener {
             addressToIndex[address]?.let { blockIdOfIndex[it] }
 
         var rewritten = 0
+        val gotoEntryLocations = HashMap<Int, MethodLocation>()
         for (index in instructions.indices.reversed()) {
             val instruction = instructions[index]
             if (instruction !is OffsetInstruction) continue
@@ -355,7 +362,9 @@ internal object DexControlFlowFlattener {
                 instruction.opcode in GOTO_OPCODES -> {
                     val target = blockOf(targetAddress) ?: return safeNoOp(impl, "goto-to-non-block")
                     // 先插 state 赋值，再改 goto 目标（插入会让 goto 后移一位）。
-                    addTracked(index, BuilderInstruction21s(Opcode.CONST_16, stateRegister, target))
+                    val stateEntry = BuilderInstruction21s(Opcode.CONST_16, stateRegister, target)
+                    addTracked(index, stateEntry)
+                    gotoEntryLocations[index] = stateEntry.location
                     mmi.replaceInstruction(index + 1, BuilderInstruction10t(Opcode.GOTO, dispatchLabel))
                     rewritten++
                 }
@@ -380,6 +389,33 @@ internal object DexControlFlowFlattener {
             }
         }
         if (rewritten == 0) return safeNoOp(impl, "no-branch")
+
+        // Labels were created before rewrites and stay attached to the original instruction.
+        // When a block starts with a GOTO, that GOTO now has an inserted state assignment
+        // before it; dispatching to the old label would land on the rewritten goto and loop
+        // without setting state. Re-point every dispatcher goto to the final block entry
+        // (the inserted state assignment for GOTO-start blocks, the original instruction
+        // otherwise).
+        for (id in dispatchIds) {
+            val start = blocks[id].first
+            val first = instructions[start]
+            val entryIndex = if (first is OffsetInstruction && first.opcode in GOTO_OPCODES) {
+                gotoEntryLocations[start]?.index
+                    ?: return safeNoOp(impl, "missing-goto-entry")
+            } else {
+                instructionMap[start]
+            }
+            if (entryIndex !in 0 until mmi.instructions.size) {
+                return safeNoOp(impl, "invalid-block-entry")
+            }
+            val oldDispatchGoto = dispatchGotoLocations[id]
+                ?: return safeNoOp(impl, "missing-dispatch-goto")
+            val oldIndex = oldDispatchGoto.index
+            mmi.replaceInstruction(
+                oldIndex,
+                BuilderInstruction10t(Opcode.GOTO, mmi.newLabelForIndex(entryIndex)),
+            )
+        }
 
         onCandidate?.invoke(instructionMap)
         return SafeFlattenResult.Ok(mmi, blocks.size)
