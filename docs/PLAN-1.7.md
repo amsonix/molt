@@ -28,7 +28,7 @@
 
 ## 2. 1.7.0 主轴：DEX 层 flatten
 
-详细设计见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)；D0 真实工程基线已采集（282,592 attempted / 3,969 flattened / 106,888 mixed-register-kinds 跳过），见设计文档 §9。D1 安全切片与 D2/D2L/D2M/D2N/D2O 覆盖已完成真实工程 full-feature APK 的冷启动/首屏运行和全类 ART 验证（282,592 attempted / **81,189 flattened**：共享 dispatcher 43,678 + 后继集合分组回退 37,511；D1 时为 4,576，D2A throw 时为 4,695，框架类层次后为 12,747，家族守卫收窄后为 27,191，放开已解析未初始化引用后为 28,897，基础类层次修复后为 38,482，try/catch 首版为 41,140，try/catch handler 修复后为 42,366，D2L 后为 75,107，D2M 后为 79,726，D2N 后为 81,027），见设计文档 §10。D2 已支持普通 `throw`、try/catch（保留异常表，handler 可省略未使用的 `move-exception`）、monitor、packed/sparse switch（保留直接 case 边，case 目标为 GOTO 的 15 个方法跳过）、fill-array-data、细分 `type-conflict`，从 Android boot classpath 补入完整框架类层次（6,230 个类头，基础类也改用 Android 类头），类型族守卫仅对引用 float 字段/数组的方法保留；已解析的普通/未初始化引用混用交由逐指令比较。D2K 把 type-analysis 拆成 read-conflict/read-type 等子桶；D2L 在共享 dispatcher 被类型验证拒绝后，按源块后继集合分组重试，保持目标块的前驱类型集合；D2M 放开 monitor，依赖保留的异常表维持进出/异常释放；D2N 保留 switch 与 payload，寄存器扩容时重建 selector 与元素目标；D2O 保留 fill-array-data/ArrayPayload。当前 type-conflict 18,832：constant-precision 10,494 / read-conflict 5,505 / family-mix 1,817 / reference-mix 526 / base-conflict 239 / register-shape 141 / read-type-ref 92 / read-type-int 16 / read-type-other 2。中间构建曾达到 2.4–4 万但被 ART 判定不安全，且有一次通过 ART verify 的构建因 dispatcher 入口标签错误在启动时 ANR（已修复）。D2J 的类型精度放宽（42,999 候选）被 ART 精确常量规则拒绝并已回退。精确常量/活跃性、AAB universal APK、第二台真机与更多 API 版本仍待补。
+详细设计见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)；D0 真实工程基线已采集（282,592 attempted / 3,969 flattened / 106,888 mixed-register-kinds 跳过），见设计文档 §9。D1 安全切片与 D2/D2L/D2M/D2N/D2O 覆盖已完成真实工程 full-feature APK 的冷启动/首屏运行和全类 ART 验证（282,592 attempted / **81,189 flattened**：共享 dispatcher 43,678 + 后继集合分组回退 37,511；D1 时为 4,576，D2A throw 时为 4,695，框架类层次后为 12,747，家族守卫收窄后为 27,191，放开已解析未初始化引用后为 28,897，基础类层次修复后为 38,482，try/catch 首版为 41,140，try/catch handler 修复后为 42,366，D2L 后为 75,107，D2M 后为 79,726，D2N 后为 81,027），见设计文档 §10。D2 已支持普通 `throw`、try/catch（保留异常表，handler 可省略未使用的 `move-exception`）、monitor、packed/sparse switch（保留直接 case 边，case 目标为 GOTO 的 15 个方法跳过）、fill-array-data、细分 `type-conflict`，从 Android boot classpath 补入完整框架类层次（6,230 个类头，基础类也改用 Android 类头），类型族守卫仅对引用 float 字段/数组的方法保留；已解析的普通/未初始化引用混用交由逐指令比较。D2K 把 type-analysis 拆成 read-conflict/read-type 等子桶；D2L 在共享 dispatcher 被类型验证拒绝后，按源块后继集合分组重试，保持目标块的前驱类型集合；D2M 放开 monitor，依赖保留的异常表维持进出/异常释放；D2N 保留 switch 与 payload，寄存器扩容时重建 selector 与元素目标；D2O 保留 fill-array-data/ArrayPayload。当前 type-conflict 18,832：constant-precision 10,494 / read-conflict 5,505 / family-mix 1,817 / reference-mix 526 / base-conflict 239 / register-shape 141 / read-type-ref 92 / read-type-int 16 / read-type-other 2。中间构建曾达到 2.4–4 万但被 ART 判定不安全，且有一次通过 ART verify 的构建因 dispatcher 入口标签错误在启动时 ANR（已修复）。D2J 的类型精度放宽（42,999 候选）被 ART 精确常量规则拒绝并已回退。精确常量/活跃性、第二台物理真机、登录/付费/播放完整业务路径与 stress corpus 仍待补；AAB universal APK 与 API 37.1 / 16KB 模拟器已完成。
 
 ### 2.1 当前状态
 
@@ -41,7 +41,7 @@
   - 普通 `throw` 支持；try/catch 保留异常表、handler 作为额外入口块，允许 R8 省略未使用的 `move-exception`；handler 首指令为无条件 GOTO 的 1 个真实方法仍保守跳过；monitor 已按普通可抛错指令支持；packed/sparse switch 保留原指令与 payload、case 边为直接边，case 目标为 GOTO/共享 payload 时跳过；fill-array-data/ArrayPayload 作为普通直线指令保留；失败则回退；`type-conflict` 细分进入构建日志；
   - 从 AGP boot classpath 建框架类层次（含基础类），完整可解析的引用类型混用交由逐指令验证；
   - 已解析的未初始化引用不再整方法跳过；类型族守卫仅对引用 float 字段/数组的方法保留，其余类型族混用交给逐指令比较（当前 81,189 个方法，其中 37,511 为分区派发回退）；
-  - 真实工程 APK 冷启动/首屏与全类 ART verify 通过；
+  - 真实工程 APK 冷启动/首屏与全类 ART verify 通过；AAB universal APK 在 Pixel 4 覆盖安装/启动/全类 verify 通过；API 37.1 / arm64 / 16KB 模拟器完成安装、启动和全类 ART verify；
   - 2026-12-16 类型精度首次尝试（D2J）把整数常量类别按整数族放宽，候选成功数 42,366→42,999，
     但真实启动被 ART 精确常量/Boolean 规则拒绝（Imprecise Constant: 127 vs boolean return）；
     已完全回退。D2K 仅拆分 type-analysis 诊断；D2L 改为后继集合分组 dispatcher，所有分支仍
@@ -60,7 +60,7 @@
   - 跳过 no-dispatch-target 6,705、构造器，以及 switch-goto-target 15 等边界；try/catch、monitor、switch、fill-array-data 已支持常规形态；switch-only 和无分支 fill-array 方法仍因没有可改写分支而落在 no-dispatch-target/single-block；
   - 保守准入仍产生 type-conflict 18,832（constant-precision 10,494、read-conflict 5,505、family-mix 1,817、reference-mix 526 等）；精确常量/活跃性与剩余 read-conflict 是下一批覆盖恢复项；
   - dispatch 是 if 链而不是 packed-sparse switch；
-  - 真正业务页面遍历、AAB universal APK、第二台真机和 stress corpus 尚未做；
+  - 登录/付费/播放完整业务路径、第二台物理真机和 stress corpus 尚未做；guest 状态已 smoke 访问首页/Shorts/会员付费墙/AI Stories/My List/Profile 与顶部 Popular/New/Ranking/Anime/Categories；
   - `DexControlFlowFlattenerTest` 更多是“不能乱动”的安全网，语义/形态覆盖不足。
 - 已知根因：共享 dispatcher 使所有块互为可能前驱，ART verifier 会在 label 处合并寄存器类型；narrow/wide/ref 甚至不同引用类型合并成 Conflict 后即 `VerifyError`。首次真机失败就是生成的 ChaCha helper 上这个形态。
 

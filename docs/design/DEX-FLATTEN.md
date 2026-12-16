@@ -416,11 +416,16 @@ no-dispatch-target 6,705、read-conflict 5,505 和 too-many-blocks 4,056；下�
   其中 37,511 个方法（46.2%）是分区派发回退，强度低于共享 dispatcher；另有 1,301 个
   D2N 新成功方法保留直接 switch 边。报告覆盖时必须同时说明共享/分区和直接 switch 两个
   强弱口径。移除 fill-array 跳过使原来的 1,375 个方法进入后续检查（见上）。
-- **真机验证**：APK 安装和冷启动成功（首屏主界面加载），设备上强制 ART 全类 verify 无
-  `VerifyError`，logcat 无 ANR/FATAL。AAB build 也通过（本次 AAB 为 282,592 attempted /
-  81,189 flattened / 37,511 partitioned，与 APK 一致，载入同样的 6,230 个框架类头，AAB 构建
-  11m37s）；universal APK 的安装/启动、第二台真机、真实业务页面遍历和 stress corpus
-  尚未做。
+- **真机与多环境验证**：APK 安装和冷启动成功（首屏主界面加载），设备上强制 ART 全类
+  verify 无 `VerifyError`，logcat 无 ANR/FATAL。AAB build 也通过（本次 AAB 为 282,592
+  attempted / 81,189 flattened / 37,511 partitioned，与 APK 一致，载入同样的 6,230 个框架
+  类头，AAB 构建 11m37s）。AAB universal APK 使用项目签名构建；在 Pixel 4（API 33）覆盖
+  安装、启动、首屏和全类 ART verify 通过。另在 API 37.1 / arm64 / 16KB 页大小模拟器上
+  安装同一 universal APK，启动并完成全类 ART verify；首次安装引导/全屏广告流程受模拟器
+  部分网络影响曾停在黑屏广告页，返回后进入首页。后续以 guest 状态 smoke 访问了首页、
+  Shorts、会员付费墙、AI Stories、My List、Profile，以及 Popular/New/Ranking/Anime/
+  Categories 页，无 FATAL/ANR/VerifyError。仍未完成：第二台物理真机、登录/付费/播放的
+  完整业务路径、stress corpus；AAB split APK 未单独验证。
 
 中间构建的教训：在加入保守准入前，D1 曾成功平坦化 24,068 和 39,697 个方法；但真机启动出现
 VerifyError，后续全类 ART verify 又找出更多。这些数字不是交付口径。即使后来某次构建通过了
@@ -512,6 +517,13 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
    single-block（继续走 L1/L2），92 个类型冲突、37 个 invalid-register、7 个 too-many-blocks、
    5 个 type-analysis-failed、2 个 no-dispatch-target。说明 fill-array 多数是直线数组初始化，
    本身没有可平坦化的控制流；这一步主要补齐形态准入语义，而不是大幅提升覆盖。
+15. 发布产物/多环境验证（2026-12-16）：从 D2O AAB 构建并签名 universal APK，使用与
+   release APK 相同的签名在 Pixel 4 覆盖安装成功；启动、首屏、全类 ART verify 通过。
+   使用 API 37.1 / arm64 / 16KB 页大小模拟器做干净安装：启动成功，首次引导/全屏广告受
+   模拟器部分网络影响，关闭广告后进入首页；全类 ART verify 通过。guest 状态访问首页、
+   Shorts、会员付费墙、AI Stories、My List 和 Profile，并切换 Popular/New/Ranking/Anime/
+   Categories；无 FATAL/ANR/VerifyError。这不是完整业务遍历：登录、付费、播放没有执行，
+   且第二台物理真机、stress corpus 仍未完成。
 
 ### 单元测试
 
@@ -548,9 +560,10 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
    5,505 个 read-conflict 尚未解释；D2J 也证明粗粒度整数精度放宽不可行，后续需要精确
    ART 常量/类型合并模型或进一步细化分组。monitor/switch/fill-array 放开后新增候选也贡献
    了一部分 constant-precision/read-conflict。
-2. **框架类层次的 API 版本边界**：层次来自 compileSdk 的 boot classpath；当前只在 Pixel 4
-   (API 33) 上做了全类 ART/runtime 验证。目标 API 范围、低版本设备和第二台真机仍需验证；
-   AAB universal APK 的安装/启动尚未复验。
+2. **框架类层次的 API 版本边界**：层次来自 compileSdk 的 boot classpath；除 Pixel 4
+   (API 33) 外，D2O 已在 API 37.1 / arm64 / 16KB 页大小模拟器上完成安装、启动和全类 ART
+   验证，AAB universal 也已完成安装/启动。第二台物理真机、低 API（24–28）和登录/付费/
+   播放等业务路径仍需验证。
 3. 活跃性分析、真正的死寄存器识别、寄存器分裂，以及 dispatcher 的 packed/sparse switch
    尚未实现；当前仍为 if 链。分区派发回退使 37,511 个方法使用局部 group dispatcher（弱于全局
    共享），另有 1,301 个方法保留直接 switch 边；需要评估是否接受这种强度/覆盖/构建时间折中。
@@ -558,7 +571,8 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
    仅跳过 1 个 handler 首指令为 GOTO 的方法；switch-goto-target 15）。no-dispatch-target 6,705
    仍是显式 skip；switch-only 方法和无分支 fill-array 方法因为没有可改写分支而落入
    no-dispatch-target/single-block。普通 throw 已在 D2A 支持。
-5. 真实工程还缺完整业务页面遍历、stress corpus；`invalid-register` 5,846 与
-   `too-many-blocks` 4,056 仍是可解释的失败但损失覆盖。
+5. 真实工程还缺登录/付费/播放的完整业务页面遍历和 stress corpus；guest 状态已 smoke
+   访问首页、Shorts、会员付费墙、AI Stories、My List、Profile 和顶部分类页，无 FATAL/ANR/
+   VerifyError。`invalid-register` 5,846 与 `too-many-blocks` 4,056 仍是可解释的失败。
 6. 全类 ART verify 目前是手工验证步骤，需要 CI 或可复现脚本；`type-conflict` 细分已进入
    构建日志。
