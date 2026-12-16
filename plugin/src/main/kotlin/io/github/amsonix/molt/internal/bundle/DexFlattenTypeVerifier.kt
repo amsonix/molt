@@ -13,8 +13,13 @@ import org.jf.dexlib2.iface.instruction.RegisterRangeInstruction
 import org.jf.dexlib2.iface.instruction.ThreeRegisterInstruction
 import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction
 import org.jf.dexlib2.iface.instruction.ReferenceInstruction
+import org.jf.dexlib2.iface.reference.CallSiteReference
 import org.jf.dexlib2.iface.reference.FieldReference
+import org.jf.dexlib2.iface.reference.MethodHandleReference
+import org.jf.dexlib2.iface.reference.MethodProtoReference
 import org.jf.dexlib2.iface.reference.MethodReference
+import org.jf.dexlib2.iface.reference.Reference
+import org.jf.dexlib2.iface.reference.TypeReference
 import org.jf.dexlib2.util.MethodUtil
 
 /**
@@ -35,10 +40,11 @@ import org.jf.dexlib2.util.MethodUtil
  *
  * 局限/准入：ClassPath 由所有输入 dex 的类型表构建；调用方可以追加 Android boot
  * classpath 的类层次（见 ZipPostR8RenameProcessor），从而解析框架引用类型。即使有该
- * 类型表，当前离线模型仍不能分辨 ART 的精确常量，也不做活跃性/寄存器分裂。因此验证前
- * 仍保守拒绝：跨 primitive/ref 类型族、未初始化/无法完整解析跨度的引用类型变化，以及
- * 数值常量与非恒定定义混用且用于 float/wide 的方法。已完整解析的普通引用类型变化
- * 交给逐指令类型比较判断。真机 ART 仍是最终裁判。
+ * 类型表，当前离线模型仍不能分辨 ART 的精确常量，也不做活跃性/寄存器分裂；并且 dexlib2
+ * 把通用 32 位 IGET/SGET/AGET 读取固定推断为 int。因此验证前仍保守拒绝：未初始化/无法
+ * 完整解析跨度的引用变化、常量与非恒定定义混用后用于 float/wide，以及引用 float
+ * 字段/数组的方法中的类型族混用。其余完整解析的引用变化和已建模的类型族混用交给逐指令
+ * 类型比较判断。真机 ART 仍是最终裁判。
  */
 internal class DexFlattenTypeVerifier(
     private val classPath: ClassPath,
@@ -305,8 +311,13 @@ internal class DexFlattenTypeVerifier(
             }
         }
 
+        // dexlib2's MethodAnalyzer types generic 32-bit IGET/SGET/AGET results as
+        // INTEGER even when the field/array element is float. ART resolves the declared
+        // type, so family mixes in such methods must stay behind the conservative guard;
+        // everything else is left to the instruction-level comparison below.
+        val needsFloatStorageGuard = hasFloatFieldOrArrayAccess(base, impl, analyzer)
         for (register in 0 until count) {
-            if (Integer.bitCount(familyMask[register]) > 1) {
+            if (needsFloatStorageGuard && Integer.bitCount(familyMask[register]) > 1) {
                 return "register-family-mix@v$register"
             }
             if (referenceTypes[register].size > 1 &&
@@ -322,6 +333,63 @@ internal class DexFlattenTypeVerifier(
             }
         }
         return null
+    }
+
+    /**
+     * Fields of type F and arrays with float elements are read through generic 32-bit
+     * instructions whose dexlib2 type inference is integer-only. Methods touching that
+     * storage keep the family guard; methods without it rely on the exact verifier.
+     */
+    private fun hasFloatFieldOrArrayAccess(
+        method: Method,
+        impl: org.jf.dexlib2.iface.MethodImplementation,
+        analyzer: MethodAnalyzer,
+    ): Boolean {
+        if (method.parameterTypes.any { containsFloatArray(it.toString()) }) return true
+        if (containsFloatArray(method.returnType)) return true
+
+        for (instruction in impl.instructions) {
+            if (instruction is ReferenceInstruction &&
+                referenceNeedsFloatStorageGuard(instruction.reference)
+            ) {
+                return true
+            }
+        }
+        for (analyzed in analyzer.analyzedInstructions) {
+            val instruction = analyzed.instruction
+            val arrayRegister = when (instruction.opcode) {
+                Opcode.AGET, Opcode.APUT -> (instruction as? ThreeRegisterInstruction)?.registerB
+                else -> null
+            } ?: continue
+            val type = analyzed.getPreInstructionRegisterType(arrayRegister).type
+            if (type is org.jf.dexlib2.analysis.ArrayProto &&
+                type.immediateElementType == "F"
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun containsFloatArray(type: String): Boolean {
+        var index = 0
+        while (index < type.length && type[index] == '[') index++
+        return index > 0 && index < type.length && type[index] == 'F'
+    }
+
+    private fun referenceNeedsFloatStorageGuard(reference: Reference): Boolean = when (reference) {
+        is FieldReference -> reference.type == "F" || containsFloatArray(reference.type)
+        is MethodReference ->
+            reference.parameterTypes.any { containsFloatArray(it.toString()) } ||
+                containsFloatArray(reference.returnType)
+        is TypeReference -> containsFloatArray(reference.type)
+        is MethodProtoReference ->
+            reference.parameterTypes.any { containsFloatArray(it.toString()) } ||
+                containsFloatArray(reference.returnType)
+        is MethodHandleReference -> referenceNeedsFloatStorageGuard(reference.memberReference)
+        // Invoke-custom bootstrap data can carry arbitrary encoded types; stay conservative.
+        is CallSiteReference -> true
+        else -> false
     }
 
     /**

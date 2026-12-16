@@ -114,7 +114,7 @@ class DexFlattenTypeVerifierTest {
     )
 
     @Test
-    fun mixedFamiliesAreRejectedBeforeFlattening() {
+    fun mixedFamiliesWithoutFloatStorageAreAllowed() {
         val m = method(
             registerCount = 2,
             instructions = listOf(
@@ -145,8 +145,59 @@ class DexFlattenTypeVerifierTest {
         val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
 
         assertTrue("unexpected result: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
-        assertEquals("unexpected result: $result", 0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
-        assertEquals("unexpected result: $result", "type-conflict:family-mix", result.skipReason)
+        assertEquals(
+            "int/String family mix without float storage should be verified, not rejected",
+            3,
+            (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks,
+        )
+    }
+
+    private fun methodWithFloatArrayParam(
+        registerCount: Int,
+        instructions: List<Instruction>,
+    ): Method = ImmutableMethod(
+        "Lfixture/TypeProbe;",
+        "probe",
+        listOf(
+            ImmutableMethodParameter("I", null, null),
+            ImmutableMethodParameter("[F", null, null),
+        ),
+        "I",
+        AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+        null,
+        null,
+        ImmutableMethodImplementation(registerCount, instructions, emptyList(), emptyList()),
+    )
+
+    @Test
+    fun floatArrayParameterKeepsFamilyGuard() {
+        val m = methodWithFloatArrayParam(
+            registerCount = 3,
+            instructions = listOf(
+                ImmutableInstruction21t(Opcode.IF_EQZ, 1, 4),
+                ImmutableInstruction11n(Opcode.CONST_4, 0, 1),
+                ImmutableInstruction11x(Opcode.RETURN, 0),
+                ImmutableInstruction21c(Opcode.CONST_STRING, 0, ImmutableStringReference("x")),
+                ImmutableInstruction35c(
+                    Opcode.INVOKE_VIRTUAL,
+                    1,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    ImmutableMethodReference("Ljava/lang/String;", "length", emptyList(), "I"),
+                ),
+                ImmutableInstruction11x(Opcode.MOVE_RESULT, 0),
+                ImmutableInstruction11x(Opcode.RETURN, 0),
+            ),
+        )
+        val verifier = DexFlattenTypeVerifier(classPathFor(m))
+        val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+
+        assertTrue("unexpected result: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
+        assertEquals("type-conflict:family-mix", result.skipReason)
     }
 
     @Test
