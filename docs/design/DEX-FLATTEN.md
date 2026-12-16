@@ -240,8 +240,9 @@ read-conflict 5,505、too-many-blocks 4,062 和 no-dispatch-target 4,696；下�
 2. **支持范围**：try/catch、switch 等能安全支持就尽量支持；不预设只支持某一种。
 3. **覆盖目标**：接受先测真实工程候选/跳过基线，再定数字。
 4. **类型冲突**：采用 §4.6 的专业评估结论；`skip` 作为最终安全兜底，粗守卫必须替换。
-5. **公开 stress fixture**：纳入 1.7.0 验证计划（见 §5.1），不只扩展 sample；当前已加入公开
-   `StressProbe` 与差分脚本，独立 fixture 目录仍待收敛。
+5. **公开 stress fixture**：纳入 1.7.0 验证计划（见 §5.1），不只扩展 sample；当前公开目录
+   `fixtures/dex-flatten-stress/` 提供 `StressProbe`，sample 只作为 host，差分脚本为
+   `scripts/flatten-stress.sh`。
 
 ## 9. D0 基线（2026-12-16）
 
@@ -472,8 +473,8 @@ read-conflict 5,505、too-many-blocks 4,062 和 no-dispatch-target 4,696；下�
   （排序输出 SHA-256 `5b4753b656d9af60481e010be9abba1b83688c885d1c06d2570a8634adda8c63`），
   stress-on APK 全类 ART verify 通过。sample flatten-on：45 attempts / 17 success / 4 partitioned；
   新增拒绝形态单测（too-large、too-many-blocks、invalid-register）；单测总数 493。
-  本轮 stress 运行时第二台 OnePlus 未连接；D2R 真机验证仍保留之前的双机记录。公开独立
-  fixture 目录仍需收敛（当前 fixture 随 sample 工程公开）。
+  本轮 stress 运行时第二台 OnePlus 未连接；D2R 真机验证仍保留之前的双机记录。fixture 源码
+  已拆到公开目录 `fixtures/dex-flatten-stress/`，sample 仅作为 Android host/driver。
 
 - **未采纳的后续覆盖试验（D2S/D2T）**：
   - D2S 把分区回退从 `type-conflict:type-analysis*` 扩到所有 `type-conflict*`。真实工程

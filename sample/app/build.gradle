@@ -27,6 +27,8 @@ android {
 
     sourceSets {
         main {
+            // Public DEX-flatten stress fixture lives outside the sample module.
+            java.srcDirs += file("$rootDir/../fixtures/dex-flatten-stress/src/main/java")
             if (fdProbeEnabled) {
                 java.srcDirs += "$buildDir/generated/fdProbe/java"
             }

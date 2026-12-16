@@ -46,7 +46,7 @@
   `-Pmolt.stacktrace` + `sample/retrace-probe.txt` 验证 retrace。
 - DEX flatten：`-PflattenDsl` 走 `dexControlFlow.flatten` DSL；`-Pmolt.dexControlFlow.flatten=true`
   走内部/CI 覆盖路径。两者都需 `dexControlFlow.enabled`。
-- 语义压力夹具：`StressProbe`（tag `molt-stress`，24 个 `name=value` 结果）覆盖 int/float/wide、
+- 语义压力夹具：`fixtures/dex-flatten-stress/` 下的公开 `StressProbe`（tag `molt-stress`，24 个 `name=value` 结果）覆盖 int/float/wide、
   引用/字段/数组、invoke、switch、throw、多 catch、try/finally、循环、fill-array-data 和寄存器压力。
   `scripts/flatten-stress.sh <off.apk> <on.apk>` 分别安装运行同一 sample 的未平坦化/平坦化构建
   并按结果标签做差分；需要设备（可用 `ANDROID_SERIAL` 指定）。

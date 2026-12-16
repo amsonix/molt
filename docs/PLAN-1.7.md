@@ -59,7 +59,7 @@
     正式 dispatcher/类型验证；2,009 个原 no-dispatch 方法进入该路径，1,929 个成功。安全口径
     达到 83,118（共享 45,607 + 分区派发 37,511）；sample 的 16-case switch-only 夹具通过。
   - `dexPerturb` 实现已移除；deprecated `enabled`/`intensity` 保留为 no-op 并告警，sample 构建已验证；P1-4 完成。
-  - `StressProbe` stress corpus 已加入 sample：24 个结果标签，`scripts/flatten-stress.sh` 做关闭/开启 flatten 的差分；Pixel 4 与 API 37.1/16KB 模拟器均为 24 项一致（SHA-256 `5b4753b6…8c63`），stress-on 全类 ART verify 通过；sample flatten-on 45 attempts / 17 success / 4 partitioned。新增 too-large、too-many-blocks、invalid-register 拒绝单测。第二台 OnePlus 在 stress 运行时未连接；独立公开 fixture 目录仍需收敛。
+  - `StressProbe` stress corpus 已加入 sample：24 个结果标签，`scripts/flatten-stress.sh` 做关闭/开启 flatten 的差分；Pixel 4 与 API 37.1/16KB 模拟器均为 24 项一致（SHA-256 `5b4753b6…8c63`），stress-on 全类 ART verify 通过；sample flatten-on 45 attempts / 17 success / 4 partitioned。新增 too-large、too-many-blocks、invalid-register 拒绝单测。第二台 OnePlus 在 stress 运行时未连接；fixture 源码已放到公开目录 `fixtures/dex-flatten-stress/`，sample 作为 host。
   - DEX flatten 产品化：已暴露 `dexControlFlow.flatten`（默认 false，必须 `enabled=true`；内部属性
     `molt.dexControlFlow.flatten` 保留为覆盖）。sample 分别用 `-PflattenDsl` 和内部属性构建，
     当时均 23 attempts / 9 flattened；加入 StressProbe 后当前 45 attempts / 17 flattened。仍保持 opt-in，未默认开启。
