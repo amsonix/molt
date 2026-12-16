@@ -33,14 +33,19 @@ import org.jf.dexlib2.util.MethodUtil
  *
  * 新插入的 dispatcher 指令只允许读 integer 类型，且绝不能读 Conflicted。
  *
- * 局限：ClassPath 由所有输入 dex 的类型表构建，但外部框架类仍是 unknown；当前离线模型
- * 不能分辨 ART 的精确常量，也不做活跃性/寄存器分裂。因此验证前还叠加保守准入：
- * 跨 primitive/ref 类型族、引用类型变化，以及数值常量与非恒定定义混用且用于 float/wide
- * 的方法直接跳过。真机 ART 仍是最终裁判。
+ * 局限/准入：ClassPath 由所有输入 dex 的类型表构建；调用方可以追加 Android boot
+ * classpath 的类层次（见 ZipPostR8RenameProcessor），从而解析框架引用类型。即使有该
+ * 类型表，当前离线模型仍不能分辨 ART 的精确常量，也不做活跃性/寄存器分裂。因此验证前
+ * 仍保守拒绝：跨 primitive/ref 类型族、未初始化/无法完整解析跨度的引用类型变化，以及
+ * 数值常量与非恒定定义混用且用于 float/wide 的方法。已完整解析的普通引用类型变化
+ * 交给逐指令类型比较判断。真机 ART 仍是最终裁判。
  */
 internal class DexFlattenTypeVerifier(
     private val classPath: ClassPath,
 ) {
+    /** Cached "class + all supertypes resolve" checks for reference-mix admission. */
+    private val referenceResolution = HashMap<String, Boolean>()
+
     init {
         // Reference ensures the ART-compatible primitive merge table is installed before
         // any MethodAnalyzer is constructed for this verifier.
@@ -170,6 +175,7 @@ internal class DexFlattenTypeVerifier(
         val count = impl.registerCount
         val familyMask = IntArray(count)
         val referenceTypes = Array(count) { linkedSetOf<String>() }
+        val uninitializedRef = BooleanArray(count)
         val constantDef = BooleanArray(count)
         val nonConstantDef = BooleanArray(count)
 
@@ -192,6 +198,11 @@ internal class DexFlattenTypeVerifier(
         fun observe(register: Int, type: RegisterType) {
             if (register !in 0 until count) return
             familyMask[register] = familyMask[register] or family(type)
+            if (type.category == RegisterType.UNINIT_REF ||
+                type.category == RegisterType.UNINIT_THIS
+            ) {
+                uninitializedRef[register] = true
+            }
             if (type.category == RegisterType.REFERENCE ||
                 type.category == RegisterType.UNINIT_REF ||
                 type.category == RegisterType.UNINIT_THIS
@@ -298,7 +309,10 @@ internal class DexFlattenTypeVerifier(
             if (Integer.bitCount(familyMask[register]) > 1) {
                 return "register-family-mix@v$register"
             }
-            if (referenceTypes[register].size > 1) {
+            if (referenceTypes[register].size > 1 &&
+                (uninitializedRef[register] ||
+                    referenceTypes[register].any { !resolvesFully(it, HashSet()) })
+            ) {
                 return "reference-family-mix@v$register"
             }
             if ((floatUse[register] || wideUse[register]) &&
@@ -308,6 +322,41 @@ internal class DexFlattenTypeVerifier(
             }
         }
         return null
+    }
+
+    /**
+     * A mixed-reference register is handed to the instruction-level verifier only when every
+     * referenced type (and its superclass/interface closure) is resolvable. Unknown classes,
+     * uninitialized refs and arrays over unknown components stay under the conservative guard.
+     */
+    private fun resolvesFully(type: String, visiting: MutableSet<String>): Boolean {
+        referenceResolution[type]?.let { return it }
+        if (!visiting.add(type)) return false
+        val resolved = try {
+            when {
+                type.startsWith("[") -> {
+                    val component = type.dropWhile { it == '[' }
+                    if (component.startsWith("L")) {
+                        resolvesFully(component, visiting)
+                    } else {
+                        component.length == 1 && component[0] in "ZBCSIJFD"
+                    }
+                }
+                type.startsWith("L") && type.endsWith(";") -> {
+                    val classDef = classPath.getClassDef(type)
+                    val superclass = classDef.superclass
+                    (superclass == null || resolvesFully(superclass, visiting)) &&
+                        classDef.interfaces.all { resolvesFully(it, visiting) }
+                }
+                else -> false
+            }
+        } catch (_: Throwable) {
+            false
+        } finally {
+            visiting.remove(type)
+        }
+        referenceResolution[type] = resolved
+        return resolved
     }
 
     private fun isNumericConst(name: String): Boolean = name in NUMERIC_CONST_OPCODES

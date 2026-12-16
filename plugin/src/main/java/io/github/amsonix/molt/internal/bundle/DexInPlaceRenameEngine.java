@@ -5,6 +5,7 @@ import io.github.amsonix.molt.internal.transform.StringEncryptionConfig;
 import io.github.amsonix.molt.internal.rename.RenameMapping;
 
 import org.jf.dexlib2.analysis.ClassPath;
+import org.jf.dexlib2.analysis.ClassProvider;
 import org.jf.dexlib2.dexbacked.DexBackedDexFile;
 import org.jf.dexlib2.iface.ClassDef;
 import org.jf.dexlib2.iface.DexFile;
@@ -79,11 +80,30 @@ public final class DexInPlaceRenameEngine {
             RenameMapping mapping,
             Set<String> publicClassDescriptors
     ) throws IOException {
+        return buildTypeClassPath(dexBytesList, mapping, publicClassDescriptors, null);
+    }
+
+    /**
+     * Same as {@link #buildTypeClassPath(List, RenameMapping, Set)}, with an optional
+     * provider for external (Android framework) class headers. The dex provider is
+     * searched first so app/library definitions win.
+     */
+    public static ClassPath buildTypeClassPath(
+            List<byte[]> dexBytesList,
+            RenameMapping mapping,
+            Set<String> publicClassDescriptors,
+            ClassProvider additionalProvider
+    ) throws IOException {
         List<DexFile> dexFiles = new ArrayList<>(dexBytesList.size());
         for (byte[] dexBytes : dexBytesList) {
             dexFiles.add(openDex(dexBytes));
         }
-        return new ClassPath(new DexMappedClassProvider(dexFiles, mapping, publicClassDescriptors));
+        List<ClassProvider> providers = new ArrayList<>(2);
+        providers.add(new DexMappedClassProvider(dexFiles, mapping, publicClassDescriptors));
+        if (additionalProvider != null) {
+            providers.add(additionalProvider);
+        }
+        return new ClassPath(providers);
     }
 
     public static byte[] remapBytes(byte[] input, RenameMapping mapping) throws IOException {

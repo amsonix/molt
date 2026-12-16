@@ -478,6 +478,7 @@ internal object MoltObfuscateVariantWiring {
                 )
                 projectPackagePrefixes.set(resolveProjectPackagePrefixes(variant.applicationId.get()))
                 keepXmlFiles.from(variantKeepFiles)
+                androidBootClasspath.from(sdkComponents.bootClasspath)
                 allowUnsignedOutput.set(extension.allowUnsignedOutput)
                 axmlStrictMode.set(extension.axmlStrictMode)
                 verifyBundleKeep.set(variantSettings.verifyBundleKeep)
@@ -610,6 +611,7 @@ internal object MoltObfuscateVariantWiring {
                 "moltObfuscateTransformApk$capitalized",
             ) {
                 dependsOn(prepareTask)
+                androidBootClasspath.from(sdkComponents.bootClasspath)
                 stringEncryptManifest.set(
                     project.layout.buildDirectory.file(
                         "intermediates/molt-strenc/${variant.name}/plaintext-digests.txt",

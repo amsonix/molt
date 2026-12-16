@@ -14,12 +14,14 @@ import org.jf.dexlib2.immutable.ImmutableMethod
 import org.jf.dexlib2.immutable.ImmutableMethodImplementation
 import org.jf.dexlib2.immutable.ImmutableMethodParameter
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10t
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11n
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21c
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21ih
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction23x
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction12x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction35c
 import org.jf.dexlib2.immutable.reference.ImmutableMethodReference
 import org.jf.dexlib2.immutable.reference.ImmutableStringReference
@@ -40,7 +42,10 @@ import java.io.ByteArrayInputStream
 class DexFlattenTypeVerifierTest {
     private val config = DexControlFlowFlattener.Config()
 
-    private fun classPathFor(method: Method): ClassPath {
+    private fun classPathFor(
+        method: Method,
+        extraClasses: List<ImmutableClassDef> = emptyList(),
+    ): ClassPath {
         val classDef = ImmutableClassDef(
             method.definingClass,
             AccessFlags.PUBLIC.value,
@@ -53,11 +58,46 @@ class DexFlattenTypeVerifierTest {
         )
         val pool = DexPool(Opcodes.getDefault())
         pool.internClass(classDef)
+        extraClasses.forEach(pool::internClass)
         val store = MemoryDataStore()
         pool.writeTo(store)
         val dex = DexBackedDexFile.fromInputStream(null, ByteArrayInputStream(store.data))
         return ClassPath(DexClassProvider(dex))
     }
+
+    private fun emptyClass(type: String): ImmutableClassDef = ImmutableClassDef(
+        type,
+        AccessFlags.PUBLIC.value,
+        "Ljava/lang/Object;",
+        emptyList(),
+        null,
+        emptySet(),
+        emptyList(),
+        emptyList(),
+    )
+
+    private fun refMixMethod(instructions: List<Instruction>): Method = ImmutableMethod(
+        "Lfixture/TypeProbe;",
+        "probe",
+        listOf(
+            ImmutableMethodParameter("I", null, null),
+            ImmutableMethodParameter("Lfixture/RefA;", null, null),
+            ImmutableMethodParameter("Lfixture/RefB;", null, null),
+        ),
+        "V",
+        AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+        null,
+        null,
+        ImmutableMethodImplementation(4, instructions, emptyList(), emptyList()),
+    )
+
+    private fun referenceMergeInstructions() = listOf<Instruction>(
+        ImmutableInstruction21t(Opcode.IF_EQZ, 1, 4),
+        ImmutableInstruction12x(Opcode.MOVE_OBJECT, 0, 2),
+        ImmutableInstruction10t(Opcode.GOTO, 2),
+        ImmutableInstruction12x(Opcode.MOVE_OBJECT, 0, 3),
+        ImmutableInstruction10x(Opcode.RETURN_VOID),
+    )
 
     private fun method(
         registerCount: Int,
@@ -130,6 +170,46 @@ class DexFlattenTypeVerifierTest {
         assertTrue("unexpected result: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
         assertEquals("unexpected result: $result", 0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
         assertTrue("unexpected result: $result", result.skipReason?.startsWith("type-conflict") == true)
+    }
+
+    /**
+     * Two fully resolvable reference types in the same register are handed to the exact
+     * verifier instead of the crude "any distinct reference type" guard. The merged value
+     * is never read here, so flattening is safe.
+     */
+    @Test
+    fun resolvedReferenceMergesAreAllowed() {
+        val m = refMixMethod(referenceMergeInstructions())
+        val verifier = DexFlattenTypeVerifier(
+            classPathFor(
+                m,
+                listOf(emptyClass("Lfixture/RefA;"), emptyClass("Lfixture/RefB;")),
+            ),
+        )
+
+        val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+
+        assertTrue("resolved reference mix should flatten: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertTrue(
+            "resolved reference mix should have blocks",
+            (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks > 0,
+        )
+    }
+
+    /** Unresolved reference classes stay under the conservative guard. */
+    @Test
+    fun unresolvedReferenceMergesAreRejected() {
+        val m = refMixMethod(referenceMergeInstructions())
+        val verifier = DexFlattenTypeVerifier(classPathFor(m, listOf(emptyClass("Lfixture/RefA;"))))
+
+        val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+
+        assertTrue("unresolved reference mix should not flatten: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
+        assertTrue(
+            "unresolved reference mix should be a conservative type conflict: $result",
+            result.skipReason?.startsWith("type-conflict") == true,
+        )
     }
 
     @Test

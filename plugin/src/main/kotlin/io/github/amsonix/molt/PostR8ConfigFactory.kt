@@ -6,6 +6,7 @@ import io.github.amsonix.molt.internal.bundle.DexPerturbationConfig
 import io.github.amsonix.molt.internal.bundle.ZipPostR8RenameProcessor
 import io.github.amsonix.molt.internal.mapping.R8MappingAliasExpander
 import io.github.amsonix.molt.internal.rename.RenameMapping
+import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
@@ -38,6 +39,8 @@ internal data class PostR8ConfigInputs(
     val controlFlowPredicateTier: Property<String>,
     val controlFlowFlattenEnabled: Property<Boolean>,
     val controlFlowExcludeMethods: ListProperty<String>,
+    /** Android boot jars for flatten type analysis. */
+    val androidBootClasspath: ConfigurableFileCollection,
     val assetsEncryptEnabled: Property<Boolean>,
     val assetsEncryptFilePatterns: ListProperty<String>,
     val fogAssetsDescriptor: Property<String>,
@@ -53,6 +56,7 @@ internal object PostR8ConfigFactory {
         seed: Int,
         taskName: String,
         onWarning: (String) -> Unit = {},
+        onInfo: (String) -> Unit = {},
     ): ZipPostR8RenameProcessor.Config {
         val r8MappingFile = requireR8MappingFile(inputs, taskName)
         val componentMapping = if (inputs.componentRenameEnabled.get()) {
@@ -76,7 +80,10 @@ internal object PostR8ConfigFactory {
             stringEncrypt = null,
             dexPerturb = buildDexPerturbConfig(inputs, seed),
             controlFlow = buildControlFlowConfig(inputs, seed),
+            androidBootClasspath = inputs.androidBootClasspath.files.toList(),
             assetsEncrypt = assetsEncryptConfig(inputs, seed),
+            onWarning = onWarning,
+            onInfo = onInfo,
         )
     }
 

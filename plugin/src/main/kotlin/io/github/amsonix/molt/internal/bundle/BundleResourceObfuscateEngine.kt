@@ -46,6 +46,8 @@ internal object BundleResourceObfuscateEngine {
         val assetsEncrypt: AssetsEncryptConfig? = null,
         val dexPerturb: DexPerturbationConfig? = null,
         val controlFlow: DexControlFlowConfig? = null,
+        /** Android boot jars used by the flatten type analysis. */
+        val androidBootClasspath: List<File> = emptyList(),
         /** 构建期告警/信息回调（Gradle logger；java.util.logging 在 Gradle 不可见）。 */
         val onWarning: (String) -> Unit = {},
         val onInfo: (String) -> Unit = {},
@@ -144,6 +146,7 @@ internal object BundleResourceObfuscateEngine {
             stringEncrypt = config.stringEncrypt,
             dexPerturb = config.dexPerturb,
             controlFlow = config.controlFlow,
+            androidBootClasspath = config.androidBootClasspath,
             assetsEncrypt = config.assetsEncrypt,
             onWarning = config.onWarning,
             onInfo = config.onInfo,

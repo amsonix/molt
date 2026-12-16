@@ -53,6 +53,11 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val keepXmlFiles: ConfigurableFileCollection
 
+    /** Android boot jars for resolving framework reference hierarchy in flatten analysis. */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val androidBootClasspath: ConfigurableFileCollection
+
     @get:Input
     abstract val obfuscationMode: Property<String>
 
@@ -306,6 +311,7 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
                 assetsEncrypt = PostR8ConfigFactory.assetsEncryptConfig(postR8Inputs(), bundleImageSeed.get()),
                 dexPerturb = postR8Config.dexPerturb,
                 controlFlow = postR8Config.controlFlow,
+                androidBootClasspath = androidBootClasspath.files.toList(),
                 onWarning = { warning -> logger.warn("$name: $warning") },
                 onInfo = { info -> logger.info("$name: $info") },
             ),
@@ -408,6 +414,7 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
         controlFlowPredicateTier = controlFlowPredicateTier,
         controlFlowFlattenEnabled = controlFlowFlattenEnabled,
         controlFlowExcludeMethods = controlFlowExcludeMethods,
+        androidBootClasspath = androidBootClasspath,
         assetsEncryptEnabled = assetsEncryptEnabled,
         assetsEncryptFilePatterns = assetsEncryptFilePatterns,
         fogAssetsDescriptor = fogAssetsDescriptor,
@@ -420,6 +427,7 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
             seed = bundleImageSeed.get(),
             taskName = name,
             onWarning = { warning -> logger.warn(warning) },
+            onInfo = { info -> logger.info("$name: $info") },
         )
 
     private fun collectRuntimeLookupKeepResourcesForAab(
@@ -467,6 +475,11 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
 
     @get:OutputDirectory
     abstract val outputApkDirectory: DirectoryProperty
+
+    /** Android boot jars for resolving framework reference hierarchy in flatten analysis. */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val androidBootClasspath: ConfigurableFileCollection
 
     @get:Internal
     abstract val transformationRequest: Property<ArtifactTransformationRequest<MoltObfuscateTransformApkTask>>
@@ -1003,6 +1016,7 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
         controlFlowPredicateTier = controlFlowPredicateTier,
         controlFlowFlattenEnabled = controlFlowFlattenEnabled,
         controlFlowExcludeMethods = controlFlowExcludeMethods,
+        androidBootClasspath = androidBootClasspath,
         assetsEncryptEnabled = assetsEncryptEnabled,
         assetsEncryptFilePatterns = assetsEncryptFilePatterns,
         fogAssetsDescriptor = fogAssetsDescriptor,
@@ -1015,6 +1029,7 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
             seed = seed.get(),
             taskName = name,
             onWarning = { warning -> logger.warn(warning) },
+            onInfo = { info -> logger.info("$name: $info") },
         )
 }
 

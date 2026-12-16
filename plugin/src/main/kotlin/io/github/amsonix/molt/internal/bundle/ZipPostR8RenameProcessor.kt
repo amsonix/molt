@@ -40,6 +40,8 @@ internal object ZipPostR8RenameProcessor {
         val dexPerturb: DexPerturbationConfig? = null,
         /** post-R8 控制流混淆（指令替换 + 不透明谓词）；null = 关闭。 */
         val controlFlow: DexControlFlowConfig? = null,
+        /** Android boot jars (android.jar etc.) used to resolve framework reference hierarchy. */
+        val androidBootClasspath: List<File> = emptyList(),
         /** post-R8 AssetManager.open 调用点改写（assets 加密）；null = 关闭。 */
         val assetsEncrypt: AssetsEncryptConfig? = null,
         /** 构建期告警/信息回调（Gradle logger；java.util.logging 在 Gradle 不可见）。 */
@@ -101,10 +103,32 @@ internal object ZipPostR8RenameProcessor {
             dexWorkEnabled && dexRewritePlan != null && config.controlFlow?.flattenEnabled == true
         ) {
             try {
+                val frameworkProvider = if (config.androidBootClasspath.isNotEmpty()) {
+                    try {
+                        AndroidFrameworkClassProvider.load(config.androidBootClasspath)
+                    } catch (e: Exception) {
+                        config.onWarning(
+                            "molt: 无法读取 Android boot classpath，将仅使用 DEX 类型表: " +
+                                (e.message ?: e.javaClass.simpleName),
+                        )
+                        null
+                    }
+                } else {
+                    null
+                }
+                if (frameworkProvider != null) {
+                    config.onInfo(
+                        "post-R8 flatten: Android framework hierarchy classes=${frameworkProvider.classCount}, " +
+                            "jars=${config.androidBootClasspath.size}",
+                    )
+                } else {
+                    config.onInfo("post-R8 flatten: Android framework hierarchy unavailable")
+                }
                 DexInPlaceRenameEngine.buildTypeClassPath(
                     dexEntries.values.toList(),
                     dexRewritePlan.mapping,
                     dexRewritePlan.publicClassDescriptors,
+                    frameworkProvider,
                 )
             } catch (e: Exception) {
                 config.onWarning(
