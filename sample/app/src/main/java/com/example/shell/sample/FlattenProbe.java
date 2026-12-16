@@ -56,4 +56,31 @@ public final class FlattenProbe {
             }
         }
     }
+
+    /** switch 的 case 目标直接落在 return 路径上，避免 R8 生成 goto 目标。 */
+    public static int switchProbe(int value) {
+        int selector = value;
+        if (value < 0) {
+            selector = -value;
+        }
+        switch (selector) {
+            case 1: return 11;
+            case 2: return 22;
+            case 3: return 33;
+            case 4: return 44;
+            case 5: return 55;
+            case 6: return 66;
+            case 7: return 77;
+            case 8: return 88;
+            case 9: return 99;
+            case 10: return 110;
+            case 11: return 111;
+            case 12: return 112;
+            case 13: return 113;
+            case 14: return 114;
+            case 15: return 115;
+            case 16: return 116;
+            default: return -1;
+        }
+    }
 }

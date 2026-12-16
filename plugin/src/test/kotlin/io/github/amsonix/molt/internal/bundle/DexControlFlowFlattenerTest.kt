@@ -19,6 +19,9 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21s
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10t
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31t
+import org.jf.dexlib2.immutable.instruction.ImmutablePackedSwitchPayload
+import org.jf.dexlib2.immutable.instruction.ImmutableSwitchElement
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction35c
 import org.jf.dexlib2.immutable.reference.ImmutableMethodReference
 import org.junit.Assert.assertEquals
@@ -138,6 +141,30 @@ class DexControlFlowFlattenerTest {
         assertTrue("块数应大于 0", ok.blocks > 0)
         // 扩容后指令仍是合法的、可序列化的。
         assertTrue(serialize(m, ok.implementation) > 0)
+    }
+
+    /** Switch 的 case 目标是 GOTO 时，直接跳转会绕过该 GOTO 改写后的 state 赋值。 */
+    @Test
+    fun switchWithGotoCaseTargetIsSkipped() {
+        val m = method(
+            registerCount = 1,
+            instructions = listOf(
+                ImmutableInstruction31t(Opcode.PACKED_SWITCH, 0, 8),
+                ImmutableInstruction10t(Opcode.GOTO, 1),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+                ImmutableInstruction10t(Opcode.GOTO, 1),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+                ImmutableInstruction10x(Opcode.NOP),
+                ImmutablePackedSwitchPayload(listOf(ImmutableSwitchElement(0, 5))),
+            ),
+        )
+
+        val result = flatten(m)
+
+        assertTrue(result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertEquals(0, ok.blocks)
+        assertEquals("switch-goto-target", ok.skipReason)
     }
 
     @Test

@@ -28,6 +28,9 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21c
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21ih
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction23x
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31t
+import org.jf.dexlib2.immutable.instruction.ImmutablePackedSwitchPayload
+import org.jf.dexlib2.immutable.instruction.ImmutableSwitchElement
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction12x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction35c
 import org.jf.dexlib2.immutable.reference.ImmutableMethodReference
@@ -206,6 +209,41 @@ class DexFlattenTypeVerifierTest {
         assertTrue("unexpected result: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
         assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
         assertEquals("type-conflict:family-mix", result.skipReason)
+    }
+
+    @Test
+    fun switchMethodsAreFlattened() {
+        val m = ImmutableMethod(
+            "Lfixture/TypeProbe;",
+            "probe",
+            listOf(ImmutableMethodParameter("I", null, null)),
+            "I",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            ImmutableMethodImplementation(
+                2,
+                listOf(
+                    ImmutableInstruction31t(Opcode.PACKED_SWITCH, 1, 10),
+                    ImmutableInstruction21t(Opcode.IF_EQZ, 1, 4),
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 1),
+                    ImmutableInstruction11x(Opcode.RETURN, 0),
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 2),
+                    ImmutableInstruction11x(Opcode.RETURN, 0),
+                    ImmutableInstruction10x(Opcode.NOP),
+                    ImmutablePackedSwitchPayload(listOf(ImmutableSwitchElement(5, 7))),
+                ),
+                emptyList(),
+                emptyList(),
+            ),
+        )
+        val verifier = DexFlattenTypeVerifier(classPathFor(m))
+
+        val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+
+        assertTrue("switch method should flatten: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue("switch method should have blocks", ok.blocks > 0)
     }
 
     @Test

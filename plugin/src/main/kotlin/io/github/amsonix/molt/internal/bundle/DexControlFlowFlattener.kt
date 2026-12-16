@@ -56,10 +56,11 @@ import org.jf.dexlib2.builder.instruction.BuilderInstruction22t
  * 分组回退同样以候选通过验证为条件，失败则返回原方法；`Ok.partitioned` 区分弱化形态，
  * 统计计入 `partitionedFlattened`。
  *
- * **跳过**：构造器、switch、fill-array-data、过大/块过多，以及任何无法证明安全的形态
+ * **跳过**：构造器、fill-array-data、过大/块过多，以及任何无法证明安全的形态
  * （普通 throw 已作为终端指令支持；try/catch 保留异常表并把 handler 作为额外入口块；
- * monitor 视为普通可抛错指令，由保留的异常表维持配对与异常释放路径）。任何一步异常
- * 都回退到原方法，绝不产出半成品。
+ * monitor 视为普通可抛错指令，由保留的异常表维持配对与异常释放路径）。packed/sparse
+ * switch 保留原指令和 payload，case 边仍是直接边；只有 case 目标是 GOTO、payload 共享/
+ * 布局异常时才跳过。任何一步异常都回退到原方法，绝不产出半成品。
  */
 internal object DexControlFlowFlattener {
 
@@ -127,6 +128,65 @@ internal object DexControlFlowFlattener {
         return result
     }
 
+    /**
+     * Switch is kept as a direct CFG edge. Its case targets must stay executable
+     * instructions: if a target is a GOTO, flattening rewrites that GOTO into a state
+     * dispatch and a direct switch edge would skip the state assignment. We also reject
+     * shared payloads and malformed targets rather than half-transforming a method.
+     */
+    private fun switchShapeSkip(instructions: List<Instruction>): String? {
+        val switchCount = instructions.count { it.opcode in SWITCH_OPCODES }
+        if (switchCount == 0) return null
+        val indexToAddress = IntArray(instructions.size)
+        val addressToIndex = HashMap<Int, Int>(instructions.size * 2)
+        var address = 0
+        instructions.forEachIndexed { index, insn ->
+            indexToAddress[index] = address
+            addressToIndex[address] = index
+            address += insn.codeUnits
+        }
+        val referencedPayloads = HashSet<Int>()
+        for ((index, insn) in instructions.withIndex()) {
+            if (insn.opcode !in SWITCH_OPCODES) continue
+            if (index + 1 >= instructions.size) return "switch-layout"
+            var payloadIndex = addressToIndex[indexToAddress[index] + (insn as OffsetInstruction).codeOffset]
+                ?: return "switch-layout"
+            while (payloadIndex < instructions.size && instructions[payloadIndex].opcode == Opcode.NOP) {
+                payloadIndex++
+            }
+            if (payloadIndex >= instructions.size) return "switch-layout"
+            val payload = instructions[payloadIndex]
+            val expected = if (insn.opcode == Opcode.PACKED_SWITCH) {
+                payload is org.jf.dexlib2.iface.instruction.formats.PackedSwitchPayload
+            } else {
+                payload is org.jf.dexlib2.iface.instruction.formats.SparseSwitchPayload
+            }
+            if (!expected) return "switch-layout"
+            if (!referencedPayloads.add(payloadIndex)) return "switch-shared-payload"
+            for (element in (payload as SwitchPayload).switchElements) {
+                val targetIndex = addressToIndex[indexToAddress[index] + element.offset]
+                    ?: return "switch-layout"
+                val target = instructions[targetIndex]
+                if (target.opcode in GOTO_OPCODES) return "switch-goto-target"
+                if (target is org.jf.dexlib2.iface.instruction.formats.PackedSwitchPayload ||
+                    target is org.jf.dexlib2.iface.instruction.formats.SparseSwitchPayload
+                ) {
+                    return "switch-layout"
+                }
+            }
+        }
+        // Any switch payload must be referenced exactly once. Stray data would make the
+        // one-to-one instruction mapping after widening ambiguous.
+        for ((index, insn) in instructions.withIndex()) {
+            if (insn is org.jf.dexlib2.iface.instruction.formats.PackedSwitchPayload ||
+                insn is org.jf.dexlib2.iface.instruction.formats.SparseSwitchPayload
+            ) {
+                if (index !in referencedPayloads) return "switch-layout"
+            }
+        }
+        return null
+    }
+
     private fun flattenInternal(
         method: Method,
         config: Config,
@@ -141,10 +201,10 @@ internal object DexControlFlowFlattener {
         val instructions = impl.instructions.toList()
         val parameterRegisterCount = MethodUtil.getParameterRegisterCount(method)
         if (instructions.size > config.maxInstructions) return safeNoOp(impl, "too-large")
+        switchShapeSkip(instructions)?.let { return safeNoOp(impl, it) }
 
         for (instruction in instructions) {
             when (instruction.opcode) {
-                Opcode.PACKED_SWITCH, Opcode.SPARSE_SWITCH -> return safeNoOp(impl, "switch")
                 Opcode.FILL_ARRAY_DATA -> return safeNoOp(impl, "fill-array-data")
                 // Throw is a terminal instruction, like return. It has no normal
                 // successor; if it is inside a try range, the preserved exception table
@@ -158,6 +218,7 @@ internal object DexControlFlowFlattener {
                     Opcode.IF_EQZ, Opcode.IF_NEZ, Opcode.IF_LTZ, Opcode.IF_GEZ,
                     Opcode.IF_GTZ, Opcode.IF_LEZ,
                     Opcode.IF_EQ, Opcode.IF_NE, Opcode.IF_LT, Opcode.IF_GE, Opcode.IF_GT, Opcode.IF_LE,
+                    Opcode.PACKED_SWITCH, Opcode.SPARSE_SWITCH,
                 )
             ) {
                 return safeNoOp(impl, "unsupported-jump:${instruction.opcode}")
@@ -358,8 +419,14 @@ internal object DexControlFlowFlattener {
         leaders += 0
         instructions.forEachIndexed { index, instruction ->
             if (instruction is OffsetInstruction) {
-                addressToIndex[indexToAddress[index] + instruction.codeOffset]?.let { leaders += it }
-                if (index + 1 < instructions.size) leaders += index + 1
+                if (instruction.opcode in SWITCH_OPCODES) {
+                    // Switch is preserved with direct edges. Its case targets do not need
+                    // dispatch blocks; only the default fallthrough begins a block.
+                    if (index + 1 < instructions.size) leaders += index + 1
+                } else {
+                    addressToIndex[indexToAddress[index] + instruction.codeOffset]?.let { leaders += it }
+                    if (index + 1 < instructions.size) leaders += index + 1
+                }
             }
         }
         // Exception handlers are alternate block entries; their labels must survive the
@@ -410,6 +477,7 @@ internal object DexControlFlowFlattener {
         for (index in instructions.indices) {
             val instruction = instructions[index]
             if (instruction !is OffsetInstruction) continue
+            if (instruction.opcode in SWITCH_OPCODES) continue
             val targetAddress = indexToAddress[index] + instruction.codeOffset
             when {
                 instruction.opcode in GOTO_OPCODES -> {
@@ -569,6 +637,7 @@ internal object DexControlFlowFlattener {
     private data class BranchTargets(val taken: Int, val fall: Int?)
 
     private val GOTO_OPCODES = setOf(Opcode.GOTO, Opcode.GOTO_16, Opcode.GOTO_32)
+    private val SWITCH_OPCODES = setOf(Opcode.PACKED_SWITCH, Opcode.SPARSE_SWITCH)
 
     private fun OffsetInstruction.isConditionalBranch(): Boolean = when (opcode) {
         Opcode.IF_EQZ, Opcode.IF_NEZ, Opcode.IF_LTZ, Opcode.IF_GEZ, Opcode.IF_GTZ, Opcode.IF_LEZ,

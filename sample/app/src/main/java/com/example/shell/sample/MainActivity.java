@@ -71,10 +71,22 @@ public class MainActivity extends Activity {
         int fl7 = FlattenProbe.monitorCatch(monitorLock, "41");
         int fl8 = FlattenProbe.monitorCatch(monitorLock, "not-a-number");
         boolean fl9 = Thread.holdsLock(monitorLock);
+        int sw1 = FlattenProbe.switchProbe(1);
+        int sw2 = FlattenProbe.switchProbe(2);
+        int sw3 = FlattenProbe.switchProbe(3);
+        int sw4 = FlattenProbe.switchProbe(4);
+        int sw7 = FlattenProbe.switchProbe(7);
+        int sw9 = FlattenProbe.switchProbe(9);
+        int swd = FlattenProbe.switchProbe(999);
+        int swn = FlattenProbe.switchProbe(-2);
         android.util.Log.i(TAG, "flatprobe=" + (fl1 == 2 && fl2 == 1 && fl3 == -1 && fl4 == 0
                 && fl5 == 41 && fl6 == -7 && fl7 == 41 && fl8 == -9 && !fl9
+                && sw1 == 11 && sw2 == 22 && sw3 == 33 && sw4 == 44
+                && sw7 == 77 && sw9 == 99 && swd == -1 && swn == 22
                 ? "ok" : "bad:" + fl1 + "," + fl2 + "," + fl3 + "," + fl4 + "," + fl5 + "," + fl6
-                        + "," + fl7 + "," + fl8 + ",holdsLock=" + fl9));
+                        + "," + fl7 + "," + fl8 + ",holdsLock=" + fl9
+                        + ",switch=" + sw1 + "," + sw2 + "," + sw3 + "," + sw4 + ","
+                        + sw7 + "," + sw9 + "," + swd + ",neg=" + swn));
 
         // flatten 语义等价性：固定输入 → 固定期望（CffProbe 这几个方法会被 dex 层平坦化）。
         int f1 = CffProbe.compute(3);      // 2*3 = 6

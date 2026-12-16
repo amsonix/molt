@@ -8,10 +8,15 @@ import org.jf.dexlib2.immutable.ImmutableMethod
 import org.jf.dexlib2.immutable.ImmutableMethodImplementation
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10x
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11n
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction22t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction23x
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31t
+import org.jf.dexlib2.immutable.instruction.ImmutablePackedSwitchPayload
+import org.jf.dexlib2.immutable.instruction.ImmutableSparseSwitchPayload
+import org.jf.dexlib2.immutable.instruction.ImmutableSwitchElement
 import org.jf.dexlib2.builder.MutableMethodImplementation
 import org.jf.dexlib2.builder.instruction.BuilderInstruction21ih
 import org.jf.dexlib2.builder.instruction.BuilderInstruction21lh
@@ -201,6 +206,85 @@ class DexRegisterRemapperTest {
         assertEquals(2, invoke.registerC)
         val range = widened.instructions.last() as org.jf.dexlib2.iface.instruction.formats.Instruction4rcc
         assertEquals(2, range.startRegister)
+    }
+
+    /** Switch 的 selector 必须平移，payload 和元素目标必须重新绑定且可序列化。 */
+    @Test
+    fun shiftsSwitchSelectorAndRebuildsPayload() {
+        val original = ImmutableMethodImplementation(
+            2,
+            listOf(
+                ImmutableInstruction31t(Opcode.PACKED_SWITCH, 0, 10),
+                ImmutableInstruction21t(Opcode.IF_EQZ, 0, 4),
+                ImmutableInstruction11n(Opcode.CONST_4, 1, 1),
+                ImmutableInstruction11x(Opcode.RETURN, 1),
+                ImmutableInstruction11n(Opcode.CONST_4, 1, 2),
+                ImmutableInstruction11x(Opcode.RETURN, 1),
+                ImmutableInstruction10x(Opcode.NOP),
+                ImmutablePackedSwitchPayload(listOf(ImmutableSwitchElement(0, 7))),
+            ),
+            emptyList(),
+            emptyList(),
+        )
+
+        val widened = DexRegisterRemapper.widen(original, 2)
+
+        assertNotNull("含 switch 的方法也应支持", widened)
+        assertEquals(8, widened!!.instructions.size)
+        val switch = widened.instructions.first() as org.jf.dexlib2.iface.instruction.formats.Instruction31t
+        assertEquals(Opcode.PACKED_SWITCH, switch.opcode)
+        assertEquals("selector 应平移", 2, switch.registerA)
+        val payload = widened.instructions.last() as org.jf.dexlib2.iface.instruction.formats.PackedSwitchPayload
+        assertEquals(1, payload.switchElements.size)
+        assertEquals("payload 目标偏移应保持", 7, payload.switchElements.first().offset)
+
+        val method = ImmutableMethod(
+            "Lp/S;", "m", emptyList(), "V",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null, null, widened,
+        )
+        val classDef = ImmutableClassDef(
+            "Lp/S;", AccessFlags.PUBLIC.value, "Ljava/lang/Object;",
+            emptyList(), null, emptySet(), emptyList(), listOf(method),
+        )
+        val pool = DexPool(Opcodes.getDefault())
+        pool.internClass(classDef)
+        val store = MemoryDataStore()
+        pool.writeTo(store)
+        assertTrue(store.data.isNotEmpty())
+    }
+
+    /** sparse switch 的 key/目标同样必须保留并重新绑定。 */
+    @Test
+    fun shiftsSparseSwitchSelectorAndRebuildsPayload() {
+        val original = ImmutableMethodImplementation(
+            2,
+            listOf(
+                ImmutableInstruction31t(Opcode.SPARSE_SWITCH, 0, 10),
+                ImmutableInstruction21t(Opcode.IF_EQZ, 0, 4),
+                ImmutableInstruction11n(Opcode.CONST_4, 1, 1),
+                ImmutableInstruction11x(Opcode.RETURN, 1),
+                ImmutableInstruction11n(Opcode.CONST_4, 1, 2),
+                ImmutableInstruction11x(Opcode.RETURN, 1),
+                ImmutableInstruction10x(Opcode.NOP),
+                ImmutableSparseSwitchPayload(
+                    listOf(ImmutableSwitchElement(1, 7), ImmutableSwitchElement(10, 5)),
+                ),
+            ),
+            emptyList(),
+            emptyList(),
+        )
+
+        val widened = DexRegisterRemapper.widen(original, 2)
+
+        assertNotNull("含 sparse switch 的方法也应支持", widened)
+        assertEquals(8, widened!!.instructions.size)
+        val switch = widened.instructions.first() as org.jf.dexlib2.iface.instruction.formats.Instruction31t
+        assertEquals(Opcode.SPARSE_SWITCH, switch.opcode)
+        assertEquals(2, switch.registerA)
+        val payload = widened.instructions.last() as org.jf.dexlib2.iface.instruction.formats.SparseSwitchPayload
+        assertEquals(listOf(1, 10), payload.switchElements.map { it.key })
+        assertEquals(listOf(7, 5), payload.switchElements.map { it.offset })
     }
 
     /** extra 非法时拒绝，不产出半成品。 */

@@ -2,13 +2,17 @@ package io.github.amsonix.molt.internal.bundle
 
 import org.jf.dexlib2.Opcode
 import org.jf.dexlib2.builder.BuilderInstruction
+import org.jf.dexlib2.builder.BuilderSwitchPayload
+import org.jf.dexlib2.builder.Label
 import org.jf.dexlib2.builder.MutableMethodImplementation
+import org.jf.dexlib2.builder.SwitchLabelElement
 import org.jf.dexlib2.builder.instruction.*
 import org.jf.dexlib2.iface.MethodImplementation
 import org.jf.dexlib2.iface.instruction.FiveRegisterInstruction
 import org.jf.dexlib2.iface.instruction.Instruction
 import org.jf.dexlib2.iface.instruction.OffsetInstruction
 import org.jf.dexlib2.iface.instruction.OneRegisterInstruction
+import org.jf.dexlib2.iface.instruction.SwitchElement
 import org.jf.dexlib2.iface.instruction.RegisterRangeInstruction
 import org.jf.dexlib2.iface.instruction.ThreeRegisterInstruction
 import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction
@@ -24,10 +28,21 @@ import org.jf.dexlib2.iface.instruction.formats.*
  * 只改寄存器、不改指令顺序，因此代码地址不变，try/catch 的地址区间仍然有效。
  * 跳转目标按**索引**重新绑定（两遍法：先占位再加 label），避免依赖旧 label 对象。
  *
- * 支持普通 goto/条件跳转（10t/20t/21t/22t/30t/31t）的重绑定；
- * 遇到不认识的指令格式一律返回 null，调用方跳过该方法——绝不产出半成品。
+ * 支持普通 goto/条件跳转（10t/20t/21t/22t/30t/31t）以及 packed/sparse switch 及其
+ * payload 的重建；遇到不认识的指令格式或 fill-array 一律返回 null，调用方跳过该方法——
+ * 绝不产出半成品。
  */
 internal object DexRegisterRemapper {
+
+    private data class SwitchPlan(
+        val switchIndex: Int,
+        val opcode: Opcode,
+        val shiftedRegister: Int,
+        val payloadIndex: Int,
+        val targetIndices: List<Int>,
+        val packed: PackedSwitchPayload?,
+        val sparse: SparseSwitchPayload?,
+    )
 
     fun widen(impl: MethodImplementation, extra: Int): MutableMethodImplementation? {
         if (extra <= 0) return null
@@ -54,32 +69,128 @@ internal object DexRegisterRemapper {
             return addressToIndex[indexToAddress[index] + offset]
         }
 
-        src.instructions.forEachIndexed { index, insn ->
-            val targetIndex = targetIndexOf(index, insn) ?: if (isJump(insn)) return null else null
-            val rebuilt = shift(insn, extra)
-            if (rebuilt == null) {
-                // 无寄存器操作数的普通指令才可以原样复用；任何未知的寄存器格式都
-                // 必须让扩张失败，绝不能像旧实现那样静默保留旧寄存器编号。
-                if (hasRegisterOperands(insn)) return null
-                val passthrough = insn as? BuilderInstruction ?: return null
-                out.addInstruction(passthrough)
-            } else {
-                out.addInstruction(rebuilt)
+        // Switch has a multi-target payload rather than a normal branch. Rebuild it with
+        // fresh labels so that payload element targets and the switch instruction itself
+        // still point at the correct instruction after the register shift. We need the
+        // payload instruction at the same index for a one-to-one instruction mapping.
+        val switchByIndex = LinkedHashMap<Int, SwitchPlan>()
+        val payloadIndices = HashSet<Int>()
+        for ((index, insn) in instructions.withIndex()) {
+            if (!isSwitch(insn)) continue
+            val codeOffset = (insn as Instruction31t).codeOffset
+            var payloadIndex = addressToIndex[indexToAddress[index] + codeOffset] ?: return null
+            // The switch can point at one or more padding NOPs before the payload.
+            while (payloadIndex < instructions.size && instructions[payloadIndex].opcode == Opcode.NOP) {
+                payloadIndex++
             }
-            if (isJump(insn)) {
-                if (targetIndex == null) return null
-                jumps += index to targetIndex
+            if (payloadIndex >= instructions.size) return null
+            val payloadInsn = instructions[payloadIndex]
+            val packed = payloadInsn as? PackedSwitchPayload
+            val sparse = payloadInsn as? SparseSwitchPayload
+            if ((insn.opcode == Opcode.PACKED_SWITCH && packed == null) ||
+                (insn.opcode == Opcode.SPARSE_SWITCH && sparse == null)
+            ) {
+                return null
+            }
+            if (!payloadIndices.add(payloadIndex)) return null
+
+            val elements: List<SwitchElement> = packed?.switchElements ?: sparse!!.switchElements
+            if (packed != null && elements.isNotEmpty()) {
+                val startKey = elements.first().key
+                elements.forEachIndexed { i, element ->
+                    if (element.key != startKey + i) return null
+                }
+            }
+            val targetIndices = ArrayList<Int>(elements.size)
+            for (element in elements) {
+                val targetAddress = indexToAddress[index] + element.offset
+                val targetIndex = addressToIndex[targetAddress] ?: return null
+                val targetInsn = instructions[targetIndex]
+                // A jump table must not point into data.
+                if (targetInsn is PackedSwitchPayload || targetInsn is SparseSwitchPayload) return null
+                targetIndices += targetIndex
+            }
+            switchByIndex[index] = SwitchPlan(
+                switchIndex = index,
+                opcode = insn.opcode,
+                shiftedRegister = ((insn as Instruction31t).registerA) + extra,
+                payloadIndex = payloadIndex,
+                targetIndices = targetIndices,
+                packed = packed,
+                sparse = sparse,
+            )
+        }
+
+        src.instructions.forEachIndexed { index, insn ->
+            when {
+                index in switchByIndex || index in payloadIndices -> {
+                    // Placeholder preserves the one-instruction-per-index mapping; pass 2
+                    // replaces both the switch and its payload with final instructions.
+                    out.addInstruction(BuilderInstruction10x(Opcode.NOP))
+                    return@forEachIndexed
+                }
+                insn is PackedSwitchPayload || insn is SparseSwitchPayload -> {
+                    // A stray payload cannot be relocated safely.
+                    return null
+                }
+                insn.opcode == Opcode.FILL_ARRAY_DATA || insn is ArrayPayload -> return null
+                insn is OffsetInstruction -> {
+                    if (!isJump(insn)) return null
+                    val targetIndex = targetIndexOf(index, insn)
+                    if (targetIndex == null) return null
+                    out.addInstruction(BuilderInstruction10x(Opcode.NOP))
+                    jumps += index to targetIndex
+                }
+                else -> {
+                    val rebuilt = shift(insn, extra)
+                    if (rebuilt == null) {
+                        // 无寄存器操作数的普通指令才可以原样复用；任何未知的寄存器格式都
+                        // 必须让扩张失败，绝不能像旧实现那样静默保留旧寄存器编号。
+                        if (hasRegisterOperands(insn)) return null
+                        val passthrough = insn as? BuilderInstruction ?: return null
+                        out.addInstruction(passthrough)
+                    } else {
+                        out.addInstruction(rebuilt)
+                    }
+                }
             }
         }
 
         // 第二遍：跳转目标此时可以按索引绑定。
         // 注意要用**原始指令**重建——第一遍这里放的是 NOP 占位，
-        // 拿占位去 retarget 只会得到 null（第一版就栽在这）。
+        // 拿占位去 retarget 只会得到 null（第一版就栽在这里）。
         for ((index, targetIndex) in jumps) {
             val label = out.newLabelForIndex(targetIndex)
             val original = src.instructions.elementAt(index)
             out.replaceInstruction(index, retarget(original, extra, label) ?: return null)
         }
+
+        // Rebuild switch instructions and payloads with fresh labels. All target labels are
+        // placed before any replacement so element offsets resolve against the final method.
+        for (plan in switchByIndex.values) {
+            val targetLabels: List<Label> = plan.targetIndices.map { out.newLabelForIndex(it) }
+            val payloadLabel = out.newLabelForIndex(plan.payloadIndex)
+            val replacementPayload: BuilderSwitchPayload = if (plan.packed != null) {
+                val elements = plan.packed.switchElements
+                val startKey = elements.firstOrNull()?.key ?: 0
+                BuilderPackedSwitchPayload(startKey, targetLabels)
+            } else {
+                val elements = plan.sparse!!.switchElements
+                BuilderSparseSwitchPayload(
+                    elements.mapIndexed { i, element -> SwitchLabelElement(element.key, targetLabels[i]) },
+                )
+            }
+            out.replaceInstruction(plan.payloadIndex, replacementPayload)
+            out.replaceInstruction(
+                plan.switchIndex,
+                BuilderInstruction31t(plan.opcode, plan.shiftedRegister, payloadLabel),
+            )
+        }
+
+        // MMI may insert alignment NOPs or drop an unreferenced payload. The caller maps
+        // original instructions by index, so require a strict one-to-one layout.
+        val fixedCount = out.instructions.size
+        if (fixedCount != instructions.size) return null
         return out
     }
 
@@ -87,6 +198,9 @@ internal object DexRegisterRemapper {
         insn is OneRegisterInstruction || insn is TwoRegisterInstruction ||
             insn is ThreeRegisterInstruction || insn is FiveRegisterInstruction ||
             insn is RegisterRangeInstruction
+
+    private fun isSwitch(insn: Instruction): Boolean =
+        insn is Instruction31t && insn.opcode in setOf(Opcode.PACKED_SWITCH, Opcode.SPARSE_SWITCH)
 
     /** 只认代码跳转；`*switch` 的目标是 payload 而不是指令位置，不在其中。 */
     private fun isJump(insn: Instruction): Boolean =
