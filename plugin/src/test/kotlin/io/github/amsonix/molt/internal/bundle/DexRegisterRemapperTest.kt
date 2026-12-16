@@ -6,6 +6,7 @@ import org.jf.dexlib2.Opcodes
 import org.jf.dexlib2.immutable.ImmutableClassDef
 import org.jf.dexlib2.immutable.ImmutableMethod
 import org.jf.dexlib2.immutable.ImmutableMethodImplementation
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21t
@@ -27,8 +28,8 @@ import java.io.ByteArrayInputStream
  * 这是"解锁 FLT 谓词"的前置：DEX 的 registers_size 只读，要腾出低位寄存器只能扩大
  * 总容量并把所有既有索引 +N（参数在高位，会随之自动前移）。
  *
- * **状态：可用（尚未接入）。** 含跳转的方法也已支持——第二遍用原始指令重建跳转，
- * 目标按代码地址反查索引绑定。尚未接入 `DexControlFlowFlattener`。
+ * 含跳转的方法也已支持——第二遍用原始指令重建跳转，目标按代码地址反查索引绑定。
+ * 1.7.0 D1 起也覆盖普通 GOTO（10t/20t/30t）；它此前会让含 goto 的方法扩张失败。
  */
 class DexRegisterRemapperTest {
 
@@ -123,6 +124,36 @@ class DexRegisterRemapperTest {
         val dex = DexBackedDexFile.fromInputStream(null, ByteArrayInputStream(store.data))
         assertEquals(1, dex.classes.size)
         assertTrue(store.data.size > 0)
+    }
+
+    /** 普通 goto（10t）也要能重绑定，不能被寄存器扩张丢掉。 */
+    @Test
+    fun rewiresGotoTargets() {
+        val original = impl(
+            ImmutableInstruction10t(Opcode.GOTO, 1),
+            ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ImmutableInstruction10x(Opcode.RETURN_VOID),
+        )
+
+        val widened = DexRegisterRemapper.widen(original, 6)
+
+        assertNotNull("含 goto 的方法也应支持", widened)
+        assertEquals(3, widened!!.instructions.size)
+        assertTrue(widened.instructions.first() is org.jf.dexlib2.iface.instruction.formats.Instruction10t)
+        val method = ImmutableMethod(
+            "Lp/G;", "m", emptyList(), "V",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null, null, widened,
+        )
+        val classDef = ImmutableClassDef(
+            "Lp/G;", AccessFlags.PUBLIC.value, "Ljava/lang/Object;",
+            emptyList(), null, emptySet(), emptyList(), listOf(method),
+        )
+        val pool = DexPool(Opcodes.getDefault())
+        pool.internClass(classDef)
+        val store = MemoryDataStore()
+        pool.writeTo(store)
+        assertTrue(store.data.isNotEmpty())
     }
 
     /** extra 非法时拒绝，不产出半成品。 */

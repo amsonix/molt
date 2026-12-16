@@ -80,7 +80,7 @@ internal object ZipPostR8RenameProcessor {
         val dexPerturb = config.dexPerturb
         val assetsEncrypt = config.assetsEncrypt
         val dexWorkEnabled = dexMapping != null || stringEncrypt != null ||
-            dexPerturb != null || assetsEncrypt != null
+            dexPerturb != null || assetsEncrypt != null || config.controlFlow != null
 
         if (!dexWorkEnabled && componentMapping == null && viewMapping == null) {
             input.copyTo(output, overwrite = true)
@@ -91,7 +91,7 @@ internal object ZipPostR8RenameProcessor {
         val dexRewritePlan = if (dexWorkEnabled) {
             buildDexRewritePlan(
                 dexEntries.values.toList(),
-                dexMapping ?: RenameMapping.fromForward(emptyMap()),
+                dexMapping,
                 config.projectPackagePrefixes,
             )
         } else {
@@ -228,9 +228,13 @@ internal object ZipPostR8RenameProcessor {
         dexMapping: RenameMapping?,
         projectPackagePrefixes: List<String>,
     ): DexRewritePlan? {
-        if (dexMapping == null || dexBytes.isEmpty()) return null
+        if (dexBytes.isEmpty()) return null
         return try {
-            DexInPlaceRenameEngine.buildRewritePlan(dexBytes, dexMapping, projectPackagePrefixes)
+            DexInPlaceRenameEngine.buildRewritePlan(
+                dexBytes,
+                dexMapping ?: RenameMapping.fromForward(emptyMap()),
+                projectPackagePrefixes,
+            )
         } catch (e: Exception) {
             throw RuntimeException("post-R8 global dex rewrite plan failed", e)
         }

@@ -10,6 +10,7 @@ import org.jf.dexlib2.builder.instruction.BuilderInstruction11x
 import org.jf.dexlib2.builder.instruction.BuilderInstruction21t
 import org.jf.dexlib2.builder.instruction.BuilderInstruction31t
 import org.jf.dexlib2.iface.Method
+import org.jf.dexlib2.iface.MethodImplementation
 import org.jf.dexlib2.iface.instruction.Instruction
 import org.jf.dexlib2.iface.instruction.NarrowLiteralInstruction
 import org.jf.dexlib2.iface.instruction.OffsetInstruction
@@ -24,6 +25,7 @@ import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction
 import org.jf.dexlib2.iface.instruction.WideLiteralInstruction
 import org.jf.dexlib2.iface.reference.MethodReference
 import org.jf.dexlib2.iface.instruction.formats.*
+import org.jf.dexlib2.immutable.ImmutableMethod
 import org.jf.dexlib2.builder.instruction.BuilderInstruction21s
 import org.jf.dexlib2.builder.instruction.BuilderInstruction22t
 
@@ -87,9 +89,10 @@ internal object DexControlFlowFlattener {
         method: Method,
         config: Config,
         stats: FlattenStats = FlattenStats(),
+        verifier: DexFlattenTypeVerifier? = null,
     ): SafeFlattenResult {
         stats.attempted++
-        val result = flattenInternal(method, config)
+        val result = flattenInternal(method, config, verifier)
         when (result) {
             is SafeFlattenResult.Ok -> {
                 if (result.blocks > 0) stats.flattened++
@@ -100,7 +103,11 @@ internal object DexControlFlowFlattener {
         return result
     }
 
-    private fun flattenInternal(method: Method, config: Config): SafeFlattenResult {
+    private fun flattenInternal(
+        method: Method,
+        config: Config,
+        verifier: DexFlattenTypeVerifier?,
+    ): SafeFlattenResult {
         if (method.name == "<init>" || method.name == "<clinit>") {
             return SafeFlattenResult.Ok(MutableMethodImplementation(method.implementation!!), 0, "constructor")
         }
@@ -140,15 +147,25 @@ internal object DexControlFlowFlattener {
         // 合并后就是 Conflict，再当 int 用就 VerifyError。真机实测：Fog.ks0 的 v11 既是
         // `or-int/2addr v10, v11` 的 int，又是 `const-wide/16 v11` 的低半。
         // 保守做法：一个寄存器在整个方法里只允许一种"种类"（narrow / wide / ref）。
-        if (hasMixedRegisterKinds(impl, instructions)) return safeNoOp(impl, "mixed-register-kinds")
+        // 没有类型验证器时保留旧的粗粒度保护；生产路径会传入 D1 的 dexlib2
+        // MethodAnalyzer 验证器，由它逐读取点比较平坦化前后的寄存器类型。
+        if (verifier == null && hasMixedRegisterKinds(impl, instructions)) {
+            return safeNoOp(impl, "mixed-register-kinds")
+        }
 
         return try {
             // 先按现状找空闲寄存器；不够就扩两个再试（DexRegisterRemapper 会把所有
             // 既有索引整体上移，参数随之自动前移）。第二次仍不够才算失败。
-            flattenCore(impl, config, forcedRegisters = null)?.let { return it }
+            var originalIndexMap: IntArray? = null
+            flattenCore(impl, config, forcedRegisters = null) { originalIndexMap = it }?.let { result ->
+                return verifyCandidate(method, impl, impl, result, originalIndexMap, verifier)
+            }
             val widened = DexRegisterRemapper.widen(impl, 2)
             if (widened != null) {
-                flattenCore(widened, config, forcedRegisters = 0 to 1)?.let { return it }
+                var widenedIndexMap: IntArray? = null
+                flattenCore(widened, config, forcedRegisters = 0 to 1) { widenedIndexMap = it }?.let { result ->
+                    return verifyCandidate(method, impl, widened, result, widenedIndexMap, verifier)
+                }
             }
             SafeFlattenResult.Failed("no-free-register")
         } catch (t: Throwable) {
@@ -169,6 +186,43 @@ internal object DexControlFlowFlattener {
     ): SafeFlattenResult = SafeFlattenResult.Ok(MutableMethodImplementation(impl), 0, reason)
 
     /**
+     * 只在真正产生候选方法时做类型验证；返回未改动的结果时（blocks == 0）无需验证。
+     * 验证失败必须是 skip，不是 failed。
+     */
+    private fun verifyCandidate(
+        method: Method,
+        originalImpl: MethodImplementation,
+        baseImpl: MethodImplementation,
+        result: SafeFlattenResult,
+        originalIndexMap: IntArray?,
+        verifier: DexFlattenTypeVerifier?,
+    ): SafeFlattenResult {
+        if (verifier == null || result !is SafeFlattenResult.Ok || result.blocks == 0) return result
+        if (originalIndexMap == null) return safeNoOp(originalImpl, "type-analysis-failed")
+        val base = methodWithImplementation(method, baseImpl)
+        val candidate = methodWithImplementation(method, result.implementation)
+        return when (verifier.verify(base, candidate, originalIndexMap)) {
+            DexFlattenTypeVerifier.Result.Safe -> result
+            is DexFlattenTypeVerifier.Result.Conflict ->
+                safeNoOp(originalImpl, "type-conflict")
+            is DexFlattenTypeVerifier.Result.Unsupported ->
+                safeNoOp(originalImpl, "type-analysis-failed")
+        }
+    }
+
+    private fun methodWithImplementation(method: Method, implementation: MethodImplementation): Method =
+        ImmutableMethod(
+            method.definingClass,
+            method.name,
+            method.parameters,
+            method.returnType,
+            method.accessFlags,
+            method.annotations,
+            method.hiddenApiRestrictions,
+            implementation,
+        )
+
+    /**
      * 执行一次平坦化；返回 null 表示"寄存器不够，调用方可以扩了再试"。
      *
      * 与"不适用"（返回 Ok(0)）和"出错"（返回 Failed）区分开：这里只表达
@@ -178,6 +232,7 @@ internal object DexControlFlowFlattener {
         impl: org.jf.dexlib2.iface.MethodImplementation,
         config: Config,
         forcedRegisters: Pair<Int, Int>?,
+        onCandidate: ((IntArray) -> Unit)? = null,
     ): SafeFlattenResult? {
         val instructions = impl.instructions.toList()
         val (stateRegister, secondRegister) = if (forcedRegisters != null) {
@@ -216,15 +271,20 @@ internal object DexControlFlowFlattener {
             start to end
         }
         if (blocks.size > config.maxBlocks) return SafeFlattenResult.Failed("too-many-blocks")
-        if (blocks.size < 2) return SafeFlattenResult.Failed("single-block")
+        if (blocks.size < 2) return safeNoOp(impl, "single-block")
 
-        // 最小可用版本：只改写**无条件 goto**。
-        //
-        // 条件跳转暂不展开——展开要在 if 之后插入 3 条指令并纠正 label 引用，
-        // 出错就是 VerifyError；而 goto 的改写是纯替换，风险可控、可验证。
-        // 这样虽然只覆盖了一部分控制流，但每一条都经过测试，不产出半成品。
+        // goto 改为"设 state + goto dispatch"；条件跳转在下面展开为 fall/taken
+        // 两条 state 赋值再 goto dispatch。每条改写都经过结构验证和类型验证，
+        // 验证不通过则整方法原样回退，绝不产出半成品。
         val dispatchStart = impl.instructions.count()
         val mmi = MutableMethodImplementation(impl)
+        val instructionMap = IntArray(instructions.size) { it }
+        fun addTracked(position: Int, instruction: BuilderInstruction) {
+            mmi.addInstruction(position, instruction)
+            for (i in instructionMap.indices) {
+                if (instructionMap[i] >= position) instructionMap[i]++
+            }
+        }
 
         // 1) 为每个块的**原首条指令**创建 label（插入后它仍指向同一指令，已验证）。
         val blockLabels = blocks.map { (start, _) -> mmi.newLabelForIndex(start) }
@@ -262,7 +322,7 @@ internal object DexControlFlowFlattener {
                 instruction.opcode == Opcode.GOTO -> {
                     val target = blockOf(targetAddress) ?: return safeNoOp(impl, "goto-to-non-block")
                     // 先插 state 赋值，再改 goto 目标（插入会让 goto 后移一位）。
-                    mmi.addInstruction(index, BuilderInstruction21s(Opcode.CONST_16, stateRegister, target))
+                    addTracked(index, BuilderInstruction21s(Opcode.CONST_16, stateRegister, target))
                     mmi.replaceInstruction(index + 1, BuilderInstruction10t(Opcode.GOTO, dispatchLabel))
                     rewritten++
                 }
@@ -275,11 +335,11 @@ internal object DexControlFlowFlattener {
                     // 顺序按 fall 在前、taken 在后（fall 是条件不成立时的路径）。
                     val insertAt = index + 1
                     // fall 路径：设 state 后进 dispatch。
-                    mmi.addInstruction(insertAt, BuilderInstruction21s(Opcode.CONST_16, stateRegister, fall))
-                    mmi.addInstruction(insertAt + 1, BuilderInstruction10t(Opcode.GOTO, dispatchLabel))
+                    addTracked(insertAt, BuilderInstruction21s(Opcode.CONST_16, stateRegister, fall))
+                    addTracked(insertAt + 1, BuilderInstruction10t(Opcode.GOTO, dispatchLabel))
                     // taken 路径：同样必须先进 dispatch，否则会顺着往下执行 fall 的代码。
-                    mmi.addInstruction(insertAt + 2, BuilderInstruction21s(Opcode.CONST_16, stateRegister, taken))
-                    mmi.addInstruction(insertAt + 3, BuilderInstruction10t(Opcode.GOTO, dispatchLabel))
+                    addTracked(insertAt + 2, BuilderInstruction21s(Opcode.CONST_16, stateRegister, taken))
+                    addTracked(insertAt + 3, BuilderInstruction10t(Opcode.GOTO, dispatchLabel))
                     val takenLabel = mmi.newLabelForIndex(insertAt + 2)
                     mmi.replaceInstruction(index, retarget(instruction, takenLabel))
                     rewritten++
@@ -288,6 +348,7 @@ internal object DexControlFlowFlattener {
         }
         if (rewritten == 0) return safeNoOp(impl, "no-branch")
 
+        onCandidate?.invoke(instructionMap)
         return SafeFlattenResult.Ok(mmi, blocks.size)
     }
 

@@ -5,6 +5,7 @@ import io.github.amsonix.molt.internal.rename.RenameMapping;
 
 import org.jf.dexlib2.dexbacked.DexBackedDexFile;
 import org.jf.dexlib2.AccessFlags;
+import org.jf.dexlib2.analysis.ClassPath;
 import org.jf.dexlib2.immutable.ImmutableClassDef;
 import org.jf.dexlib2.iface.ClassDef;
 import org.jf.dexlib2.rewriter.DexRewriter;
@@ -16,7 +17,9 @@ import org.jf.dexlib2.writer.pool.DexPool;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -118,12 +121,29 @@ final class DexBinaryPatchWriter {
         Map<String, Integer> flattenFailed = new TreeMap<>();
         int rawTwoArg = 0;
         java.util.LinkedHashSet<String> metadataResidual = new java.util.LinkedHashSet<>();
+        // 先把类型重写/publicize 应用到所有类，D1 的 MethodAnalyzer 需要完整的本 dex
+        // 类型表；随后再走扰动、资产、控制流和 metadata 重写。类型重写不改类集合和顺序。
+        List<ClassDef> renamedClasses = new ArrayList<>();
         for (ClassDef classDef : dexFile.getClasses()) {
             ClassDef rewritten = dexRewriter.getClassDefRewriter().rewrite(classDef);
             if (publicClassDescriptors.contains(classDef.getType())
                     && !AccessFlags.PUBLIC.isSet(rewritten.getAccessFlags())) {
                 rewritten = publicClassDef(rewritten);
             }
+            renamedClasses.add(rewritten);
+        }
+        ClassPath flattenTypePath = null;
+        if (controlFlow != null && controlFlow.getFlattenEnabled()) {
+            try {
+                flattenTypePath = new ClassPath(new DexTypeClassProvider(renamedClasses));
+            } catch (IOException | RuntimeException e) {
+                if (log != null) {
+                    log.warn("molt: 无法构建 DEX flatten 类型分析上下文，回退到保守寄存器种类检查: "
+                            + e.getMessage());
+                }
+            }
+        }
+        for (ClassDef rewritten : renamedClasses) {
             // dexPerturb 对任意类安全（nop 无副作用），不依赖 stringConfig——单独开启也能生效。
             if (dexPerturb != null) {
                 rewritten = DexPerturber.INSTANCE.rewriteClass(rewritten, dexPerturb);
@@ -135,7 +155,7 @@ final class DexBinaryPatchWriter {
             // helper 未命中魔数时原样透传，所以即便条目没加密也不会改变行为。
             if (controlFlow != null) {
                 DexControlFlow.Outcome controlFlowOutcome =
-                        DexControlFlow.INSTANCE.rewriteClass(rewritten, controlFlow);
+                        DexControlFlow.INSTANCE.rewriteClass(rewritten, controlFlow, flattenTypePath);
                 rewritten = controlFlowOutcome.getClassDef();
                 controlFlowL1 += controlFlowOutcome.getL1Sites();
                 controlFlowL2 += controlFlowOutcome.getL2Sites();

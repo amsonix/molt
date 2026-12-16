@@ -100,8 +100,9 @@ class DexControlFlowFlattenerTest {
         )
 
         val result = flatten(m)
-        assertTrue(result is DexControlFlowFlattener.SafeFlattenResult.Failed)
-        assertEquals("single-block", (result as DexControlFlowFlattener.SafeFlattenResult.Failed).reason)
+        assertTrue(result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
+        assertEquals("single-block", result.skipReason)
     }
 
     /**
@@ -151,12 +152,19 @@ class DexControlFlowFlattenerTest {
         val stats = DexControlFlowFlattener.FlattenStats()
         val first = DexControlFlowFlattener.flatten(okMethod, config, stats)
         val second = DexControlFlowFlattener.flatten(skipMethod, config, stats)
+        val singleBlock = DexControlFlowFlattener.flatten(
+            method(instructions = listOf(ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0))),
+            config,
+            stats,
+        )
 
         assertTrue(first is DexControlFlowFlattener.SafeFlattenResult.Ok)
         assertTrue(second is DexControlFlowFlattener.SafeFlattenResult.Ok)
-        assertEquals(2, stats.attempted)
+        assertTrue(singleBlock is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertEquals(3, stats.attempted)
         assertEquals(1, stats.flattened)
         assertEquals(1, stats.skipped["monitor"])
+        assertEquals(1, stats.skipped["single-block"])
         assertTrue(stats.failed.isEmpty())
     }
 
@@ -216,8 +224,9 @@ class DexControlFlowFlattenerTest {
         )
 
         val result = flatten(m)
-        assertTrue(result is DexControlFlowFlattener.SafeFlattenResult.Failed)
-        assertEquals("single-block", (result as DexControlFlowFlattener.SafeFlattenResult.Failed).reason)
+        assertTrue(result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
+        assertEquals("single-block", result.skipReason)
     }
 
     /**

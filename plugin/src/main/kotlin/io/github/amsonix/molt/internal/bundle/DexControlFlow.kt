@@ -2,6 +2,7 @@ package io.github.amsonix.molt.internal.bundle
 
 import io.github.amsonix.molt.internal.util.SeedRandom
 import org.jf.dexlib2.AccessFlags
+import org.jf.dexlib2.analysis.ClassPath
 import org.jf.dexlib2.Opcode
 import org.jf.dexlib2.builder.MutableMethodImplementation
 import org.jf.dexlib2.builder.instruction.BuilderInstruction10t
@@ -116,20 +117,29 @@ internal object DexControlFlow {
         val changed: Boolean get() = l1Sites > 0 || l2Sites > 0 || flattenedMethods > 0
     }
 
-    fun rewriteClass(classDef: ClassDef, config: DexControlFlowConfig): Outcome {
+    fun rewriteClass(
+        classDef: ClassDef,
+        config: DexControlFlowConfig,
+        classPath: ClassPath? = null,
+    ): Outcome {
+        val typeVerifier = if (config.flattenEnabled && classPath != null) {
+            DexFlattenTypeVerifier(classPath)
+        } else {
+            null
+        }
         var l1 = 0
         var l2 = 0
         var flattened = 0
         val flattenStats = DexControlFlowFlattener.FlattenStats()
         val direct = classDef.directMethods.map { method ->
-            val outcome = rewriteMethod(method, config, flattenStats)
+            val outcome = rewriteMethod(method, config, flattenStats, typeVerifier)
             l1 += outcome.l1Sites
             l2 += outcome.l2Sites
             if (outcome.flattened) flattened++
             outcome.method
         }
         val virtual = classDef.virtualMethods.map { method ->
-            val outcome = rewriteMethod(method, config, flattenStats)
+            val outcome = rewriteMethod(method, config, flattenStats, typeVerifier)
             l1 += outcome.l1Sites
             l2 += outcome.l2Sites
             if (outcome.flattened) flattened++
@@ -182,6 +192,7 @@ internal object DexControlFlow {
         method: Method,
         config: DexControlFlowConfig,
         flattenStats: DexControlFlowFlattener.FlattenStats,
+        typeVerifier: DexFlattenTypeVerifier?,
     ): MethodOutcome {
         val implementation = method.implementation ?: return MethodOutcome(method, 0, 0)
         if (method.name == "<init>" || method.name == "<clinit>") return MethodOutcome(method, 0, 0)
@@ -194,7 +205,7 @@ internal object DexControlFlow {
                 maxBlocks = config.flattenMaxBlocks,
                 maxInstructions = config.flattenMaxInstructions,
             )
-            val result = DexControlFlowFlattener.flatten(method, flattenerConfig, flattenStats)
+            val result = DexControlFlowFlattener.flatten(method, flattenerConfig, flattenStats, typeVerifier)
             if (result is DexControlFlowFlattener.SafeFlattenResult.Ok && result.blocks > 0) {
                 return MethodOutcome(
                     ImmutableMethod(

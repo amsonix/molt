@@ -19,6 +19,7 @@ import org.jf.dexlib2.iface.instruction.formats.*
  * 只改寄存器、不改指令顺序，因此代码地址不变，try/catch 的地址区间仍然有效。
  * 跳转目标按**索引**重新绑定（两遍法：先占位再加 label），避免依赖旧 label 对象。
  *
+ * 支持普通 goto/条件跳转（10t/20t/21t/22t/30t/31t）的重绑定；
  * 遇到不认识的指令格式一律返回 null，调用方跳过该方法——绝不产出半成品。
  */
 internal object DexRegisterRemapper {
@@ -87,6 +88,9 @@ internal object DexRegisterRemapper {
 
     private fun shift(insn: Instruction, extra: Int): BuilderInstruction? = when (insn) {
         // 跳转类：先占位（NOP），第二遍再替换。
+        is Instruction10t -> BuilderInstruction10x(Opcode.NOP)
+        is Instruction20t -> BuilderInstruction10x(Opcode.NOP)
+        is Instruction30t -> BuilderInstruction10x(Opcode.NOP)
         is Instruction21t -> BuilderInstruction10x(Opcode.NOP)
         is Instruction22t -> BuilderInstruction10x(Opcode.NOP)
         is Instruction31t -> BuilderInstruction10x(Opcode.NOP)
@@ -128,6 +132,9 @@ internal object DexRegisterRemapper {
         extra: Int,
         label: org.jf.dexlib2.builder.Label,
     ): BuilderInstruction? = when (insn) {
+        is Instruction10t -> BuilderInstruction10t(insn.opcode, label)
+        is Instruction20t -> BuilderInstruction20t(insn.opcode, label)
+        is Instruction30t -> BuilderInstruction30t(insn.opcode, label)
         is Instruction21t -> BuilderInstruction21t(insn.opcode, insn.registerA + extra, label)
         is Instruction22t -> BuilderInstruction22t(insn.opcode, insn.registerA + extra, insn.registerB + extra, label)
         is Instruction31t -> BuilderInstruction31t(insn.opcode, insn.registerA + extra, label)
