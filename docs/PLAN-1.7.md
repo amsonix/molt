@@ -28,21 +28,22 @@
 
 ## 2. 1.7.0 主轴：DEX 层 flatten
 
-详细设计见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)；D0 真实工程基线已采集（282,592 attempted / 3,969 flattened / 106,888 mixed-register-kinds 跳过），见设计文档 §9。D1 安全切片已完成真实工程 full-feature APK 的冷启动/首屏运行和全类 ART 验证（282,592 attempted / **4,576 flattened**），见设计文档 §10；D1 中间构建曾达到 2.4–4 万但被 ART 判定不安全，且有一次通过 ART verify 的构建因 dispatcher 入口标签错误在启动时 ANR（已修复），因此最终安全准入把覆盖率主动压到 4,576。精确常量/框架类层次、活跃性、AAB 与第二台真机仍待补。
+详细设计见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)；D0 真实工程基线已采集（282,592 attempted / 3,969 flattened / 106,888 mixed-register-kinds 跳过），见设计文档 §9。D1 安全切片与 D2 第一切片已完成真实工程 full-feature APK 的冷启动/首屏运行和全类 ART 验证（282,591 attempted / **4,695 flattened**；D1 时为 4,576），见设计文档 §10。D2 第一切片支持普通 `throw`，并把 `type-conflict` 细分为 family-mix 49,973 / reference-mix 23,003 / type-analysis 697 / constant-precision 534 / base-conflict 204。中间构建曾达到 2.4–4 万但被 ART 判定不安全，且有一次通过 ART verify 的构建因 dispatcher 入口标签错误在启动时 ANR（已修复）。精确常量/框架类层次、try/catch/switch、活跃性、AAB 与第二台真机仍待补。
 
 ### 2.1 当前状态
 
 - `DexControlFlowFlattener` 已能切块、改写 `goto`/条件跳转、追加共享 dispatcher，并在 sample 的 `FlattenProbe` 上通过 `flatprobe=ok`/`flatsem=ok`。
-- D1 安全切片已落地：
+- D1 安全切片已落地（并已有 D2 第一切片）：
   - 复用 dexlib2 `MethodAnalyzer`/`ClassPath` 做原始方法↔候选的读写寄存器类型比较，并补 ART merge table；
   - 跨 dex 类型表、寄存器扩容完整格式、fail-closed、state 寄存器避开参数和 wide 高半；
   - dispatcher 只检查真实分支目标，避免入口块回边；改写后重绑定最终块入口，并用 `MethodLocation` 抵抗 dexlib2 自动加宽替换指令对象；
   - 因 dexlib2 不能完全复刻 ART 精确常量和框架引用层级，叠加了保守准入守卫（类型族、引用类型、常量/非恒定混用）；
-  - 真实工程 APK 冷启动/首屏与全类 ART verify 通过，安全口径覆盖 4,576 个方法。
+  - 普通 `throw` 支持；`type-conflict` 细分进入构建日志；
+  - 真实工程 APK 冷启动/首屏与全类 ART verify 通过，当前安全口径覆盖 4,695 个方法。
 - 但它仍是原型：
   - 只通过内部 Gradle 属性 `molt.dexControlFlow.flatten` 开启，DSL 未暴露；
-  - 跳过 try/catch、switch、throw、monitor、fill-array-data、构造器等形态；
-  - 保守准入把 type-conflict 推到 69,337；精确常量/框架类层次分析是最大的覆盖恢复项；
+  - 跳过 try/catch、switch、monitor、fill-array-data、构造器等形态（普通 throw 已支持）；
+  - 保守准入把 type-conflict 推到 74,411（family-mix 49,973、reference-mix 23,003）；精确常量/框架类层次分析是最大的覆盖恢复项；
   - dispatch 是 if 链而不是 packed-sparse switch；
   - 真正业务页面遍历、AAB、第二台真机和 stress corpus 尚未做；
   - `DexControlFlowFlattenerTest` 更多是“不能乱动”的安全网，语义/形态覆盖不足。

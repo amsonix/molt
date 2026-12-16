@@ -507,7 +507,7 @@ gate three states + report + evidence reuse (`leakGate`), retrace task, per-site
 - **alias/trampoline equivalent paths** replacing dead branches (L1 against DSE) — §9.2; not done.
 - **switch key randomization + padding** — §9.2; not done.
 - **FLT default-on** — implemented, opt-in; needs register quota / liveness analysis.
-- **DEX-level flatten** — D1 safety slice exists (shared dispatcher + conservative ART type admission; a full-feature real-project APK passed cold-start and all-class ART verification); precise constant/framework hierarchy and coverage recovery remain. See [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md).
+- **DEX-level flatten** — D1 safety slice and D2 throw first slice exist (shared dispatcher + conservative ART type admission; a full-feature real-project APK passed cold-start and all-class ART verification); precise constant/framework hierarchy and coverage recovery remain. See [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md).
 
 **Pending / low priority**
 - per-replica (3–10 copies, D1, needs R4 data), 3SAT opaque constants (judged likely not chosen).

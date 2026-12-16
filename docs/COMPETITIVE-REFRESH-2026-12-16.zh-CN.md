@@ -39,7 +39,7 @@
 | 资源名 / arsc / styleable / style | ● APK+AAB | ● 资源名/资源文件/XML attr | ? | ○ | ● APK | ● AAB（归档） | ◐ | ◐ resource shrink |
 | 字符串加密 | ● class 层，ChaCha20，per-class key，可选 per-site，ConstantValue | ● data encryption / strings | ● | ● class 层，AES/XOR/自定义，ConstantValue，per-string key | ○ | ○ | ◐ | ○ |
 | assets / raw 加密 | ● assets + res/raw；有边界（见下） | ● asset/resource/native encryption | ○ | ○ | ○ | ○ | ? | ○ |
-| 控制流 / CFF | ◐ class 层 CFF 生产化；DEX flatten 有内部 D1 安全切片（真实工程 APK ART 验证通过，覆盖保守、未暴露）；默认上限 500 方法 | ● control-flow / code virtualization | ● control-flow transforms | ○ | ○ | ○ | ? | ○ |
+| 控制流 / CFF | ◐ class 层 CFF 生产化；DEX flatten 有内部 D1 安全切片与 D2 普通 throw 首切片（真实工程 APK ART 验证通过，覆盖保守、未暴露）；默认上限 500 方法 | ● control-flow / code virtualization | ● control-flow transforms | ○ | ○ | ○ | ? | ○ |
 | VMP / 代码虚拟化 | ○ | ● | ○ | ○ | ○ | ○ | ○ | ○ |
 | RASP / 反调试 / 反篡改 | ○ | ● | ○ | ○ | ○ | ○ | ○ | ○ |
 | native `.so` 保护 | ○ | ●（NDK add-on） | ○ | ○ | ○ | ○ | ○ | ○ |

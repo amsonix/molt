@@ -35,7 +35,7 @@
 | DEX nop 扰动（legacy） | 向方法体注入确定性 `nop`（`dexPerturb`，light/medium/heavy），改变字节指纹与 dex 体积；**不改变控制流**，不增加反编译成本；1.6 起标记为 legacy，改用 `dexControlFlow` |
 | 控制流混淆 | R8 后真正的指令序列改写：`add/sub-int` 等价三元组、`2addr` → 23x、常量前恒真谓词 + 死块（`dexControlFlow`，light/full，默认关，可按方法正则排除） |
 | 控制流平坦化 | class 文件阶段（R8 前）块级状态机（`cff`，opt-in 默认关；自动 keep、循环默认处理 `skipLoops=false`、上限 1000 指令/100 块、构建期输出候选/跳过原因） |
-| DEX 层基本块平坦化（内部） | R8 后共享 dispatcher 平坦化，仅内部属性 `-Pmolt.dexControlFlow.flatten=true`（默认关、无 DSL）。D1 安全切片已通过真实工程 full-feature APK 冷启动与全类 ART verify；保守准入限制覆盖；见 [docs/design/DEX-FLATTEN.md](docs/design/DEX-FLATTEN.md) |
+| DEX 层基本块平坦化（内部） | R8 后共享 dispatcher 平坦化，仅内部属性 `-Pmolt.dexControlFlow.flatten=true`（默认关、无 DSL）。D1 安全切片与 D2 普通 throw 覆盖已通过真实工程 full-feature APK 冷启动/首屏与全类 ART verify；保守准入限制覆盖；见 [docs/design/DEX-FLATTEN.md](docs/design/DEX-FLATTEN.md) |
 | assets 扰动 | 向 `assets/` 注入假字段 / 注释 / seed 派生假文件（APK + AAB） |
 | assets 加密 | 清单命中文件加密 + `AssetManager.open()` 调用点改写为 `FogAssets.open()`；可选把 `res/raw` 命中文件也加密（`RawAssets`，魔数 + 头部密钥）（ContentProvider 自动初始化）；openFd 常量调用自动排除、AAPT no-compress 媒体扩展名（jpg/mp4/mp3/ttf 等 35 个）意图层排除、加密条目强制 DEFLATED（openFd 遇压缩必抛异常，杜绝密文 fd） |
 | Mapping 合成 | 合并 R8、资源、改类名对照表，供 Crashlytics 上传 |
