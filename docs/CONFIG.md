@@ -226,13 +226,14 @@ Post-R8 control-flow obfuscation (unlike `dexPerturb`'s nop injection, this actu
 
 > **DEX-level basic-block flattening (`flatten`) is experimental and not exposed.** It can be
 > enabled only through the internal Gradle property `-Pmolt.dexControlFlow.flatten=true`
-> (default off, no DSL). The D1 safe slice plus D2 coverage (throw, try/catch, monitor, Android
-> framework and basic-class hierarchy from the build boot classpath, resolved reference mixes,
-> conditional type-family admission, and a predecessor-preserving successor-set partitioned
-> dispatcher fallback) passed a full-feature real-project APK's cold start/first screen and
-> all-class ART verification; because dexlib2 still cannot fully model ART precise constants and
-> 32-bit float field/array reads, conservative admission guards limit coverage (282,592 attempted /
-> 79,726 flattened: 42,984 shared dispatcher + 36,742 partitioned on the current real project). See [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md) §10.
+> (default off, no DSL). The D1 safe slice plus D2 coverage (throw, try/catch, monitor,
+> packed/sparse switch with direct case edges, Android framework and basic-class hierarchy from
+> the build boot classpath, resolved reference mixes, conditional type-family admission, and a
+> predecessor-preserving successor-set partitioned dispatcher fallback) passed a full-feature
+> real-project APK's cold start/first screen and all-class ART verification; because dexlib2
+> still cannot fully model ART precise constants and 32-bit float field/array reads, conservative
+> admission guards limit coverage (282,592 attempted / 81,027 flattened: 43,527 shared dispatcher
+> + 37,500 partitioned on the current real project). See [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md) §10.
 
 ## `stringEncrypt { }`
 

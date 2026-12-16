@@ -28,7 +28,7 @@
 
 ## 2. 1.7.0 主轴：DEX 层 flatten
 
-详细设计见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)；D0 真实工程基线已采集（282,592 attempted / 3,969 flattened / 106,888 mixed-register-kinds 跳过），见设计文档 §9。D1 安全切片与 D2/D2L/D2M 覆盖已完成真实工程 full-feature APK 的冷启动/首屏运行和全类 ART 验证（282,592 attempted / **79,726 flattened**：共享 dispatcher 42,984 + 后继集合分组回退 36,742；D1 时为 4,576，D2A throw 时为 4,695，框架类层次后为 12,747，家族守卫收窄后为 27,191，放开已解析未初始化引用后为 28,897，基础类层次修复后为 38,482，try/catch 首版为 41,140，try/catch handler 修复后为 42,366，D2L 后为 75,107），见设计文档 §10。D2 已支持普通 `throw`、try/catch（保留异常表，handler 可省略未使用的 `move-exception`）、monitor、细分 `type-conflict`，从 Android boot classpath 补入完整框架类层次（6,230 个类头，基础类也改用 Android 类头），类型族守卫仅对引用 float 字段/数组的方法保留；已解析的普通/未初始化引用混用交由逐指令比较。D2K 把 type-analysis 拆成 read-conflict/read-type 等子桶；D2L 在共享 dispatcher 被类型验证拒绝后，按源块后继集合分组重试，保持目标块的前驱类型集合；D2M 放开 monitor，依赖保留的异常表维持进出/异常释放。当前 type-conflict 17,850：constant-precision 10,165 / read-conflict 5,142 / family-mix 1,698 / reference-mix 512 / base-conflict 227 / read-type-ref 55 / register-shape 40 / read-type-int 10 / read-type-other 1。中间构建曾达到 2.4–4 万但被 ART 判定不安全，且有一次通过 ART verify 的构建因 dispatcher 入口标签错误在启动时 ANR（已修复）。D2J 的类型精度放宽（42,999 候选）被 ART 精确常量规则拒绝并已回退。精确常量/活跃性、switch、AAB universal APK、第二台真机与更多 API 版本仍待补。
+详细设计见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)；D0 真实工程基线已采集（282,592 attempted / 3,969 flattened / 106,888 mixed-register-kinds 跳过），见设计文档 §9。D1 安全切片与 D2/D2L/D2M/D2N 覆盖已完成真实工程 full-feature APK 的冷启动/首屏运行和全类 ART 验证（282,592 attempted / **81,027 flattened**：共享 dispatcher 43,527 + 后继集合分组回退 37,500；D1 时为 4,576，D2A throw 时为 4,695，框架类层次后为 12,747，家族守卫收窄后为 27,191，放开已解析未初始化引用后为 28,897，基础类层次修复后为 38,482，try/catch 首版为 41,140，try/catch handler 修复后为 42,366，D2L 后为 75,107，D2M 后为 79,726），见设计文档 §10。D2 已支持普通 `throw`、try/catch（保留异常表，handler 可省略未使用的 `move-exception`）、monitor、packed/sparse switch（保留直接 case 边，case 目标为 GOTO 的 15 个方法跳过）、细分 `type-conflict`，从 Android boot classpath 补入完整框架类层次（6,230 个类头，基础类也改用 Android 类头），类型族守卫仅对引用 float 字段/数组的方法保留；已解析的普通/未初始化引用混用交由逐指令比较。D2K 把 type-analysis 拆成 read-conflict/read-type 等子桶；D2L 在共享 dispatcher 被类型验证拒绝后，按源块后继集合分组重试，保持目标块的前驱类型集合；D2M 放开 monitor，依赖保留的异常表维持进出/异常释放；D2N 保留 switch 与 payload，寄存器扩容时重建 selector 与元素目标。当前 type-conflict 18,740：constant-precision 10,464 / read-conflict 5,497 / family-mix 1,771 / reference-mix 524 / base-conflict 237 / register-shape 138 / read-type-ref 91 / read-type-int 16 / read-type-other 2。中间构建曾达到 2.4–4 万但被 ART 判定不安全，且有一次通过 ART verify 的构建因 dispatcher 入口标签错误在启动时 ANR（已修复）。D2J 的类型精度放宽（42,999 候选）被 ART 精确常量规则拒绝并已回退。精确常量/活跃性、fill-array-data、AAB universal APK、第二台真机与更多 API 版本仍待补。
 
 ### 2.1 当前状态
 
@@ -38,9 +38,9 @@
   - 跨 dex 类型表、寄存器扩容完整格式、fail-closed、state 寄存器避开参数和 wide 高半；
   - dispatcher 只检查真实分支目标，避免入口块回边；改写后重绑定最终块入口，并用 `MethodLocation` 抵抗 dexlib2 自动加宽替换指令对象；
   - dexlib2 不能完全复刻 ART 精确常量与 32 位 float 字段/数组读取；不可解析引用与常量/非恒定混用保留保守准入，类型族守卫仅对 float 字段/数组方法保留；框架/基础类层次已由 boot classpath 补齐，已解析的未初始化引用也交给逐指令比较；
-  - 普通 `throw` 支持；try/catch 保留异常表、handler 作为额外入口块，允许 R8 省略未使用的 `move-exception`；handler 首指令为无条件 GOTO 的 1 个真实方法仍保守跳过；monitor 已按普通可抛错指令支持，失败则回退；`type-conflict` 细分进入构建日志；
+  - 普通 `throw` 支持；try/catch 保留异常表、handler 作为额外入口块，允许 R8 省略未使用的 `move-exception`；handler 首指令为无条件 GOTO 的 1 个真实方法仍保守跳过；monitor 已按普通可抛错指令支持；packed/sparse switch 保留原指令与 payload、case 边为直接边，case 目标为 GOTO/共享 payload 时跳过；失败则回退；`type-conflict` 细分进入构建日志；
   - 从 AGP boot classpath 建框架类层次（含基础类），完整可解析的引用类型混用交由逐指令验证；
-  - 已解析的未初始化引用不再整方法跳过；类型族守卫仅对引用 float 字段/数组的方法保留，其余类型族混用交给逐指令比较（当前 79,726 个方法，其中 36,742 为分区派发回退）；
+  - 已解析的未初始化引用不再整方法跳过；类型族守卫仅对引用 float 字段/数组的方法保留，其余类型族混用交给逐指令比较（当前 81,027 个方法，其中 37,500 为分区派发回退）；
   - 真实工程 APK 冷启动/首屏与全类 ART verify 通过；
   - 2026-12-16 类型精度首次尝试（D2J）把整数常量类别按整数族放宽，候选成功数 42,366→42,999，
     但真实启动被 ART 精确常量/Boolean 规则拒绝（Imprecise Constant: 127 vs boolean return）；
@@ -49,11 +49,14 @@
     分区派发 32,741），全类 ART verify 与真实启动通过。分组派发弱于全局共享 dispatcher，
     且构建时间/代码体积上升，需在发布取舍中明确。D2M 进一步放开 monitor，保留原 try/catch
     异常表与异常释放路径，安全口径达到 79,726（共享 42,984 + 分区派发 36,742）；sample
-    同步块夹具验证正常/异常返回后的锁释放。
+    同步块夹具验证正常/异常返回后的锁释放。D2N 保留 packed/sparse switch 与直接 case 边，
+    并把扩容/类型验证扩展到 switch payload；安全口径达到 81,027（共享 43,527 + 分区派发
+    37,500），原 5,508 个 switch skip 中 1,301 个成功；sample 的 packed-switch 夹具在保留
+    switch 的同时被平坦化。
 - 但它仍是原型：
   - 只通过内部 Gradle 属性 `molt.dexControlFlow.flatten` 开启，DSL 未暴露；
-  - 跳过 switch、no-dispatch-target、fill-array-data、构造器等形态；try/catch 和 monitor 已支持常规形态，仅剩 handler 首指令为 GOTO/布局不匹配等边界；
-  - 保守准入仍产生 type-conflict 17,850（constant-precision 10,165、read-conflict 5,142、family-mix 1,698、reference-mix 512 等）；精确常量/活跃性与剩余 read-conflict 是下一批覆盖恢复项；
+  - 跳过 no-dispatch-target 6,703、fill-array-data 1,375、构造器，以及 switch-goto-target 15 等边界；try/catch、monitor、switch 已支持常规形态；switch-only 方法仍因没有可改写分支而落在 no-dispatch-target；
+  - 保守准入仍产生 type-conflict 18,740（constant-precision 10,464、read-conflict 5,497、family-mix 1,771、reference-mix 524 等）；精确常量/活跃性与剩余 read-conflict 是下一批覆盖恢复项；
   - dispatch 是 if 链而不是 packed-sparse switch；
   - 真正业务页面遍历、AAB universal APK、第二台真机和 stress corpus 尚未做；
   - `DexControlFlowFlattenerTest` 更多是“不能乱动”的安全网，语义/形态覆盖不足。
