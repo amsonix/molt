@@ -26,7 +26,7 @@
 | **CFF 覆盖率修复**（`includeClasses` 缺省取工程包；`maxInstructions` 120→1000；`maxBlocks` 12→100） | 真实工程的控制流覆盖 | 0.5–1 天 | **1.6.0 已完成 P0-3**，见 releases/1.6.0.md |
 | **字符串加密强度**（当前 key 随密文一起输出，任意字符串可自解；先把 key 移到 dex 侧，再跨类隐藏，可选 ChaCha20 + 流式扩散） | 安全 | 0.5 + 1–2 + 1–2 天 | **1.6.0 已完成 P0-4**，见 releases/1.6.0.md |
 | **下线 `dexPerturb`**（标记废弃；有了 `dexControlFlow` 后它没有独立价值）+ 修正 README/CONFIG 措辞 | 能力描述诚实性 | 1 小时 | **1.6.0 已完成（legacy）**，见 releases/1.6.0.md |
-| **`dexControlFlow` 增加 `flatten` 档**（dex 层 CFG 切块 + 状态 dispatch，逐方法回退）——补上与 pre-R8 `cff` 的差距，而不是再造一个扰动器 | dex 层的真实反编译成本 | 1–2 周 | **1.6.0 暂停（shelved）；1.7.0 重启并作为 P0 主轴；D1 安全切片与 D2 覆盖（普通 throw + try/catch + Android 框架/基础类层次 + 未初始化引用 + 条件化类型族守卫）已通过真实工程 full-feature APK 冷启动/首屏和全类 ART 验证（当前安全口径 42,366）**，见 [PLAN-1.7](PLAN-1.7.md) / [DEX-FLATTEN](design/DEX-FLATTEN.md) |
+| **`dexControlFlow` 增加 `flatten` 档**（dex 层 CFG 切块 + 状态 dispatch，逐方法回退）——补上与 pre-R8 `cff` 的差距，而不是再造一个扰动器 | dex 层的真实反编译成本 | 1–2 周 | **1.6.0 暂停（shelved）；1.7.0 重启并作为 P0 主轴；D1 安全切片与 D2 覆盖（普通 throw + try/catch + Android 框架/基础类层次 + 未初始化引用 + 条件化类型族守卫 + 保留前驱类型的后继集合分组 dispatcher 回退）已通过真实工程 full-feature APK 冷启动/首屏和全类 ART 验证（当前安全口径 75,107：共享 42,366 + 分区派发 32,741）**，见 [PLAN-1.7](PLAN-1.7.md) / [DEX-FLATTEN](design/DEX-FLATTEN.md) |
 | CI 稳定性：`runtime-smoke` 模拟器 + `agp-matrix` 冷缓存耗时 | CI 可靠性 | 1–2 天 | **1.6.0 部分完成**（runtime-smoke 的 Linux dexdump 路径已定位并修复，双 workflow 绿；F06 / AGP smoke 偶发仍待查），见 RESEARCH §12.3 |
 | 第三个真实工程（Compose） | 补齐未验证形态 | 约 1 周 | **1.6.0 未做**（遗留），见 RESEARCH §12.4 |
 | L2 控制流替换的完整形态（`2addr` 算术拆分） | 控制流混淆覆盖 | 1 周 | 未排期：需要活跃变量分析找临时寄存器；1.4.0 只做不需要额外寄存器的等价替换，避免寄存器分配风险 |

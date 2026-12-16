@@ -123,11 +123,14 @@ float 字段/数组读取**不等价，因此当前生产路径仍叠加准入�
 寄存器避开方法参数和 wide 高半；dispatcher 只检查确实被原始分支引用的块（入口块 0 仅在原始分支
 指向它时加入）。改写完成后还必须把 dispatcher 的入口标签重绑定到最终块入口（GOTO 起始块要指向
 新插入的 state 赋值），并用 `MethodLocation` 而不是旧指令对象追踪被 dexlib2 自动加宽的分支。
-当前构建在真实工程上同时通过了全类 ART verify 和冷启动/首屏运行，安全口径为 42,366 个方法
-（D1 为 4,576，D2A 为 4,695，框架类层次后为 12,747，try/catch 首版为 41,140）。
-try/catch 保留异常表并把 handler 作为额外入口块；handler 可省略未使用的 `move-exception`。
-剩余最大瓶颈是 type-analysis 37,191 与 constant-precision 9,426；下一阶段应做活跃性与
-常量模型，而不是继续放宽粗守卫。实现与真机数据见 §10。
+当前构建在真实工程上同时通过了全类 ART verify 和冷启动/首屏运行，安全口径为 75,107 个方法
+（共享 dispatcher 42,366 + 后继集合分组回退 32,741；D1 为 4,576，D2A 为 4,695，框架类层次
+后为 12,747，try/catch 首版为 41,140）。try/catch 保留异常表并把 handler 作为额外入口块；
+handler 可省略未使用的 `move-exception`。共享 dispatcher 被类型验证拒绝时，按分支源块的精确
+后继集合分组重试，避免全前驱类型合并；这使覆盖明显提高，但分区派发是比共享 dispatcher 更弱
+的形态。剩余最大瓶颈是 constant-precision 9,426、read-conflict 4,387、monitor 8,707 和
+switch 5,476；下一阶段应做活跃性/常量模型与剩余形态，而不是继续放宽类型族。实现与真机数据
+见 §10。
 
 ### 4.3 覆盖率工程
 
@@ -219,7 +222,7 @@ try/catch 保留异常表并把 handler 作为额外入口块；handler 可省�
 |---|---|---|
 | D0 基线（已完成） | 打开内部 flatten；sample + 真实工程统计候选/跳过/耗时 | 2026-12-16 得到独立于 class CFF 的基线，见 §9 |
 | D1 类型引擎（安全第一切片） | verifier 类型/活跃性分析、冲突定位、替换粗守卫 | dexlib2 前后读写类型比较 + 跨 dex ClassPath + 保守准入守卫；真实工程 APK 冷启动/首屏与全类 ART verify 通过，安全口径 4,576 方法；运行期暴露的 dispatcher 标签循环已修复；精确常量、活跃性、AAB/第二设备仍待补（框架类层次在 D2 补齐） |
-| D2 覆盖（进行中） | 按真实跳过分布支持 try/catch/switch/throw 等 | 已支持普通 throw、try/catch、框架/基础类层次、条件化类型族守卫、未初始化引用；真实工程 4,576→42,366；剩余 type-analysis 37,191、constant-precision 9,426、monitor 8,707、switch 5,476 是下一目标 |
+| D2 覆盖（进行中） | 按真实跳过分布支持 try/catch/switch/throw 等 | 已支持普通 throw、try/catch、框架/基础类层次、条件化类型族守卫、未初始化引用和后继集合分组 dispatcher 回退；真实工程 4,576→75,107（共享 42,366 + 分区派发 32,741）；剩余 constant-precision 9,426、read-conflict 4,387、monitor 8,707、switch 5,476 是下一目标 |
 | D3 dispatcher | packed/sparse switch、state 编码、行号/异常表规则 | 真机全绿；构建/运行基线可接受 |
 | D4 验收 | stress corpus、两台真机、真实工程 full-feature、性能/强度指标 | 1.7.0 发布门槛通过 |
 | D5 发布 | DSL、文档、版本、CI | 1.7.0 可回滚发布 |
@@ -292,14 +295,18 @@ try/catch 保留异常表并把 handler 作为额外入口块；handler 可省�
 5. 本轮真实工程 **构建通过但未做真机验证**；不得把它理解为“已证明可运行”。
 
 
-## 10. D1 安全切片与 D2 覆盖（2026-12-16）
+## 10. D1 安全切片与 D2/D2L 覆盖（2026-12-16）
 
 > 本轮结论：D1 已从“只靠 sample/单测”推进到真实工程 full-feature APK 的真机启动、首屏加载和
 > 全类 ART 验证通过。D2 已纳入普通 `throw`、try/catch（保留异常表，handler 作为额外入口块）、
 > 细分 `type-conflict`，补全 Android 框架类层次，并把类型族守卫收窄到真正受 dexlib2 32 位
 > float 字段/数组推断缺口影响的方法；已解析的未初始化引用和基础类 Android 类层次也纳入了
-> 正确模型。当前安全口径成功 **42,366** 个方法（D1 为 4,576，D2A throw 为 4,695，引用层
-> 修复后为 12,747，基础类层次修复后为 38,482，try/catch 首版为 41,140），仍保持 opt-in。
+> 正确模型。D2L 针对共享 dispatcher 的全前驱合并问题加入“后继集合分组 dispatcher”回退：
+> 仅当共享 dispatcher 候选被类型验证拒绝时，按源块的精确后继集合分组；每组源块原本都指向
+> 组内所有目标，因此不新增前驱类型合并。当前安全口径 **75,107** 个方法（共享 dispatcher
+> 42,366 + 分区派发 32,741；D1 为 4,576，D2A throw 为 4,695，引用层修复后为 12,747，
+> 基础类层次修复后为 38,482，try/catch 首版为 41,140，try/catch handler 修复后为 42,366），
+> 仍保持 opt-in；所有分支仍经 state dispatch，但分区派发强度低于单一共享 dispatcher。
 > 中间构建曾达到约 2.4 万–4 万成功，均被 ART 找出新的 VerifyError；一次通过全类 ART
 > verify 的中间构建还因 dispatcher 入口标签错误在启动时 ANR。类型验证与真实运行验证必须同时做。
 
@@ -327,8 +334,8 @@ try/catch 保留异常表并把 handler 作为额外入口块；handler 可省�
   数组（方法签名、字段/方法/类型引用、调用点，或 AGET/APUT 的数组类型），就仍使用家族守卫；
   其余方法不再仅因寄存器曾跨类型族而整方法跳过，交给逐指令比较裁决。
 - **D2 第一切片**：普通 `throw` 作为终端指令支持。`type-conflict` 跳过键已细分：
-  `type-conflict:type-analysis`、`constant-precision`、`family-mix`、`reference-mix`、
-  `base-conflict`、`register-shape`。
+  `constant-precision`、`family-mix`、`reference-mix`、`base-conflict`、`register-shape`，以及
+  `type-analysis:read-conflict`、`read-type-int/ref/other`、`write-type-*`、`dispatch-read`。
 - **try/catch 支持**：异常 handler 作为额外的块入口，正常控制流仍走共享 dispatcher；异常入口
   直接进入 handler，handler 内的分支在改写时先设置 state 再进入 dispatcher（handler 入口本身
   不需要 state）。异常表通过 dexlib2 builder 的 label 保留；寄存器扩容只平移寄存器时，
@@ -336,6 +343,18 @@ try/catch 保留异常表并把 handler 作为额外入口块；handler 可省�
   则按 `try-catch-layout` 跳过。R8 在异常对象未使用时省略 `move-exception`，因此 handler 可以
   从任意指令开始；只有 handler 首指令是无条件 GOTO 时当前保守跳过（真实工程仅 1 个）。
   try/catch 方法现在进入正常 flatten 及类型验证流程，不再整体跳过。
+- **D2K 类型冲突诊断**：把 `type-conflict:type-analysis` 落盘为 read-conflict、read-type-int/ref/
+  other、write-type、dispatch-read 等子桶。D2K 只改统计不改变接受集合；D2I 口径下
+  read-conflict 30,231、read-type-ref 6,208、read-type-int 657、read-type-other 95，
+  说明主因是共享 dispatcher 的全前驱类型合并，而不是整数类别精度（D2J 失败后回退）。
+- **D2L 后继集合分组 dispatcher（fallback）**：共享 dispatcher 候选被
+  `type-conflict:type-analysis*` 拒绝时，按分支源块的**精确后继块集合**分组重试。每个 group
+  的 dispatcher 只包含该集合，组内源块只跳到自己的 group。因为同组源块原本都对组内所有目标
+  有边，组内合并不产生新的前驱关系；所有 group dispatcher 的目标并集加直接 fallthrough，
+  正好等于原始 CFG 的各目标前驱集合。所有分支仍改写为 state 赋值 + dispatcher（不是恢复直接
+  跳转），但强度低于单一共享 dispatcher。结果用 `Ok.partitioned` 标记，统计单独计入
+  `partitionedFlattened`（build log `分区派发=`）。真实工程 32,741 个方法走该回退，
+  剩余 type-analysis 4,450。
 - **寄存器扩容**：补齐 `const/high16`(21ih)、`const-wide/high16`(21lh)、`move/from16`(22x)、
   `invoke-polymorphic`(45cc/4rcc)、10x 等格式；任何仍带寄存器但未支持的 builder 指令
   让扩容失败，而不是静默保留旧编号。新增格式测试。
@@ -355,19 +374,23 @@ try/catch 保留异常表并把 handler 作为额外入口块；handler 可省�
 
 条件：真实工程全功能开关 + 内部 `flatten=true`，Google release APK，Pixel 4 / Android 13。
 
-- attempted 282,591，成功 **42,366**；
-- skip：single-block 162,945、type-analysis 37,191、constant-precision 9,426、monitor 8,707、
-  switch 5,476、no-dispatch-target 2,955、family-mix 1,679、fill-array-data 1,360、too-large 892、
-  type-analysis-failed 886、reference-mix 508、base-conflict 222、register-shape 40、
-  try-catch-layout 1；
-- type-conflict 共 49,066：type-analysis 37,191、constant-precision 9,426、family-mix 1,679、
-  reference-mix 508、base-conflict 222、register-shape 40；
-- failed：invalid-register 4,912、too-many-blocks 3,025；
-- 控制流汇总：L1 47,556 处、L2 17,450 处。
+- attempted 282,591，成功 **75,107**（共享 dispatcher 42,366 + 分区派发 32,741）；
+- skip：single-block 162,945、constant-precision 9,426、monitor 8,707、switch 5,476、
+  read-conflict 4,387、no-dispatch-target 2,955、family-mix 1,679、fill-array-data 1,360、
+  too-large 892、type-analysis-failed 886、reference-mix 507、base-conflict 222、read-type-ref 52、
+  register-shape 40、read-type-int 10、try-catch-layout 1、read-type-other 1；
+- type-conflict 共 16,324：constant-precision 9,426、read-conflict 4,387、family-mix 1,679、
+  reference-mix 507、base-conflict 222、read-type-ref 52、register-shape 40、read-type-int 10、
+  read-type-other 1；
+- failed：invalid-register 4,912、too-many-blocks 3,026；
+- 控制流汇总：L1 34,807 处、L2 14,250 处；
+- 本轮 full-feature APK 构建 13m44s，APK 91,743,308 字节（上一安全版 90,825,804 字节，
+  +1.0%）。其中 32,741 个方法是分区派发回退，强度低于共享 dispatcher；报告覆盖时必须同时
+  说明共享/分区两个口径。
 - **真机验证**：APK 安装和冷启动成功（首屏主界面加载），设备上强制 ART 全类 verify 无
-  `VerifyError`，logcat 无 ANR/FATAL。AAB build 也通过（同样 282,591 attempted / 42,366
-  flattened，载入同样的 6,230 个框架类头）；universal APK 的安装/启动、第二台真机、真实
-  业务页面遍历和 stress corpus 尚未做。
+  `VerifyError`，logcat 无 ANR/FATAL。AAB build 也通过（同样 282,591 attempted / 75,107
+  flattened / 32,741 partitioned，载入同样的 6,230 个框架类头，AAB 构建 11m02s）；
+  universal APK 的安装/启动、第二台真机、真实业务页面遍历和 stress corpus 尚未做。
 
 中间构建的教训：在加入保守准入前，D1 曾成功平坦化 24,068 和 39,697 个方法；但真机启动出现
 VerifyError，后续全类 ART verify 又找出更多。这些数字不是交付口径。即使后来某次构建通过了
@@ -379,6 +402,9 @@ D1 最终安全口径为 4,576；D2A 加入普通 throw 后为 4,695；补全框
 安全口径达到 38,482。加入 try/catch 后首先达到 41,140；发现 R8 会省略未使用的
 `move-exception`，去掉该错误限制后达到 42,366，全部通过 ART 验证。D2J 的类型精度放宽
 一度达到 42,999，但被真实启动的 ART 校验拒绝，已回退；它没有改变安全交付口径。
+D2K 只把 type-analysis 拆成更细的子桶，接受集合不变（42,366）。D2L 改为保留前驱类型的
+后继集合分组 dispatcher，覆盖达到 75,107（其中 32,741 为分区派发回退），剩余
+type-analysis 4,450；这一路径同样经过全类 ART verify 和真实启动验证。
 
 ### 真机、全类 ART 与运行期验证发现并修复的问题
 
@@ -419,40 +445,52 @@ D1 最终安全口径为 4,576；D2A 加入普通 throw 后为 4,695；补全框
    寄存器类型为 `Imprecise Constant: 127`，而 `return` 期望布尔值。说明 ART 的精确常量/
    Boolean 类型不能按粗整数族放宽。该改动已完全回退，安全口径仍为 42,366；不能把
    42,999 作为覆盖口径。后续要解决 type-analysis，必须保留前驱类型精度（dispatcher 分区/
-   局部平坦化）或实现更精确的 ART 常量模型。
+   局部平坦化）或实现更精确的 ART 常量模型。D2K 分解了 type-analysis 子桶；D2L 用后继集合
+   分组实现了前一种路线（见下一条）。
+11. 分组回退（D2L）：D2K 的分桶显示 D2I 口径下 type-analysis 37,191 中 read-conflict 30,231、
+   read-type-ref 6,208、read-type-int 657、read-type-other 95，主因不是整数类型精度。D2L 对
+   共享 dispatcher 的类型拒绝候选，按源块的精确后继集合分组重试；同组源块都原本指向组内
+   所有目标，所以不会把无关块加入目标的前驱集合。真实工程覆盖从 42,366 提高到 75,107，
+   其中 32,741 是分区派发回退；剩余 type-analysis 4,450（read-conflict 4,387、read-type-ref 52、
+   read-type-int 10、read-type-other 1）。全部方法通过全类 ART verify 和真实启动验证。
+   代价是 43.6% 的已平坦化方法使用局部 group dispatcher，不是全局共享 dispatcher；构建从
+   上一验证版的 8m26s 升到本轮 13m44s（包含失败重试，未做严格控制变量计时），APK 增大 1.0%。
 
 ### 单元测试
 
-- 当前：**485 通过 / 0 失败 / 14 skipped**。
+- 当前：**486 通过 / 0 失败 / 14 skipped**。
 - 覆盖：ART merge table 安装与补丁；原方法↔候选的寄存器平移/读写类型比较；
   `const/high16` 扩容；21lh/22x/45cc/4rcc；空寄存器/参数/宽高半安全；dispatcher 目标过滤；
   GOTO 起始块的语义解释器回归；长 dispatcher 自动加宽回归；普通 throw 形态；try/catch 异常表
-  保留、handler 起始标签及无 `move-exception` handler；Android 框架类头解析；基础类使用 boot
+  保留、handler 起始标签及无 `move-exception` handler；共享 dispatcher 拒绝与后继集合分组
+  dispatcher 接受的分界；分组回退的语义解释器回归；Android 框架类头解析；基础类使用 boot
   类头；已解析/未解析引用混用的保守准入；已解析的未初始化引用可通过；float 数组参数保留家族
-  守卫；跨 dex superclass 映射；常量精度和引用类型保守守卫。
+  守卫；跨 dex superclass 映射；常量精度和引用类型保守守卫；type-analysis 诊断分桶。
 - 临时跟踪真机失败方法的调试测试未纳入版本库。
 
 ### sample 数据（当前安全版本）
 
 条件：sample `-Pmolt.dexControlFlow.flatten=true`，Google release APK。
 
-- L1=538、L2=425、flattened=4；
-- `DEX flatten 尝试=19 成功=4 跳过={no-dispatch-target=1, single-block=12, too-large=1, type-conflict:type-analysis=1} 失败={}`；
+- L1=536、L2=425、flattened=5（分区派发=1）；
+- `DEX flatten 尝试=19 成功=5 分区派发=1 跳过={no-dispatch-target=1, single-block=12, too-large=1} 失败={}`；
 - build log 显示 `Android framework hierarchy classes=5282, jars=2`；
 - `FlattenProbe.tryCatch` 的正常解析路径和异常 catch 路径都在 flattened 方法中验证，
   `flatprobe=ok`、`flatsem=ok`、无 FATAL、进程存活。
 
 ### 尚缺
 
-1. **type-conflict 仍是主要覆盖瓶颈**：当前安全口径 42,366 个方法，type-conflict 49,066；
-   type-analysis 37,191、constant-precision 9,426、family-mix 1,679 是主要部分，reference-mix
-   只剩 508。D2J 尝试粗粒度放宽整数精度被真实 ART 拒绝并回退，说明这里必须做保留前驱类型
-   精度的 dispatcher 分区/局部平坦化，或实现精确 ART 常量模型；继续放宽粗类型族不可行。
+1. **type-conflict 仍是主要覆盖瓶颈**：当前安全口径 75,107 个方法，type-conflict 16,324；
+   constant-precision 9,426、read-conflict 4,387、family-mix 1,679 是主要部分，read-type-ref
+   只剩 52、read-type-int 10。分组回退解决了大部分由全前驱合并导致的 type-analysis，但仍有
+   4,387 个 read-conflict 尚未解释；D2J 也证明粗粒度整数精度放宽不可行，后续需要精确
+   ART 常量/类型合并模型或进一步细化分组。
 2. **框架类层次的 API 版本边界**：层次来自 compileSdk 的 boot classpath；当前只在 Pixel 4
    (API 33) 上做了全类 ART/runtime 验证。目标 API 范围、低版本设备和第二台真机仍需验证；
    AAB universal APK 的安装/启动尚未复验。
 3. 活跃性分析、真正的死寄存器识别、寄存器分裂，以及 dispatcher 的 packed/sparse switch
-   尚未实现；当前仍为 if 链。
+   尚未实现；当前仍为 if 链。分区派发回退使 32,741 个方法使用局部 group dispatcher（弱于全局
+   共享），并带来更多验证重试/代码体积成本；需要评估是否接受这种强度/覆盖/构建时间折中。
 4. try/catch 已支持常规方法（真实工程按 `try-catch-layout` 仅跳过 1 个 handler 首指令为
    GOTO 的方法）；monitor 8,707、switch 5,476、no-dispatch-target 2,955、fill-array-data 1,360
    仍是显式 skip。普通 throw 已在 D2A 支持。

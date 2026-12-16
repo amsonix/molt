@@ -28,11 +28,11 @@
 
 ## 2. 1.7.0 主轴：DEX 层 flatten
 
-详细设计见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)；D0 真实工程基线已采集（282,592 attempted / 3,969 flattened / 106,888 mixed-register-kinds 跳过），见设计文档 §9。D1 安全切片与 D2 覆盖已完成真实工程 full-feature APK 的冷启动/首屏运行和全类 ART 验证（282,591 attempted / **42,366 flattened**；D1 时为 4,576，D2A throw 时为 4,695，框架类层次后为 12,747，家族守卫收窄后为 27,191，放开已解析未初始化引用后为 28,897，基础类层次修复后为 38,482，try/catch 首版为 41,140），见设计文档 §10。D2 已支持普通 `throw`、try/catch（保留异常表，handler 可省略未使用的 `move-exception`）、细分 `type-conflict`，从 Android boot classpath 补入完整框架类层次（6,230 个类头，基础类也改用 Android 类头），类型族守卫仅对引用 float 字段/数组的方法保留；已解析的普通/未初始化引用混用交由逐指令比较。当前 type-conflict 49,066：type-analysis 37,191 / constant-precision 9,426 / family-mix 1,679 / reference-mix 508 / base-conflict 222 / register-shape 40。中间构建曾达到 2.4–4 万但被 ART 判定不安全，且有一次通过 ART verify 的构建因 dispatcher 入口标签错误在启动时 ANR（已修复）。精确常量/活跃性、switch/monitor、AAB universal APK、第二台真机与更多 API 版本仍待补。
+详细设计见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)；D0 真实工程基线已采集（282,592 attempted / 3,969 flattened / 106,888 mixed-register-kinds 跳过），见设计文档 §9。D1 安全切片与 D2/D2L 覆盖已完成真实工程 full-feature APK 的冷启动/首屏运行和全类 ART 验证（282,591 attempted / **75,107 flattened**：共享 dispatcher 42,366 + 后继集合分组回退 32,741；D1 时为 4,576，D2A throw 时为 4,695，框架类层次后为 12,747，家族守卫收窄后为 27,191，放开已解析未初始化引用后为 28,897，基础类层次修复后为 38,482，try/catch 首版为 41,140，try/catch handler 修复后为 42,366），见设计文档 §10。D2 已支持普通 `throw`、try/catch（保留异常表，handler 可省略未使用的 `move-exception`）、细分 `type-conflict`，从 Android boot classpath 补入完整框架类层次（6,230 个类头，基础类也改用 Android 类头），类型族守卫仅对引用 float 字段/数组的方法保留；已解析的普通/未初始化引用混用交由逐指令比较。D2K 把 type-analysis 拆成 read-conflict/read-type 等子桶；D2L 在共享 dispatcher 被类型验证拒绝后，按源块后继集合分组重试，保持目标块的前驱类型集合。当前 type-conflict 16,324：constant-precision 9,426 / read-conflict 4,387 / family-mix 1,679 / reference-mix 507 / base-conflict 222 / read-type-ref 52 / register-shape 40 / read-type-int 10 / read-type-other 1。中间构建曾达到 2.4–4 万但被 ART 判定不安全，且有一次通过 ART verify 的构建因 dispatcher 入口标签错误在启动时 ANR（已修复）。D2J 的类型精度放宽（42,999 候选）被 ART 精确常量规则拒绝并已回退。精确常量/活跃性、switch/monitor、AAB universal APK、第二台真机与更多 API 版本仍待补。
 
 ### 2.1 当前状态
 
-- `DexControlFlowFlattener` 已能切块、改写 `goto`/条件跳转、追加共享 dispatcher，并在 sample 的 `FlattenProbe` 上通过 `flatprobe=ok`/`flatsem=ok`。
+- `DexControlFlowFlattener` 已能切块、改写 `goto`/条件跳转、追加共享 dispatcher，并在共享 dispatcher 被类型验证拒绝时按后继集合分组重试；sample 的 `FlattenProbe` 通过 `flatprobe=ok`/`flatsem=ok`。
 - D1 安全切片已落地（并已有 D2 覆盖）：
   - 复用 dexlib2 `MethodAnalyzer`/`ClassPath` 做原始方法↔候选的读写寄存器类型比较，并补 ART merge table；
   - 跨 dex 类型表、寄存器扩容完整格式、fail-closed、state 寄存器避开参数和 wide 高半；
@@ -40,16 +40,18 @@
   - dexlib2 不能完全复刻 ART 精确常量与 32 位 float 字段/数组读取；不可解析引用与常量/非恒定混用保留保守准入，类型族守卫仅对 float 字段/数组方法保留；框架/基础类层次已由 boot classpath 补齐，已解析的未初始化引用也交给逐指令比较；
   - 普通 `throw` 支持；try/catch 保留异常表、handler 作为额外入口块，允许 R8 省略未使用的 `move-exception`；handler 首指令为无条件 GOTO 的 1 个真实方法仍保守跳过；`type-conflict` 细分进入构建日志；
   - 从 AGP boot classpath 建框架类层次（含基础类），完整可解析的引用类型混用交由逐指令验证；
-  - 已解析的未初始化引用不再整方法跳过；类型族守卫仅对引用 float 字段/数组的方法保留，其余类型族混用交给逐指令比较（当前 42,366 个方法）；
+  - 已解析的未初始化引用不再整方法跳过；类型族守卫仅对引用 float 字段/数组的方法保留，其余类型族混用交给逐指令比较（当前 75,107 个方法，其中 32,741 为分区派发回退）；
   - 真实工程 APK 冷启动/首屏与全类 ART verify 通过；
   - 2026-12-16 类型精度首次尝试（D2J）把整数常量类别按整数族放宽，候选成功数 42,366→42,999，
     但真实启动被 ART 精确常量/Boolean 规则拒绝（Imprecise Constant: 127 vs boolean return）；
-    已完全回退，安全口径仍为 42,366。后续需保留前驱类型精度（dispatcher 分区/局部平坦化）
-    或实现精确 ART 常量模型，不能继续放宽粗类型族。
+    已完全回退。D2K 仅拆分 type-analysis 诊断；D2L 改为后继集合分组 dispatcher，所有分支仍
+    经 state dispatch，但目标块前驱类型集合与原 CFG 一致；安全口径达到 75,107（共享 42,366 +
+    分区派发 32,741），全类 ART verify 与真实启动通过。分组派发弱于全局共享 dispatcher，
+    且构建时间/代码体积上升，需在发布取舍中明确。
 - 但它仍是原型：
   - 只通过内部 Gradle 属性 `molt.dexControlFlow.flatten` 开启，DSL 未暴露；
   - 跳过 switch、monitor、no-dispatch-target、fill-array-data、构造器等形态；try/catch 已支持常规形态，仅剩 handler 首指令为 GOTO/布局不匹配等边界；
-  - 保守准入仍产生 type-conflict 49,066（type-analysis 37,191、constant-precision 9,426、family-mix 1,679、reference-mix 508）；type-analysis/精确常量/活跃性分析是最大的覆盖恢复项；
+  - 保守准入仍产生 type-conflict 16,324（constant-precision 9,426、read-conflict 4,387、family-mix 1,679、reference-mix 507 等）；精确常量/活跃性与剩余 read-conflict 是下一批覆盖恢复项；
   - dispatch 是 if 链而不是 packed-sparse switch；
   - 真正业务页面遍历、AAB universal APK、第二台真机和 stress corpus 尚未做；
   - `DexControlFlowFlattenerTest` 更多是“不能乱动”的安全网，语义/形态覆盖不足。
