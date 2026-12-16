@@ -505,12 +505,12 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 
 **控制流（class 层 CFF / DEX 层）**
 - **多 region dispatcher**——D2 的 C 项；未做、收益未验证。
-- **try/catch 方法的平坦化**——覆盖缺口；class 层与 DEX 层都跳过；风险高（异常表重算）。
+- **try/catch 方法的平坦化**——class 层 CFF 仍跳过。DEX 层 flatten 已支持常规形态（保留异常表、handler 入口、R8 省略未使用异常对象的 handler）；仅 handler 首指令为无条件 GOTO 的真实方法仍保守跳过（1 个）。
 - **payload 重定位**（switch / fill-array-data）——flatten 跳过 switch 方法。
 - **alias/trampoline 等价路径**替代死分支（L1 抗 DSE）——§9.2；未做。
 - **switch key 随机化 + padding**——§9.2；未做。
 - **FLT 默认启用**——已实现、opt-in；需寄存器配额/活跃性分析。
-- **DEX 层 flatten**——已有 D1 安全切片与 D2 覆盖（普通 throw + Android 框架类层次；共享 dispatcher + ART 类型准入；真实工程 full-feature APK 通过冷启动与全类 ART 验证，当前安全口径 38,482）；精确常量/活跃性与更多 API 版本验证仍待做。见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)。
+- **DEX 层 flatten**——已有 D1 安全切片与 D2 覆盖（普通 throw + try/catch + Android 框架/基础类层次 + 已解析引用混用；共享 dispatcher + ART 类型准入；真实工程 full-feature APK 通过冷启动与全类 ART 验证，当前安全口径 42,366）；精确常量/活跃性、switch/monitor 形态与更多 API 版本验证仍待做。见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)。
 
 **待定 / 低优先**
 - per-replica（3–10 副本，D1，需 R4 数据）、3SAT 不透明常量（判断大概率不选）。
@@ -613,7 +613,7 @@ hook）；(4) 不要把白盒当字符串保护目标；若做，作为独立的
 | 3 | L1 谓词改为抗 DSE 形态 | **已实现，opt-in**：`predicateTier=flt`（需 4–6 空闲寄存器；默认仍 `xorShare`） |
 | 4 | state 改双 XOR share | **已实施**（D2） |
 | 5 | 多 region dispatcher | 未做（D2 的 C 项，收益未验证） |
-| 6 | 支持 try/catch 方法平坦化 | 未做（class 层 CFF 跳过；DEX 层 D1/D2 覆盖切片也跳过 try/catch） |
+| 6 | 支持 try/catch 方法平坦化 | **部分落地**：DEX 层 flatten 保留异常表并支持 handler 入口，包括 R8 省略 `move-exception` 的 handler；class 层 CFF 仍跳过 try/catch |
 | 7 | payload 重定位（fill-array-data / switch） | 未做（flatten 跳过 switch 方法） |
 
 ### 9.2 尚未被其他章节吸收的条目
@@ -712,7 +712,7 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
 - **D2（CFF 加固档位）**：选 B——`state` 拆成 `stateA`/`stateB`，`stateA ^ stateB == 块号`；
   每次跳转写两条 share，dispatch 处 `ILOAD/ILOAD/IXOR/TABLESWITCH`；`push` 扩到 SIPUSH。
   已实施，13 例单测含语义与形态验证。FLT 谓词后来已实现为 opt-in（默认关）；C（多 region）、
-  D（try/catch）未做。
+  D（try/catch）在 class 层 CFF 未做（DEX 层 flatten 已独立支持 try/catch）。
 - **D4（static final String）**：原选 C（不加密并记为限制）被推翻。最终在 class 层实现
   ConstantValue 通道（初值换密文 + `<clinit>` 还原），带产物门禁；踩坑记录见 §6.4。
 - **D1（字符串加密分化）**：R3 方向已落地 per-class 独立 key + per-site；真实工程去重数据未到，

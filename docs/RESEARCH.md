@@ -502,12 +502,12 @@ gate three states + report + evidence reuse (`leakGate`), retrace task, per-site
 
 **Control flow (class-level CFF / DEX level)**
 - **Multi-region dispatcher** — option C of D2; not done, benefit unverified.
-- **Flattening methods with try/catch** — coverage gap; both class-level and DEX-level skip it; high risk (exception-table recomputation).
+- **Flattening methods with try/catch** — class-level CFF still skips it. DEX-level flatten now supports common shapes (exception table preserved; handler entries; unused-exception handlers); only handler starts that are unconditional GOTO remain skipped (1 real method).
 - **Payload relocation** (switch / fill-array-data) — flatten skips switch methods.
 - **alias/trampoline equivalent paths** replacing dead branches (L1 against DSE) — §9.2; not done.
 - **switch key randomization + padding** — §9.2; not done.
 - **FLT default-on** — implemented, opt-in; needs register quota / liveness analysis.
-- **DEX-level flatten** — D1 safety slice and D2 coverage (throw + Android framework class hierarchy) exist; a full-feature real-project APK passed cold-start and all-class ART verification (38,482 flattened on one API validation); precise constants/liveness and broader API coverage remain. See [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md).
+- **DEX-level flatten** — D1 safety slice and D2 coverage (throw, try/catch, Android framework/basic class hierarchy, resolved reference mixes) exist; a full-feature real-project APK passed cold-start and all-class ART verification (42,366 flattened on one API validation); precise constants/liveness, switch/monitor shapes and broader API coverage remain. See [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md).
 
 **Pending / low priority**
 - per-replica (3–10 copies, D1, needs R4 data), 3SAT opaque constants (judged likely not chosen).
@@ -610,7 +610,7 @@ per-site is only worth it for a few high-value strings); (3) native only when th
 | 3 | L1 predicate → a DSE-resistant form | **Implemented, opt-in**: `predicateTier=flt` (needs 4–6 free registers; default remains `xorShare`) |
 | 4 | state → dual XOR share | **Implemented** (D2) |
 | 5 | Multi-region dispatcher | not done (option C of D2, benefit unverified) |
-| 6 | Support flattening try/catch methods | not done (class-level CFF skips; DEX-level D1 safety slice also skips try/catch) |
+| 6 | Support flattening try/catch methods | **Partially landed**: DEX-level flatten preserves exception tables and supports handler entries, including R8 handlers without `move-exception`; class-level CFF still skips try/catch |
 | 7 | Payload relocation (fill-array-data / switch) | not done (flatten skips switch methods) |
 
 ### 9.2 Items not yet absorbed by other sections
@@ -709,7 +709,7 @@ is already adapted. Still open; needs measurements of two combination matrices.
 - **D2 (CFF hardening tier)**: chose B — split `state` into `stateA`/`stateB`, with `stateA ^ stateB == block number`;
   each jump writes two shares, dispatch does `ILOAD/ILOAD/IXOR/TABLESWITCH`; `push` extended to SIPUSH.
   Implemented, with 13 unit tests covering semantics and shape verification. The FLT predicate was later implemented as opt-in (off by default); C (multi-region),
-  D (try/catch) not done.
+  D (try/catch) not done for class-level CFF (DEX-level flatten independently supports try/catch now).
 - **D4 (static final String)**: the original choice C (do not encrypt and record as a limitation) was overturned. Finally implemented the class-level
   ConstantValue channel (initial value becomes ciphertext + `<clinit>` restore), with an artifact gate; pitfalls documented in §6.4.
 - **D1 (string-encryption diversification)**: the R3 direction has landed per-class independent key + per-site; real-project dedup data has not arrived,
