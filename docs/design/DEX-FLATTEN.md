@@ -213,3 +213,60 @@ DEX method
 3. **覆盖目标**：接受先测真实工程候选/跳过基线，再定数字。
 4. **类型冲突**：采用 §4.6 的专业评估结论；`skip` 作为最终安全兜底，粗守卫必须替换。
 5. **公开 stress fixture**：纳入 1.7.0 验证计划（见 §5.1），不只扩展 sample。
+
+## 9. D0 基线（2026-12-16）
+
+条件：
+
+- 使用 D0 统计插桩的 `1.7.0-SNAPSHOT` 插件；
+- sample：`-Pmolt.dexControlFlow.flatten=true`，Google release APK 构建；
+- 真实工程：全功能开关 + `-Pmolt.dexControlFlow.flatten=true`，Google release APK 构建；
+- 当前没有连接设备，因此本轮只有构建期基线，不做真机结论。
+
+### sample
+
+- `L1=540`、`L2=427`、flatten 成功 `1`。
+- `DEX flatten 尝试=18 成功=1`。
+- 跳过：`mixed-register-kinds=5`、`try-catch=2`。
+- 失败：`no-free-register=1`、`single-block=9`。
+- 结论：sample 只能验证链路，不能代表真实覆盖率；18 个尝试中 9 个是单块方法（当前实现记在 failed，语义上属于不适用）。
+
+### 真实工程（9 个 DEX）
+
+| 口径 | 数量 |
+|---|---:|
+| attempted | 282,592 |
+| flattened | 3,969 |
+| skipped | 149,620 |
+| failed | 129,003 |
+
+跳过原因：
+
+| 原因 | 数量 |
+|---|---:|
+| `mixed-register-kinds` | 106,888 |
+| `try-catch` | 28,167 |
+| `throw` | 8,114 |
+| `switch` | 4,573 |
+| `fill-array-data` | 1,280 |
+| `too-large` | 542 |
+| `monitor` | 56 |
+
+失败原因：
+
+| 原因 | 数量 |
+|---|---:|
+| `single-block` | 128,034 |
+| `no-free-register` | 936 |
+| `exception:IllegalArgumentException:Invalid register` | 30 |
+| `too-many-blocks` | 3 |
+
+同一构建的既有控制流统计：`L1=56,033`、`L2=19,610`、`flattened=3,969`。
+
+解读：
+
+1. 当前原型在真实工程上能成功 flatten 3,969 个方法；以 attempted 计约 1.4%，扣除 `single-block`（不是候选）后约 2.6%。数量不是最终目标，但它证明真实工程确实存在可被 R8 后平坦化的形态。
+2. 当前覆盖的第一大阻塞不是 try/catch，而是粗 `mixed-register-kinds`（106,888）；第二是 try/catch（28,167），第三是 throw（8,114）和 switch（4,573）。D1 的类型分析直接针对这一主瓶颈。
+3. 30 个 `Invalid register` 发生在真实 `width`/寄存器布局上，说明宽化后的寄存器编码仍是实际风险；这支持“先做精确寄存器/类型分析，再推广”的路线。
+4. `single-block=128,034` 被记为 failed，当前实现把“不适用”和“失败”混在一起；D1 先把统计语义拆开，否则成功率口径会失真。
+5. 本轮真实工程 **构建通过但未做真机验证**；不得把它理解为“已证明可运行”。

@@ -17,7 +17,9 @@ import org.jf.dexlib2.writer.pool.DexPool;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Collections;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import io.github.amsonix.molt.internal.util.BuildLog;
 
 /**
@@ -111,6 +113,9 @@ final class DexBinaryPatchWriter {
         int controlFlowL1 = 0;
         int controlFlowL2 = 0;
         int controlFlowFlatten = 0;
+        int flattenAttempted = 0;
+        Map<String, Integer> flattenSkipped = new TreeMap<>();
+        Map<String, Integer> flattenFailed = new TreeMap<>();
         int rawTwoArg = 0;
         java.util.LinkedHashSet<String> metadataResidual = new java.util.LinkedHashSet<>();
         for (ClassDef classDef : dexFile.getClasses()) {
@@ -135,6 +140,9 @@ final class DexBinaryPatchWriter {
                 controlFlowL1 += controlFlowOutcome.getL1Sites();
                 controlFlowL2 += controlFlowOutcome.getL2Sites();
                 controlFlowFlatten += controlFlowOutcome.getFlattenedMethods();
+                flattenAttempted += controlFlowOutcome.getFlattenAttempted();
+                mergeCounts(flattenSkipped, controlFlowOutcome.getFlattenSkipped());
+                mergeCounts(flattenFailed, controlFlowOutcome.getFlattenFailed());
             }
             if (assetsEncrypt != null && assetsEncrypt.getRawAssetsHelper() != null) {
                 RawResourceOpenRewriter.Outcome rawOutcome = RawResourceOpenRewriter.INSTANCE
@@ -163,9 +171,13 @@ final class DexBinaryPatchWriter {
                 log.warn("molt: " + rawTwoArg + " 处 openRawResource(int, TypedValue) 无法同形替换，"
                         + "这些调用仍读原始文件——相应条目请保持明文");
             }
-            if (controlFlowL1 > 0 || controlFlowL2 > 0 || controlFlowFlatten > 0) {
+            if (controlFlowL1 > 0 || controlFlowL2 > 0 || controlFlowFlatten > 0 || flattenAttempted > 0) {
                 log.info("molt: 控制流混淆 L1=" + controlFlowL1 + " 处 L2=" + controlFlowL2
                         + " 处 平坦化=" + controlFlowFlatten + " 个方法");
+            }
+            if (flattenAttempted > 0) {
+                log.info("molt: DEX flatten 尝试=" + flattenAttempted + " 成功=" + controlFlowFlatten
+                        + " 跳过=" + flattenSkipped + " 失败=" + flattenFailed);
             }
             if (metadataRewritten > 0) {
                 log.info("molt: kotlin.Metadata 同步改名 " + metadataRewritten + " 处");
@@ -253,6 +265,13 @@ final class DexBinaryPatchWriter {
                 | ((dex[0x5A] & 0xFFL) << 16)
                 | ((dex[0x5B] & 0xFFL) << 24);
         return count >= 65535;
+    }
+
+    private static void mergeCounts(Map<String, Integer> target, Map<String, Integer> source) {
+        if (source == null) return;
+        for (Map.Entry<String, Integer> entry : source.entrySet()) {
+            target.merge(entry.getKey(), entry.getValue(), Integer::sum);
+        }
     }
 
     private static DexBackedDexFile openDex(byte[] input) throws IOException {

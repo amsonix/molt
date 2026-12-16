@@ -108,6 +108,10 @@ internal object DexControlFlow {
         val l2Sites: Int,
         /** 被平坦化的方法数（与 L1/L2 互斥执行，见 [rewriteMethod]）。 */
         val flattenedMethods: Int = 0,
+        /** flatten 尝试的方法总数（过滤生成的包/构造器/显式 exclude 之后）。 */
+        val flattenAttempted: Int = 0,
+        val flattenSkipped: Map<String, Int> = emptyMap(),
+        val flattenFailed: Map<String, Int> = emptyMap(),
     ) {
         val changed: Boolean get() = l1Sites > 0 || l2Sites > 0 || flattenedMethods > 0
     }
@@ -116,22 +120,25 @@ internal object DexControlFlow {
         var l1 = 0
         var l2 = 0
         var flattened = 0
+        val flattenStats = DexControlFlowFlattener.FlattenStats()
         val direct = classDef.directMethods.map { method ->
-            val outcome = rewriteMethod(method, config)
+            val outcome = rewriteMethod(method, config, flattenStats)
             l1 += outcome.l1Sites
             l2 += outcome.l2Sites
             if (outcome.flattened) flattened++
             outcome.method
         }
         val virtual = classDef.virtualMethods.map { method ->
-            val outcome = rewriteMethod(method, config)
+            val outcome = rewriteMethod(method, config, flattenStats)
             l1 += outcome.l1Sites
             l2 += outcome.l2Sites
             if (outcome.flattened) flattened++
             outcome.method
         }
-        if (l1 == 0 && l2 == 0 && flattened == 0) return Outcome(classDef, 0, 0, 0)
-        return Outcome(ImmutableClassDef(
+        if (l1 == 0 && l2 == 0 && flattened == 0 && flattenStats.attempted == 0) {
+            return Outcome(classDef, 0, 0, 0)
+        }
+        val rewritten = ImmutableClassDef(
             classDef.type,
             classDef.accessFlags,
             classDef.superclass,
@@ -142,7 +149,16 @@ internal object DexControlFlow {
             classDef.instanceFields,
             direct,
             virtual,
-        ), l1, l2, flattened)
+        )
+        return Outcome(
+            classDef = rewritten,
+            l1Sites = l1,
+            l2Sites = l2,
+            flattenedMethods = flattened,
+            flattenAttempted = flattenStats.attempted,
+            flattenSkipped = flattenStats.skipped.toMap(),
+            flattenFailed = flattenStats.failed.toMap(),
+        )
     }
 
     private data class MethodOutcome(
@@ -162,7 +178,11 @@ internal object DexControlFlow {
             classType.contains("/shell/fogassets/") ||
             classType.contains("/shell/junk/")
 
-    private fun rewriteMethod(method: Method, config: DexControlFlowConfig): MethodOutcome {
+    private fun rewriteMethod(
+        method: Method,
+        config: DexControlFlowConfig,
+        flattenStats: DexControlFlowFlattener.FlattenStats,
+    ): MethodOutcome {
         val implementation = method.implementation ?: return MethodOutcome(method, 0, 0)
         if (method.name == "<init>" || method.name == "<clinit>") return MethodOutcome(method, 0, 0)
         if (config.excludeMethods.any { it.containsMatchIn(signatureOf(method)) }) {
@@ -174,7 +194,7 @@ internal object DexControlFlow {
                 maxBlocks = config.flattenMaxBlocks,
                 maxInstructions = config.flattenMaxInstructions,
             )
-            val result = DexControlFlowFlattener.flatten(method, flattenerConfig)
+            val result = DexControlFlowFlattener.flatten(method, flattenerConfig, flattenStats)
             if (result is DexControlFlowFlattener.SafeFlattenResult.Ok && result.blocks > 0) {
                 return MethodOutcome(
                     ImmutableMethod(

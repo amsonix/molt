@@ -21,8 +21,8 @@ import org.junit.Test
 /**
  * dex 层平坦化的**安全网**。
  *
- * 核心变换（块重建 + dispatch）尚未实现，因此这些测试锁定的是"不该动的方法一个都不动"：
- * 任何不适用形态都必须原样返回，绝不能产出半成品交给 R8/ART。
+ * 这些测试是安全网：不适用形态必须原样返回，绝不能产出半成品。
+ * 真实工程覆盖/跳过基线见 docs/design/DEX-FLATTEN.md §9。
  */
 class DexControlFlowFlattenerTest {
 
@@ -129,6 +129,35 @@ class DexControlFlowFlattenerTest {
         assertTrue("块数应大于 0", ok.blocks > 0)
         // 扩容后指令仍是合法的、可序列化的。
         assertTrue(serialize(m, ok.implementation) > 0)
+    }
+
+    @Test
+    fun flattenStatsCountAttemptsSuccessesAndSkips() {
+        val okMethod = method(
+            registerCount = 4,
+            instructions = listOf(
+                ImmutableInstruction21t(Opcode.IF_EQZ, 0, 2),
+                ImmutableInstruction11x(Opcode.RETURN_OBJECT, 1),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+        )
+        val skipMethod = method(
+            registerCount = 2,
+            instructions = listOf(
+                ImmutableInstruction11x(Opcode.MONITOR_ENTER, 0),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+        )
+        val stats = DexControlFlowFlattener.FlattenStats()
+        val first = DexControlFlowFlattener.flatten(okMethod, config, stats)
+        val second = DexControlFlowFlattener.flatten(skipMethod, config, stats)
+
+        assertTrue(first is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertTrue(second is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertEquals(2, stats.attempted)
+        assertEquals(1, stats.flattened)
+        assertEquals(1, stats.skipped["monitor"])
+        assertTrue(stats.failed.isEmpty())
     }
 
     /**

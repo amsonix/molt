@@ -33,7 +33,8 @@ import org.jf.dexlib2.builder.instruction.BuilderInstruction22t
  * 与 class 层的 [io.github.amsonix.molt.internal.cff.CffClassTransformer] 目标相同，但作用在
  * **R8 之后**才成型的指令上：class 阶段已经看不见的形态（内联展开、合成方法）只能在这里处理。
  *
- * 形态：每块前面有 `const state, k`，块尾 `goto dispatch`；dispatch 是一张 packed-switch。
+ * 形态：每块前面有 `const state, k`，块尾 `goto dispatch`；当前 dispatch 是状态比较链
+ * （1.7.0 计划改为 packed/sparse switch，见 docs/design/DEX-FLATTEN.md）。
  * 条件跳转拆成 taken / fall 两条 state 赋值。
  *
  * **寄存器**：`MutableMethodImplementation.getRegisterCount()` 只读，无法扩栈。因此 state 只能
@@ -52,9 +53,29 @@ internal object DexControlFlowFlattener {
     )
 
     sealed interface SafeFlattenResult {
-        /** [blocks] 为 0 表示该方法未改动。 */
-        data class Ok(val implementation: MutableMethodImplementation, val blocks: Int) : SafeFlattenResult
+        /** [blocks] 为 0 表示该方法未改动；[skipReason] 供构建期统计。 */
+        data class Ok(
+            val implementation: MutableMethodImplementation,
+            val blocks: Int,
+            val skipReason: String? = null,
+        ) : SafeFlattenResult
         data class Failed(val reason: String) : SafeFlattenResult
+    }
+
+    /** 一次构建/一次扫描的 flatten 统计，必须由调用方按 dex 汇总。 */
+    class FlattenStats {
+        var attempted: Int = 0
+        var flattened: Int = 0
+        val skipped: MutableMap<String, Int> = linkedMapOf()
+        val failed: MutableMap<String, Int> = linkedMapOf()
+
+        fun skip(reason: String) {
+            skipped[reason] = (skipped[reason] ?: 0) + 1
+        }
+
+        fun fail(reason: String) {
+            failed[reason] = (failed[reason] ?: 0) + 1
+        }
     }
 
     /**
@@ -62,12 +83,29 @@ internal object DexControlFlowFlattener {
      *
      * 返回 [SafeFlattenResult.Ok] 且 `blocks == 0` 表示"不适用、方法未变"（不算失败）。
      */
-    fun flatten(method: Method, config: Config): SafeFlattenResult {
+    fun flatten(
+        method: Method,
+        config: Config,
+        stats: FlattenStats = FlattenStats(),
+    ): SafeFlattenResult {
+        stats.attempted++
+        val result = flattenInternal(method, config)
+        when (result) {
+            is SafeFlattenResult.Ok -> {
+                if (result.blocks > 0) stats.flattened++
+                else stats.skip(result.skipReason ?: "not-applicable")
+            }
+            is SafeFlattenResult.Failed -> stats.fail(result.reason)
+        }
+        return result
+    }
+
+    private fun flattenInternal(method: Method, config: Config): SafeFlattenResult {
         if (method.name == "<init>" || method.name == "<clinit>") {
-            return SafeFlattenResult.Ok(MutableMethodImplementation(method.implementation!!), 0)
+            return SafeFlattenResult.Ok(MutableMethodImplementation(method.implementation!!), 0, "constructor")
         }
         val impl = method.implementation
-            ?: return SafeFlattenResult.Ok(MutableMethodImplementation(method.implementation ?: return SafeFlattenResult.Failed("no-impl")), 0)
+            ?: return SafeFlattenResult.Failed("no-impl")
 
         // try/catch 会让块边界与异常表交叉，重算成本高、收益低——直接不碰。
         if (impl.tryBlocks.isNotEmpty()) return safeNoOp(impl, "try-catch")
@@ -128,13 +166,7 @@ internal object DexControlFlowFlattener {
     private fun safeNoOp(
         impl: org.jf.dexlib2.iface.MethodImplementation,
         reason: String,
-    ): SafeFlattenResult {
-        skipReasons[reason] = (skipReasons[reason] ?: 0) + 1
-        return SafeFlattenResult.Ok(MutableMethodImplementation(impl), 0)
-    }
-
-    /** 各类跳过原因计数，供构建日志输出（与 CFF 的 skipped* 口径对齐）。 */
-    val skipReasons: MutableMap<String, Int> = linkedMapOf()
+    ): SafeFlattenResult = SafeFlattenResult.Ok(MutableMethodImplementation(impl), 0, reason)
 
     /**
      * 执行一次平坦化；返回 null 表示"寄存器不够，调用方可以扩了再试"。
