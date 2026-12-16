@@ -510,7 +510,7 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 - **alias/trampoline 等价路径**替代死分支（L1 抗 DSE）——§9.2；未做。
 - **switch key 随机化 + padding**——§9.2；未做。
 - **FLT 默认启用**——已实现、opt-in；需寄存器配额/活跃性分析。
-- **DEX 层 flatten**——已有 D1 安全切片与 D2 普通 throw 首切片（共享 dispatcher + 保守 ART 类型准入；真实工程 full-feature APK 通过冷启动与全类 ART 验证）；精确常量/框架类层次与覆盖恢复仍待做。见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)。
+- **DEX 层 flatten**——已有 D1 安全切片与 D2 覆盖（普通 throw + Android 框架类层次；共享 dispatcher + ART 类型准入；真实工程 full-feature APK 通过冷启动与全类 ART 验证，当前安全口径 12,747）；精确常量/活跃性与更多 API 版本验证仍待做。见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)。
 
 **待定 / 低优先**
 - per-replica（3–10 副本，D1，需 R4 数据）、3SAT 不透明常量（判断大概率不选）。
@@ -613,7 +613,7 @@ hook）；(4) 不要把白盒当字符串保护目标；若做，作为独立的
 | 3 | L1 谓词改为抗 DSE 形态 | **已实现，opt-in**：`predicateTier=flt`（需 4–6 空闲寄存器；默认仍 `xorShare`） |
 | 4 | state 改双 XOR share | **已实施**（D2） |
 | 5 | 多 region dispatcher | 未做（D2 的 C 项，收益未验证） |
-| 6 | 支持 try/catch 方法平坦化 | 未做（class 层 CFF 跳过；DEX 层 D1 安全切片与 D2 普通 throw 首切片也跳过 try/catch） |
+| 6 | 支持 try/catch 方法平坦化 | 未做（class 层 CFF 跳过；DEX 层 D1/D2 覆盖切片也跳过 try/catch） |
 | 7 | payload 重定位（fill-array-data / switch） | 未做（flatten 跳过 switch 方法） |
 
 ### 9.2 尚未被其他章节吸收的条目
