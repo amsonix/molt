@@ -204,12 +204,6 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
     abstract val fogDescriptor: Property<String>
 
     @get:Input
-    abstract val dexPerturbEnabled: Property<Boolean>
-
-    @get:Input
-    abstract val dexPerturbIntensity: Property<String>
-
-    @get:Input
     abstract val controlFlowEnabled: Property<Boolean>
 
     @get:Input
@@ -309,7 +303,6 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
                     null
                 },
                 assetsEncrypt = PostR8ConfigFactory.assetsEncryptConfig(postR8Inputs(), bundleImageSeed.get()),
-                dexPerturb = postR8Config.dexPerturb,
                 controlFlow = postR8Config.controlFlow,
                 androidBootClasspath = androidBootClasspath.files.toList(),
                 onWarning = { warning -> logger.warn("$name: $warning") },
@@ -407,8 +400,6 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
         stringEncryptExcludePatterns = stringEncryptExcludePatterns,
         stringEncryptKeepStrings = stringEncryptKeepStrings,
         fogDescriptor = fogDescriptor,
-        dexPerturbEnabled = dexPerturbEnabled,
-        dexPerturbIntensity = dexPerturbIntensity,
         controlFlowEnabled = controlFlowEnabled,
         controlFlowIntensity = controlFlowIntensity,
         controlFlowPredicateTier = controlFlowPredicateTier,
@@ -644,12 +635,6 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
     abstract val fogDescriptor: Property<String>
 
     @get:Input
-    abstract val dexPerturbEnabled: Property<Boolean>
-
-    @get:Input
-    abstract val dexPerturbIntensity: Property<String>
-
-    @get:Input
     abstract val controlFlowEnabled: Property<Boolean>
 
     @get:Input
@@ -709,7 +694,6 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
         val postR8Config = loadPostR8Config()
         val postR8Ran = postR8Config.componentMapping != null || postR8Config.viewMapping != null
         val dexWorkNeeded = postR8Config.stringEncrypt != null ||
-            postR8Config.dexPerturb != null ||
             postR8Config.controlFlow != null ||
             postR8Config.assetsEncrypt != null
         val mappingInput = incrementalMappingFiles.singleFileOrNull()
@@ -1009,8 +993,6 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
         stringEncryptExcludePatterns = stringEncryptExcludePatterns,
         stringEncryptKeepStrings = stringEncryptKeepStrings,
         fogDescriptor = fogDescriptor,
-        dexPerturbEnabled = dexPerturbEnabled,
-        dexPerturbIntensity = dexPerturbIntensity,
         controlFlowEnabled = controlFlowEnabled,
         controlFlowIntensity = controlFlowIntensity,
         controlFlowPredicateTier = controlFlowPredicateTier,

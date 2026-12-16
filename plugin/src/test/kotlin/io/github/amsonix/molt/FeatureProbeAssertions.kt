@@ -27,7 +27,7 @@ object FeatureProbeAssertions {
             "arsc-dir", "arsc-file" -> assertArscMapping(root, row.preset)
             "keep-verify" -> assertKeepVerifyApk(root, agpVersion, buildOutput)
             "assets-encrypt" -> assertAssetsEncrypt(root)
-            "dex-perturb" -> assertDexPerturbApk(root)
+            "dex-perturb" -> assertDexPerturbApk(root, buildOutput)
             "baseline-sync" -> if (row.featureId == "F13-baseline-sync") {
                 assertBaselineSyncApk(root, agpVersion, buildOutput)
             }
@@ -301,35 +301,16 @@ object FeatureProbeAssertions {
         return false
     }
 
-    /** dexPerturb 探针：dex 中注入的 NOP 数量须远超 R8 基线（light/medium 每方法 1-8 个）。 */
-    private fun assertDexPerturbApk(root: File) {
+    /** dexPerturb 兼容开关：1.7.0 起实现已移除，必须只告警、不注入，也不阻止构建。 */
+    private fun assertDexPerturbApk(root: File, buildOutput: String) {
+        assertTrue(
+            "removed dexPerturb should emit a no-op/deprecation warning",
+            buildOutput.contains("dexPerturb 在 1.7.0 已移除实现"),
+        )
         val apk = File(root, "app/build").walkTopDown()
             .filter { it.isFile && it.name.endsWith(".apk") && !it.name.startsWith("mapping-rewrite-") }
             .maxWithOrNull(compareBy(File::lastModified))
-        assertTrue("transformed APK should exist for dex-perturb probe", apk != null)
-        var nops = 0
-        var methods = 0
-        java.util.zip.ZipFile(apk!!).use { zf ->
-            zf.entries().asSequence()
-                .filter { it.name.startsWith("classes") && it.name.endsWith(".dex") }
-                .forEach { entry ->
-                    val dexFile = org.jf.dexlib2.dexbacked.DexBackedDexFile.fromInputStream(
-                        null,
-                        java.io.BufferedInputStream(zf.getInputStream(entry)),
-                    )
-                    for (clazz in dexFile.classes) {
-                        for (method in clazz.directMethods + clazz.virtualMethods) {
-                            val impl = method.implementation ?: continue
-                            methods++
-                            nops += impl.instructions.count { it.opcode == org.jf.dexlib2.Opcode.NOP }
-                        }
-                    }
-                }
-        }
-        assertTrue(
-            "dexPerturb must inject NOPs (methods=$methods nops=$nops)",
-            nops >= methods,
-        )
+        assertTrue("transformed APK should still exist for the no-op dexPerturb switch", apk != null)
     }
 
     private fun assertAssetsEncrypt(root: File) {

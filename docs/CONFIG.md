@@ -195,22 +195,21 @@ At the end of APK/AAB transforms, reports only (no artifact changes):
 - `native-scan.txt`: scans printable strings in `lib/**/*.so` / `base/lib/**/*.so`; warns on URLs, `api_key`, `secret`, Bearer tokens.
 - `integrity-report.txt`: runs SDK `apksigner verify --print-certs`, records the certificate SHA-256; pair with `expectedCertificateSha256` to pin the signer.
 
-## `dexPerturb { }` (legacy, deprecated)
+## `dexPerturb { }` (removed in 1.7.0)
 
-> **Legacy since 1.6; will be removed in a later version.** It only injects `nop`: control flow is
-> unchanged and it does not appear in decompiler IR (jadx output matches the unperturbed build).
+> **The nop-injection implementation was removed in 1.7.0.** The deprecated `dexPerturb`
+> switches remain for source compatibility: setting `enabled` logs a warning and leaves the
+> artifact unchanged; `intensity` is accepted but ignored (v1.6 used `light`/`medium`/`heavy`).
 > Use `dexControlFlow` when decompilation resistance is wanted.
-
-Post-R8 DEX control-flow perturbation: injects `nop` junk instructions into method bodies of project-package classes (same class set as string encryption), using the shared dexlib2 rebuild with automatic offset fixing. Deterministic per seed — every build differs. Zero runtime behavior change (nop has no side effects).
 
 | Option | Type | Default | Description | Variant override |
 |--------|------|---------|-------------|------------------|
-| `enabled` | `Boolean` | `false` | DEX perturbation switch | ✓ |
-| `intensity` | `String` | `light` | Nops per method: `light` 1-3 / `medium` 3-8 / `heavy` 8-20 | — |
+| `enabled` | `Boolean` | `false` | Deprecated no-op; logs a warning when enabled | ✓ |
+| `intensity` | `String` | `light` | Deprecated no-op; accepted for compatibility | — |
 
 ## `dexControlFlow { }`
 
-Post-R8 control-flow obfuscation (unlike `dexPerturb`'s nop injection, this actually changes the instruction stream):
+Post-R8 control-flow obfuscation (the `dexPerturb` implementation was removed in 1.7.0; this actually changes the instruction stream):
 
 - **L2 instruction substitution**: `add-int` / `sub-int` (23x with dest != first source) become the equivalent `not-int` + `sub/add-int` + `add-int/lit8` triple; `add/sub/xor-int/2addr` become their 23x equivalents.
 - **L1 opaque predicates**: before constants that only write a register, insert an always-true `const/16 v,0; if-eqz v,:live; <dead block>; goto :live`.
@@ -396,6 +395,6 @@ variantConfig {
 | `stringEncrypt` | `enabled` |
 | `assetsProtect` | `enabled` |
 | `assetsEncrypt` | `enabled` |
-| `dexPerturb` | `enabled` |
+| `dexPerturb` | `enabled` (deprecated no-op) |
 | `viewRename` | `enabled` |
 | `verify` | `verifyApkKeep`, `verifyBundleKeep` |

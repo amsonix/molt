@@ -33,7 +33,7 @@ Legend: ✅ available · ❌ not available · — this channel has no such objec
 | View renaming | ✅ | ❌ | ✅ | `viewRename.enabled` (same) |
 | **Resource name obfuscation** | ✅ | ❌ | ✅ | **always on**, no switch |
 | assets protection / encryption | ✅ | ❌ | ✅ | `assetsProtect.enabled` / `assetsEncrypt.enabled` |
-| DEX / class perturbation | ✅ | ❌ | ✅ | `dexPerturb.enabled` (legacy; use `dexControlFlow` for real instruction changes) |
+| DEX / class perturbation | ❌ | ❌ | ❌ | `dexPerturb` implementation removed in 1.7.0; compatibility switch is a no-op. Use `dexControlFlow` for control-flow protection |
 | R8 (shrink + class renaming) | ✅ | ❌ | ✅ | `aarPackage.minifyEnabled` (default false) |
 | **Bundle resource obfuscation** (`resources.arsc`) | ✅ | ❌ | ❌ | an AAR has no arsc |
 

@@ -116,7 +116,7 @@ internal object RawResourceFdScan {
         val from = maxOf(0, index - LOOKBACK)
         for (i in index - 1 downTo from) {
             val instruction = instructions[i]
-            // dexPerturb / R8 可能在 const 与 invoke 之间插 nop；跳过它们，否则窗口全被吃掉。
+            // R8 或其它变换可能在 const 与 invoke 之间插 nop；跳过它们，否则窗口全被吃掉。
             if (instruction.opcode == Opcode.NOP) continue
             if (instruction !is OneRegisterInstruction || instruction.registerA != register) continue
             return when (instruction) {

@@ -17,7 +17,6 @@ import org.objectweb.asm.Opcodes.ACC_PUBLIC
 import org.objectweb.asm.Opcodes.ACC_STATIC
 import org.objectweb.asm.Opcodes.ARETURN
 import org.objectweb.asm.Opcodes.ASM9
-import org.objectweb.asm.Opcodes.NOP
 import org.objectweb.asm.Opcodes.V1_8
 import java.io.File
 import java.nio.file.Files
@@ -46,28 +45,6 @@ class AarClassTransformVisitorsTest {
         val ldcValues = collectLdcStrings(bytes)
         assertTrue("ciphertext should be decryptable by Fog.d", ldcValues.any { fogDecrypt(it) == PLAINTEXT })
         assertTrue(String(bytes, Charsets.ISO_8859_1).contains("shell/fog"))
-    }
-
-    @Test
-    fun injectsDeterministicNops() {
-        val (input, output) = jarWithSecretClass("perturb")
-        AarClassRenamer.rewriteJar(
-            input,
-            output,
-            RenameMapping.fromForward(emptyMap()),
-            perturb = DexPerturbationConfig(seed = 7, intensity = "heavy"),
-        )
-        val nops = countNops(readClass(output, "com/example/Secret.class"))
-        assertTrue("expected nops, got $nops", nops in 8..20)
-
-        val (input2, output2) = jarWithSecretClass("perturb-again")
-        AarClassRenamer.rewriteJar(
-            input2,
-            output2,
-            RenameMapping.fromForward(emptyMap()),
-            perturb = DexPerturbationConfig(seed = 7, intensity = "heavy"),
-        )
-        assertEquals(nops, countNops(readClass(output2, "com/example/Secret.class")))
     }
 
     @Test
@@ -332,23 +309,6 @@ class AarClassTransformVisitorsTest {
         return result
     }
 
-    private fun countNops(bytes: ByteArray): Int {
-        var count = 0
-        ClassReader(bytes).accept(object : ClassVisitor(ASM9) {
-            override fun visitMethod(
-                access: Int,
-                name: String?,
-                descriptor: String?,
-                signature: String?,
-                exceptions: Array<out String?>?,
-            ): MethodVisitor = object : MethodVisitor(ASM9) {
-                override fun visitInsn(opcode: Int) {
-                    if (opcode == NOP) count++
-                }
-            }
-        }, 0)
-        return count
-    }
 
     /** 与 Fog.d 相同的解密逻辑，用于验证密文格式兼容。 */
     private fun fogDecrypt(input: String): String =

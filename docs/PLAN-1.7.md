@@ -58,9 +58,10 @@
     switch-only 方法先降级为 if-eq 链（v0 selector 副本、v1 key 常量、64 块专门预算），再交给
     正式 dispatcher/类型验证；2,009 个原 no-dispatch 方法进入该路径，1,929 个成功。安全口径
     达到 83,118（共享 45,607 + 分区派发 37,511）；sample 的 16-case switch-only 夹具通过。
+  - `dexPerturb` 实现已移除；deprecated `enabled`/`intensity` 保留为 no-op 并告警，sample 构建已验证；P1-4 完成。
   - DEX flatten 产品化：已暴露 `dexControlFlow.flatten`（默认 false，必须 `enabled=true`；内部属性
     `molt.dexControlFlow.flatten` 保留为覆盖）。sample 分别用 `-PflattenDsl` 和内部属性构建，
-    均 23 attempts / 9 flattened；单测 495 通过。仍保持 opt-in，未默认开启。
+    均 23 attempts / 9 flattened；当前单测 490 通过（移除 dexPerturb 注入单测后）。仍保持 opt-in，未默认开启。
   - 未采纳的后续覆盖试验：D2S 把分区回退扩到全部 type-conflict，仅 +2（83,118→83,120），
     且扩大局部 dispatcher 使用，已回退；D2T 把普通块预算 24→48，成功仅 +157
     （83,118→83,275），但新增 3,146 个 type-conflict 和 169 个 type-analysis-failed，
@@ -213,10 +214,11 @@
 - 完成 1.6.0 的 Maven Central / Portal 发布；1.7.0 发版前确认双渠道产物可解析。
 - 统一版本号、CHANGELOG、README、发布说明；确保 1.7.0 的 tag/CI 流程符合既有发布规范。
 
-### P1-4 移除 1.6.0 已 deprecated 的 `dexPerturb`
+### P1-4 移除 1.6.0 已 deprecated 的 `dexPerturb`（已完成，2026-12-17）
 
-- 1.6.0 已明确标为 legacy；1.7.0 **移除实现代码/注入链路**，但**保留 deprecated 的 `dexPerturb` 开关**（至少 `enabled`，为兼容保留 `intensity` 的 DSL 形状；启用时输出 deprecation/无效果告警，不改变产物）。
-- 这是 1.7.0 的 breaking change（行为不再存在），需要写入升级注意和 CHANGELOG。
+- 1.6.0 已明确标为 legacy；1.7.0 已移除实现代码/注入链路，只保留 deprecated 的 `dexPerturb` 开关（`enabled` 和 `intensity`）；启用时输出无效果告警，不改变产物。
+- 这是 1.7.0 的 breaking change（行为不再存在），已写入 CHANGELOG。
+- 验证：删除 DexPerturber 及其 DEX/AAR class 注入路径与单测；兼容开关保留。单测 490 通过；sample 构建输出兼容告警，flatprobe/flatsem 仍通过。
 
 ## 5. P2 / 明确不做
 

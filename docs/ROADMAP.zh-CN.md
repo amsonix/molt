@@ -10,7 +10,7 @@
 | 方向 | 落地 |
 |------|------|
 | assets 文本加密档（声明清单 + FogAssets 解密 + ContentProvider 初始化） | ✅ 已完成（4 个提交迭代）：调用点改写（`open`/`open(String,int)`）、openFd 常量调用自动排除、AAPT no-compress 媒体扩展名意图层排除、加密条目强制 DEFLATED（openFd 遇压缩必抛 IOException 免疫）、构建期告警经 Gradle logger 输出 |
-| DEX nop 扰动（junk nop 注入） | ⚠️ 已实现（`dexPerturb`，seed 派生确定性），但**不改变控制流**——`nop` 不进反编译器 IR，买到的是字节指纹与体积，不是反编译成本。1.6.0 已完成：`dexPerturb` 标记 legacy 并告警，真正的扰动由 `dexControlFlow` 承担（见 releases/1.6.0.md） |
+| DEX nop 扰动（junk nop 注入） | ⚠️ 已实现（`dexPerturb`，seed 派生确定性），但**不改变控制流**——`nop` 不进反编译器 IR，买到的是字节指纹与体积，不是反编译成本。1.6.0 已完成：`dexPerturb` 标记 legacy 并告警，真正的扰动由 `dexControlFlow` 承担；1.7.0 移除实现，只保留 no-op 兼容开关（见 releases/1.6.0.md） |
 | Fog/FogAssets 类名随机化（防自动化提取靶子） | ✅ 已完成（1.2.0）：解密类名由 seed 派生（`fogClassName` / `fogAssetsClassName`），每次构建不同；keep 规则按精确 applicationId 前缀生成 |
 | 字符串加密迁移到 class 层（post-R8 dex 改写 → R8 前 ASM） | ✅ 已完成（1.5.0）：`MoltObfuscateStringEncryptTask` 挂在 `Scope.ALL` class 产物上，新增解密调用参与 R8 的 dex 拆分计算，从架构上避开 65535 method index 上限；post-R8 字符串加密已关闭 |
 

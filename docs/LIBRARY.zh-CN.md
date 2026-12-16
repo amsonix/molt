@@ -462,7 +462,7 @@ mapping 不在 POM 里（classifier 本来就不进 POM），消费方要显式�
 | 能力 | app | library 整包 |
 |---|---|---|
 | Junk / 资源 overlay / keep.xml / Fog | ✅ | ✅ |
-| 字符串加密 / nop 扰动 / assets 保护 | ✅ | ✅ |
+| 字符串加密 / assets 保护 | ✅ | ✅ |
 | 资源名混淆 | ✅（arsc 层） | ✅（名字层 + 指纹） |
 | 组件 / View 改名 | ✅ | ✅ |
 | R8（shrink + 类名） | ✅（AGP） | ✅（molt 调用） |

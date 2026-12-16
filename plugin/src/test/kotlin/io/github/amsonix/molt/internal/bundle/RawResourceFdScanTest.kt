@@ -102,7 +102,7 @@ class RawResourceFdScanTest {
         assertEquals(mapOf(0x7f070004 to 1), ids)
     }
 
-    /** dexPerturb 会在 const 与 invoke 之间插 nop：扫描必须跳过，否则告警静默消失。 */
+    /** 其它变换可能在 const 与 invoke 之间插 nop：扫描必须跳过，否则告警静默消失。 */
     @Test
     fun skipsNopsBetweenConstantAndFdCall() {
         val classDef = classWithFdCall(registerCount = 3) {

@@ -44,7 +44,6 @@ internal object BundleResourceObfuscateEngine {
         val obfuscationMapping: File? = null,
         val assetsProtect: AssetsProtectionConfig? = null,
         val assetsEncrypt: AssetsEncryptConfig? = null,
-        val dexPerturb: DexPerturbationConfig? = null,
         val controlFlow: DexControlFlowConfig? = null,
         /** Android boot jars used by the flatten type analysis. */
         val androidBootClasspath: List<File> = emptyList(),
@@ -144,7 +143,6 @@ internal object BundleResourceObfuscateEngine {
             projectPackagePrefixes = config.projectPackagePrefixes,
             excludeResXmlEntryPatterns = config.excludeResXmlEntryPatterns,
             stringEncrypt = config.stringEncrypt,
-            dexPerturb = config.dexPerturb,
             controlFlow = config.controlFlow,
             androidBootClasspath = config.androidBootClasspath,
             assetsEncrypt = config.assetsEncrypt,
@@ -155,7 +153,6 @@ internal object BundleResourceObfuscateEngine {
         val dexWorkNeeded = postR8Config.componentMapping != null ||
             postR8Config.viewMapping != null ||
             postR8Config.stringEncrypt != null ||
-            config.dexPerturb != null ||
             postR8Config.controlFlow != null ||
             config.assetsEncrypt != null
         // baseline profile 重编仅改名有意义（字符串加密不改变类名，空映射重编会让 profile 静默失效）。

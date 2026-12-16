@@ -107,8 +107,6 @@ internal object MoltObfuscateAarPackageWiring {
             fogDescriptor.set(
                 io.github.amsonix.molt.internal.transform.StringEncryptor.fogDescriptor(namespace, seed),
             )
-            dexPerturbEnabled.set(extension.dexPerturb.enabled)
-            dexPerturbIntensity.set(extension.dexPerturb.intensity)
             assetsProtectEnabled.set(settings.assetsProtectEnabled)
             assetsProtectFilePatterns.set(extension.assetsProtect.filePatterns)
             assetsProtectJunkFileCount.set(extension.assetsProtect.junkFileCount)

@@ -52,47 +52,6 @@ final class DexBinaryPatchWriter {
             byte[] input,
             RenameMapping mapping,
             Set<String> publicClassDescriptors,
-            DexPerturbationConfig dexPerturb
-    ) throws IOException {
-        return patch(input, mapping, publicClassDescriptors, dexPerturb, null, null);
-    }
-
-    static byte[] patch(
-            byte[] input,
-            RenameMapping mapping,
-            Set<String> publicClassDescriptors,
-            DexPerturbationConfig dexPerturb,
-            AssetsEncryptConfig assetsEncrypt,
-            BuildLog log
-    ) throws IOException {
-        return patch(
-                input,
-                mapping,
-                publicClassDescriptors,
-                dexPerturb,
-                assetsEncrypt,
-                null,
-                log
-        );
-    }
-
-    static byte[] patch(
-            byte[] input,
-            RenameMapping mapping,
-            Set<String> publicClassDescriptors,
-            DexPerturbationConfig dexPerturb,
-            AssetsEncryptConfig assetsEncrypt,
-            DexControlFlowConfig controlFlow,
-            BuildLog log
-    ) throws IOException {
-        return patch(input, mapping, publicClassDescriptors, dexPerturb, assetsEncrypt, controlFlow, log, null);
-    }
-
-    static byte[] patch(
-            byte[] input,
-            RenameMapping mapping,
-            Set<String> publicClassDescriptors,
-            DexPerturbationConfig dexPerturb,
             AssetsEncryptConfig assetsEncrypt,
             DexControlFlowConfig controlFlow,
             BuildLog log,
@@ -100,7 +59,6 @@ final class DexBinaryPatchWriter {
     ) throws IOException {
         if (mapping.entries().isEmpty()
                 && publicClassDescriptors.isEmpty()
-                && dexPerturb == null
                 && assetsEncrypt == null
                 && controlFlow == null) {
             return input;
@@ -111,7 +69,6 @@ final class DexBinaryPatchWriter {
         if (!anyTypeNeedsRewrite(dexFile, typeRewriter)
                 && !containsClassToPublicize(dexFile, publicClassDescriptors)
                 && !containsAssetsEncryptableClass(dexFile, assetsEncrypt)
-                && dexPerturb == null
                 && controlFlow == null) {
             return input;
         }
@@ -157,10 +114,6 @@ final class DexBinaryPatchWriter {
             }
         }
         for (ClassDef rewritten : renamedClasses) {
-            // dexPerturb 对任意类安全（nop 无副作用），不依赖 stringConfig——单独开启也能生效。
-            if (dexPerturb != null) {
-                rewritten = DexPerturber.INSTANCE.rewriteClass(rewritten, dexPerturb);
-            }
             if (assetsEncrypt != null) {
                 rewritten = DexAssetEncryptor.INSTANCE.rewriteClass(rewritten, assetsEncrypt);
             }

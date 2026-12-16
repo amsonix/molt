@@ -10,7 +10,6 @@ internal data class ResolvedVariantSettings(
     val viewRenameEnabled: Boolean,
     val stringEncryptEnabled: Boolean,
     val assetsProtectEnabled: Boolean,
-    val dexPerturbEnabled: Boolean,
     val assetsEncryptEnabled: Boolean,
 )
 
@@ -27,7 +26,6 @@ internal object VariantSettingsResolver {
         globalViewRenameEnabled: Boolean,
         globalStringEncryptEnabled: Boolean,
         globalAssetsProtectEnabled: Boolean,
-        globalDexPerturbEnabled: Boolean,
         globalAssetsEncryptEnabled: Boolean,
         variantResourceObfuscateEnabled: Boolean? = null,
         variantVerifyApkKeep: Boolean? = null,
@@ -38,7 +36,6 @@ internal object VariantSettingsResolver {
         variantViewRenameEnabled: Boolean? = null,
         variantStringEncryptEnabled: Boolean? = null,
         variantAssetsProtectEnabled: Boolean? = null,
-        variantDexPerturbEnabled: Boolean? = null,
         variantAssetsEncryptEnabled: Boolean? = null,
     ): ResolvedVariantSettings = ResolvedVariantSettings(
         resourceObfuscateEnabled = variantResourceObfuscateEnabled ?: globalResourceObfuscateEnabled,
@@ -51,7 +48,6 @@ internal object VariantSettingsResolver {
         viewRenameEnabled = variantViewRenameEnabled ?: globalViewRenameEnabled,
         stringEncryptEnabled = variantStringEncryptEnabled ?: globalStringEncryptEnabled,
         assetsProtectEnabled = variantAssetsProtectEnabled ?: globalAssetsProtectEnabled,
-        dexPerturbEnabled = variantDexPerturbEnabled ?: globalDexPerturbEnabled,
         assetsEncryptEnabled = variantAssetsEncryptEnabled ?: globalAssetsEncryptEnabled,
     )
 }

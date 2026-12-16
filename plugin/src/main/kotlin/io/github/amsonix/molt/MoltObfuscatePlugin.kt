@@ -327,13 +327,17 @@ class MoltObfuscatePlugin : Plugin<Project> {
         )
     }
 
-    /** `dexPerturb` 1.6 起 legacy：开启时提示迁移到 `dexControlFlow`（不改变行为）。 */
+    /** `dexPerturb` implementation was removed in 1.7.0; the compatibility switches are no-ops. */
     @Suppress("DEPRECATION")
     private fun warnDeprecatedDexPerturb(project: Project, extension: MoltObfuscateExtension) {
-        if (!extension.dexPerturb.enabled.getOrElse(false)) return
+        val globalEnabled = extension.dexPerturb.enabled.getOrElse(false)
+        val variantEnabled = extension.variantConfig.any {
+            it.dexPerturb.enabled.getOrElse(false)
+        }
+        if (!globalEnabled && !variantEnabled) return
         project.logger.warn(
-            "molt: ${project.path} 的 dexPerturb 已标记为 legacy：它只注入 nop，不改变控制流、" +
-                "也不进入反编译器 IR；请改用 dexControlFlow。该选项将在后续版本移除。",
+            "molt: ${project.path} 的 dexPerturb 在 1.7.0 已移除实现；enabled/intensity 仅为兼容保留，" +
+                "不改变产物、不进入反编译器 IR；请改用 dexControlFlow。",
         )
     }
 

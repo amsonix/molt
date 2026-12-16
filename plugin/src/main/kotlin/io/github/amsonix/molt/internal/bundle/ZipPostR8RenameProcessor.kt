@@ -36,8 +36,6 @@ internal object ZipPostR8RenameProcessor {
         val excludeResXmlEntryPatterns: List<String> = emptyList(),
         /** post-R8 DEX 字符串加密；null = 关闭。 */
         val stringEncrypt: StringEncryptionConfig? = null,
-        /** post-R8 DEX 垃圾指令注入；null = 关闭。 */
-        val dexPerturb: DexPerturbationConfig? = null,
         /** post-R8 控制流混淆（指令替换 + 不透明谓词）；null = 关闭。 */
         val controlFlow: DexControlFlowConfig? = null,
         /** Android boot jars (android.jar etc.) used to resolve framework reference hierarchy. */
@@ -79,10 +77,9 @@ internal object ZipPostR8RenameProcessor {
         val dexMapping = mergeDexMapping(componentMapping, viewMapping)
         val resourceXmlMapping = mergeDexMapping(componentMapping, viewMapping)
         val stringEncrypt = config.stringEncrypt
-        val dexPerturb = config.dexPerturb
         val assetsEncrypt = config.assetsEncrypt
         val dexWorkEnabled = dexMapping != null || stringEncrypt != null ||
-            dexPerturb != null || assetsEncrypt != null || config.controlFlow != null
+            assetsEncrypt != null || config.controlFlow != null
 
         if (!dexWorkEnabled && componentMapping == null && viewMapping == null) {
             input.copyTo(output, overwrite = true)
@@ -147,7 +144,6 @@ internal object ZipPostR8RenameProcessor {
                     dexMapping ?: RenameMapping.fromForward(emptyMap()),
                     dexRewritePlan,
                     stringEncrypt,
-                    config.dexPerturb,
                     config.assetsEncrypt,
                     config.controlFlow,
                     buildLogOf(info = config.onInfo, warn = config.onWarning),

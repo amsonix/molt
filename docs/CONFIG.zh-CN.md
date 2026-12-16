@@ -167,21 +167,20 @@ APK/AAB transform 末尾固定执行、只告警/写报告，不改变产物：
 - `native-scan.txt`：扫描 `lib/**/*.so` / `base/lib/**/*.so` 的可打印字符串，命中 URL、`api_key`、`secret`、Bearer token 时 warn。
 - `integrity-report.txt`：用 SDK `apksigner verify --print-certs` 验证签名并记录证书 SHA-256；配合 `expectedCertificateSha256` 可钉死证书。
 
-## `dexPerturb { }`（legacy，已废弃）
+## `dexPerturb { }`（1.7.0 已移除实现）
 
-> **1.6 起标记为 legacy，将在后续版本移除。** 它只在方法体注入 `nop`：不改变控制流，也不进入
-> 反编译器 IR（jadx 输出与未注入一致）；需要反编译阻力请改用 `dexControlFlow`。
-
-R8 完成后对 DEX 做控制流扰动：向工程包类（与字符串加密同集合）的方法体注入 `nop` 垃圾指令，共用 dexlib2 重建（偏移自动修正）。seed 确定性——每构建不同；零运行时行为影响（nop 无副作用）。
+> **nop 注入实现已在 1.7.0 移除。** deprecated 的 `dexPerturb` 开关仅为源码兼容保留：
+> 设置 `enabled` 会输出告警，产物不变；`intensity` 只为兼容接受，不再生效（1.6 取值为
+> `light`/`medium`/`heavy`）。需要反编译阻力请改用 `dexControlFlow`。
 
 | 选项 | 类型 | 默认值 | 说明 | variant 可覆盖 |
 |------|------|--------|------|----------------|
-| `enabled` | `Boolean` | `false` | DEX 扰动开关 | ✓ |
-| `intensity` | `String` | `light` | 每方法 nop 数：`light` 1-3 / `medium` 3-8 / `heavy` 8-20 | — |
+| `enabled` | `Boolean` | `false` | deprecated no-op；开启时告警 | ✓ |
+| `intensity` | `String` | `light` | deprecated no-op；仅为兼容接受 | — |
 
 ## `dexControlFlow { }`
 
-R8 完成后对 DEX 做控制流混淆（与 `dexPerturb` 的 nop 注入不同，这里真正改变指令序列）：
+R8 完成后对 DEX 做控制流混淆（`dexPerturb` 的实现已在 1.7.0 移除，这里真正改变指令序列）：
 
 - **L2 指令替换**：`add-int` / `sub-int`（23x，且目标 ≠ 第一个源）→ `not-int` + `sub/add-int` + `add-int/lit8` 三条等价指令；`add/sub/xor-int/2addr` → 同语义的 23x 形态。
 - **L1 不透明谓词**：在「只写不读」的常量指令前插入恒真的 `const/16 v,0; if-eqz v,:live; <死分支>; goto :live`，不改变任何结果。
@@ -377,6 +376,6 @@ variantConfig {
 | `stringEncrypt` | `enabled` |
 | `assetsProtect` | `enabled` |
 | `assetsEncrypt` | `enabled` |
-| `dexPerturb` | `enabled` |
+| `dexPerturb` | `enabled`（deprecated no-op） |
 | `viewRename` | `enabled` |
 | `verify` | `verifyApkKeep`, `verifyBundleKeep` |

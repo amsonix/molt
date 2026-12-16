@@ -182,14 +182,13 @@ abstract class MoltObfuscateExtension @Inject constructor(
         project.objects.newInstance(AssetsProtectExtension::class.java)
 
     /**
-     * post-R8 DEX 控制流扰动（垃圾指令注入，seed 确定性）。
+     * deprecated post-R8 DEX 扰动兼容 DSL。
      *
-     * **1.6 起 legacy / deprecated**：`nop` 不改变控制流、也不进反编译器 IR；请改用
-     * [dexControlFlow]。保留一个版本仅为迁移，之后移除。
+     * **1.6 起 legacy / deprecated；1.7.0 已移除实现**：`enabled`/`intensity` 仅为兼容
+     * 保留，不改变产物、不进入反编译器 IR；请改用 [dexControlFlow]。
      */
     @Deprecated(
-        "dexPerturb 只是 nop 扰动（不改变控制流、不加反编译成本）；请改用 dexControlFlow。" +
-            "该选项将在后续版本移除。",
+        "dexPerturb 的实现已在 1.7.0 移除；enabled/intensity 仅为兼容保留且不改变产物，请改用 dexControlFlow。",
     )
     val dexPerturb: DexPerturbExtension =
         project.objects.newInstance(DexPerturbExtension::class.java)
@@ -305,7 +304,7 @@ abstract class MoltObfuscateVariantConfig @Inject constructor(
     val assetsProtect: AssetsProtectVariantOverrideExtension =
         objects.newInstance(AssetsProtectVariantOverrideExtension::class.java)
 
-    @Deprecated("dexPerturb 已标记为 legacy；请改用 dexControlFlow。")
+    @Deprecated("dexPerturb 的实现已在 1.7.0 移除；请改用 dexControlFlow。")
     val dexPerturb: DexPerturbVariantOverrideExtension =
         objects.newInstance(DexPerturbVariantOverrideExtension::class.java)
 
@@ -460,22 +459,22 @@ abstract class AssetsProtectVariantOverrideExtension @Inject constructor(
     val enabled: Property<Boolean> = project.objects.property(Boolean::class.java)
 }
 
-/** post-R8 DEX 控制流扰动 DSL。 */
-@Deprecated("dexPerturb 只是 nop 扰动；请改用 dexControlFlow。")
+/** deprecated post-R8 DEX 扰动 DSL；1.7.0 起实现已移除，字段仅为兼容保留且 no-op。 */
+@Deprecated("dexPerturb 的实现已在 1.7.0 移除；请改用 dexControlFlow。")
 abstract class DexPerturbExtension @Inject constructor(
     private val project: org.gradle.api.Project,
 ) {
-    /** 总开关；默认 false。 */
+    /** 兼容保留；1.7.0 起 no-op。 */
     val enabled: Property<Boolean> = project.objects.property(Boolean::class.java).convention(false)
 
-    /** 注入量级：`light`（每方法 1-3 条）/ `medium`（3-8）/ `heavy`（8-20）。 */
+    /** 兼容保留；1.7.0 起 no-op（历史取值：`light` / `medium` / `heavy`）。 */
     val intensity: Property<String> = project.objects.property(String::class.java).convention("light")
 }
 
 /**
  * post-R8 控制流混淆（P1）：L2 指令替换 + L1 不透明谓词。
  *
- * 与 `dexPerturb`（nop 注入）不同，这里真正改变指令序列与分支结构：
+ * 与已在 1.7.0 移除实现的 `dexPerturb` 不同，这里真正改变指令序列与分支结构：
  * - `light`：每方法 1 个不透明谓词点、约一半的 `add-int`/`sub-int` 被替换
  * - `full`：每方法最多 3 个谓词点、全部可替换算术指令
  *
@@ -570,7 +569,7 @@ abstract class CffExtension @Inject constructor(
         project.objects.property(Int::class.java).convention(500)
 }
 
-@Deprecated("dexPerturb 已标记为 legacy；请改用 dexControlFlow。")
+@Deprecated("dexPerturb 的实现已在 1.7.0 移除；请改用 dexControlFlow。")
 abstract class DexPerturbVariantOverrideExtension @Inject constructor(
     private val project: org.gradle.api.Project,
 ) {
@@ -806,7 +805,6 @@ internal fun MoltObfuscateExtension.resolveVariantSettings(
         globalViewRenameEnabled = viewRename.enabled.get(),
         globalStringEncryptEnabled = stringEncrypt.enabled.get(),
         globalAssetsProtectEnabled = assetsProtect.enabled.get(),
-        globalDexPerturbEnabled = dexPerturb.enabled.get(),
         globalAssetsEncryptEnabled = assetsEncrypt.enabled.get(),
         variantResourceObfuscateEnabled = override?.resourceObfuscate?.enabled?.optional(),
         variantVerifyApkKeep = override?.verify?.verifyApkKeep?.optional(),
@@ -817,7 +815,6 @@ internal fun MoltObfuscateExtension.resolveVariantSettings(
         variantViewRenameEnabled = override?.viewRename?.enabled?.optional(),
         variantStringEncryptEnabled = override?.stringEncrypt?.enabled?.optional(),
         variantAssetsProtectEnabled = override?.assetsProtect?.enabled?.optional(),
-        variantDexPerturbEnabled = override?.dexPerturb?.enabled?.optional(),
         variantAssetsEncryptEnabled = override?.assetsEncrypt?.enabled?.optional(),
     )
 }

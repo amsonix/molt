@@ -32,7 +32,7 @@
 | Component 改类名 | 将四大组件完整类名映射为随机短名（如 `SplashActivity` → `e3.gj1`），改写 DEX / Manifest |
 | View 改类名 | 替换 layout 中自定义 View 的完整类名 |
 | 字符串加密 | class 文件阶段（R8 之前）ASM 改写：`LDC` 字符串 → ChaCha20 密文 + `Fog.d(...)` 解密；`static final String` 走 ConstantValue 通道；工程包内；128-bit 主密钥默认每次构建随机、`stringEncrypt.key` 可固定；每类一份 key，主密钥不进 dex；per-site 可选；dex 拆分交给 R8 |
-| DEX nop 扰动（legacy） | 向方法体注入确定性 `nop`（`dexPerturb`，light/medium/heavy），改变字节指纹与 dex 体积；**不改变控制流**，不增加反编译成本；1.6 起标记为 legacy，改用 `dexControlFlow` |
+| DEX nop 扰动（已移除） | 1.7.0 移除了 1.6 的 `dexPerturb` nop 注入实现；deprecated 的 `enabled`/`intensity` 仅为兼容保留，设置时告警且不改变产物；请改用 `dexControlFlow` |
 | 控制流混淆 | R8 后真正的指令序列改写：`add/sub-int` 等价三元组、`2addr` → 23x、常量前恒真谓词 + 死块（`dexControlFlow`，light/full，默认关，可按方法正则排除） |
 | 控制流平坦化 | class 文件阶段（R8 前）块级状态机（`cff`，opt-in 默认关；自动 keep、循环默认处理 `skipLoops=false`、上限 1000 指令/100 块、构建期输出候选/跳过原因） |
 | DEX 层基本块平坦化（opt-in） | R8 后共享 dispatcher 平坦化，并在类型验证拒绝时回退到保留前驱类型的后继集合分组 dispatcher；通过 `dexControlFlow { enabled.set(true); flatten.set(true) }` 开启（默认关；保留内部属性 `-Pmolt.dexControlFlow.flatten=true` 作为 CI 覆盖）。D1 安全切片与 D2 覆盖（普通 throw + try/catch + monitor + 保留直接 case 边的 packed/sparse switch（及 switch-only 降级）+ fill-array-data + 完整 Android 框架/基础类层次 + 已解析引用混用 + 条件化类型族守卫 + 分区派发回退）已通过真实工程 full-feature APK 冷启动/首屏与全类 ART verify；保守准入仍限制覆盖；见 [docs/design/DEX-FLATTEN.md](docs/design/DEX-FLATTEN.md) |

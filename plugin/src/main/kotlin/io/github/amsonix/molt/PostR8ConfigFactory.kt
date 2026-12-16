@@ -2,7 +2,6 @@ package io.github.amsonix.molt
 
 import io.github.amsonix.molt.internal.bundle.AssetsEncryptConfig
 import io.github.amsonix.molt.internal.bundle.DexControlFlowConfig
-import io.github.amsonix.molt.internal.bundle.DexPerturbationConfig
 import io.github.amsonix.molt.internal.bundle.ZipPostR8RenameProcessor
 import io.github.amsonix.molt.internal.mapping.R8MappingAliasExpander
 import io.github.amsonix.molt.internal.rename.RenameMapping
@@ -32,8 +31,6 @@ internal data class PostR8ConfigInputs(
     val stringEncryptExcludePatterns: ListProperty<String>,
     val stringEncryptKeepStrings: ListProperty<String>,
     val fogDescriptor: Property<String>,
-    val dexPerturbEnabled: Property<Boolean>,
-    val dexPerturbIntensity: Property<String>,
     val controlFlowEnabled: Property<Boolean>,
     val controlFlowIntensity: Property<String>,
     val controlFlowPredicateTier: Property<String>,
@@ -78,7 +75,6 @@ internal object PostR8ConfigFactory {
             // 字符串加密已迁移到 class 层（MoltObfuscateStringEncryptTask，R8 前），
             // post-R8 阶段不再加密，避免双重加密 + 规避 dex method_ids 65535 溢出。
             stringEncrypt = null,
-            dexPerturb = buildDexPerturbConfig(inputs, seed),
             controlFlow = buildControlFlowConfig(inputs, seed),
             androidBootClasspath = inputs.androidBootClasspath.files.toList(),
             assetsEncrypt = assetsEncryptConfig(inputs, seed),
@@ -104,11 +100,6 @@ internal object PostR8ConfigFactory {
             fogAssetsDescriptor = inputs.fogAssetsDescriptor.get(),
             rawAssetsHelper = inputs.rawAssetsHelperDescriptor.orNull,
         )
-    }
-
-    private fun buildDexPerturbConfig(inputs: PostR8ConfigInputs, seed: Int): DexPerturbationConfig? {
-        if (!inputs.dexPerturbEnabled.get()) return null
-        return DexPerturbationConfig(seed = seed, intensity = inputs.dexPerturbIntensity.get())
     }
 
     private fun buildControlFlowConfig(inputs: PostR8ConfigInputs, seed: Int): DexControlFlowConfig? {

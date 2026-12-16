@@ -19,7 +19,6 @@ class VariantSettingsResolverTest {
             globalViewRenameEnabled = false,
             globalStringEncryptEnabled = true,
             globalAssetsProtectEnabled = false,
-            globalDexPerturbEnabled = false,
             globalAssetsEncryptEnabled = false,
         )
         assertTrue(resolved.resourceObfuscateEnabled)
@@ -42,7 +41,6 @@ class VariantSettingsResolverTest {
             globalViewRenameEnabled = true,
             globalStringEncryptEnabled = true,
             globalAssetsProtectEnabled = true,
-            globalDexPerturbEnabled = true,
             globalAssetsEncryptEnabled = true,
             variantResourceObfuscateEnabled = false,
             variantVerifyApkKeep = false,
@@ -51,7 +49,6 @@ class VariantSettingsResolverTest {
             variantViewRenameEnabled = false,
             variantStringEncryptEnabled = false,
             variantAssetsProtectEnabled = false,
-            variantDexPerturbEnabled = false,
             variantAssetsEncryptEnabled = false,
         )
         assertFalse(resolved.resourceObfuscateEnabled)

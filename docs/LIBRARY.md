@@ -464,7 +464,7 @@ Setting it has no effect and only warns. Resource name obfuscation now happens a
 | Capability | app | library whole package |
 |---|---|---|
 | Junk / resource overlay / keep.xml / Fog | ✅ | ✅ |
-| String encryption / nop perturbation / assets protection | ✅ | ✅ |
+| String encryption / assets protection | ✅ | ✅ |
 | Resource name obfuscation | ✅ (arsc level) | ✅ (name level + fingerprint) |
 | Component / View renaming | ✅ | ✅ |
 | R8 (shrink + rename) | ✅ (AGP) | ✅ (invoked by molt) |

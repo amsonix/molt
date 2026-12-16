@@ -7,7 +7,6 @@ import io.github.amsonix.molt.internal.bundle.warnIfClassStringEncryptionLeaks
 import io.github.amsonix.molt.internal.bundle.AssetsEncryptConfig
 import io.github.amsonix.molt.internal.bundle.AssetsProtectionConfig
 import io.github.amsonix.molt.internal.bundle.AssetsProtectionEngine
-import io.github.amsonix.molt.internal.bundle.DexPerturbationConfig
 import io.github.amsonix.molt.internal.transform.StringEncryptor
 import io.github.amsonix.molt.internal.transform.StringEncryptionConfig
 import io.github.amsonix.molt.internal.transform.StringEncryptConfigFactory
@@ -146,12 +145,6 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
 
     @get:Input
     abstract val fogDescriptor: Property<String>
-
-    @get:Input
-    abstract val dexPerturbEnabled: Property<Boolean>
-
-    @get:Input
-    abstract val dexPerturbIntensity: Property<String>
 
     @get:Input
     abstract val assetsProtectEnabled: Property<Boolean>
@@ -795,11 +788,6 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         } else {
             null
         }
-        val perturbConfig = if (dexPerturbEnabled.get()) {
-            DexPerturbationConfig(seed.get(), dexPerturbIntensity.get())
-        } else {
-            null
-        }
         // 只有合并包里确实存在入口的 FogAssets 类时才改写调用点，否则会引用到不存在的类。
         val assetsCallSite = if (assetsEncryptEnabled.get() &&
             assetsEncryptFilePatterns.get().isNotEmpty() &&
@@ -811,7 +799,7 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
         }
         val hasCodeMapping = codeMapping != null && codeMapping.entries().isNotEmpty()
         if (fieldMapping.isEmpty() && !hasCodeMapping && encryptConfig == null &&
-            perturbConfig == null && assetsCallSite == null
+            assetsCallSite == null
         ) {
             return null
         }
@@ -830,7 +818,6 @@ abstract class MoltObfuscateAarPackageTask : DefaultTask() {
             codeMapping ?: RenameMapping.fromForward(emptyMap()),
             fieldMapping,
             encryptConfig,
-            perturbConfig,
             assetsCallSite,
         )
         val temp = File(workDir, "aar-with-renamed-classes.aar")

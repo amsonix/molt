@@ -50,7 +50,7 @@ Preset = 在 `AgpTestFixture.writeFixture` 之上的 **声明式覆盖**（`Feat
 | `rename-full` | rename 全开（同 apk-rename/aab-rename 探针） | DEX + layout + mapping |
 | `string-fog-assets` | `stringEncrypt=true` + `assetsProtect=true`（F16/F17） | DEX 明文残留 0、Fog 类存在、assets JSON 假字段 |
 | `assets-encrypt` | `assetsEncrypt{ filePatterns }` + marker 明文（F20 APK/AAB） | 命中文件密文、AssetManager 调用点改写、运行时解密 |
-| `dex-perturb` | `dexPerturb{ intensity }`（F21） | 方法体 nop 注入、seed 确定性 |
+| `dex-perturb` | deprecated `dexPerturb{ enabled; intensity }`（F21） | 1.7.0 起 no-op：构建告警、产物可构建；不再注入 nop |
 
 ## 功能矩阵（`tools/feature-probe-matrix.txt`）
 

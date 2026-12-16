@@ -68,7 +68,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **G39** | 密钥模型（1.6 P0+P1；per-site 可选） | `stringEncrypt.key` 未设时随机 128-bit 并告警；显式 key 可复现；Fog 源码无 A/B/C/KEY；每类 key = KDF(主密钥, 类名)，主密钥不入 dex；`perSitePatterns` 给站点独立 key（sample `PerSiteFixture` + 真机 `perseite=ok`；AAR/JAR 也有夹具）；`-PnoSampleKey` 回归验证未设置告警 | **S 类·半自动**（日志/源码检查 + 单测） | sample 构建日志 + `StringFogStrengthTest` |
 | **G40** | 输出 DEX 结构重解析校验（1.6） | 构建日志 `DEX 结构校验通过（N 个方法）`；寄存器越界/分支目标/payload/try/handler 结构错误抛异常；`DexStructureVerifierTest` 4 例；AGP 矩阵每档 `smoke_1_6StringEncryptionAgainstConfiguredAgp` 断言该日志 | **A 类·自动** | sample 构建日志 + `:plugin:test` + AGP 矩阵 |
 | **G41** | 栈还原任务（1.6） | app：`retrace<Variant>DexStackTrace` 用 `sample/retrace-probe.txt` 断言 `ShapeFixture` 内联帧；AAR package：`retrace<Variant>AarStackTrace` 用 `sample/library-retrace-probe.txt` 断言被改名方法 `a` 还原为 `readStyleable` | **A 类·自动** | `regression.sh` |
-| **G42** | `dexPerturb` legacy（1.6） | 开启时构建日志有 legacy 告警（nop 不改控制流/不进 IR，建议 `dexControlFlow`）；行为保留一个版本 | **A 类·自动** | sample 构建日志 |
+| **G42** | `dexPerturb` 兼容开关（1.6；1.7.0 移除实现） | 1.6 开启时构建日志有 legacy 告警并保留 nop 注入一个版本；1.7.0 移除实现，deprecated `enabled`/`intensity` 仅为兼容，开启时告警且产物不变 | **A 类·自动** | sample 构建日志 |
 | **G43** | 门禁真实泄漏/通道失效（1.6） | `-PleakProbe` 造真实明文残留：`gate=fail`、`status=PASS_WITH_WARNINGS`、`leaked>0`（按设计只告警）；`-PleakGateEmpty` 造空清单：`gate=fail` 构建失败并写 `status=FAIL`，`gate=warn` 构建成功写 `PASS_WITH_WARNINGS`；`off` 跳过 | **A 类·自动** | `regression.sh`（见 §1.3.1） |
 
 **运行入口（本地一条命令）**：
@@ -214,7 +214,7 @@ cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity
 cd sample
 ./gradlew :app:assembleRelease --rerun-tasks
 # 期望日志：运行时按名查找的资源 …；DEX 结构校验通过（N 个方法）；
-#           dexPerturb 已标记为 legacy（sample 开着它）
+#           dexPerturb 兼容弃用开关（sample 开着它；1.7.0 起 no-op）
 # G38 报告：app/build/intermediates/molt-strenc/<variant>/string-gate-report.txt
 # G39：stringEncrypt.key 未设置时出现随机 key 告警；显式设置后消失
 

@@ -1,7 +1,5 @@
 package io.github.amsonix.molt.internal.transform
 
-import io.github.amsonix.molt.internal.bundle.DexPerturbationConfig
-import io.github.amsonix.molt.internal.util.SeedRandom
 import org.objectweb.asm.ClassVisitor
 import org.objectweb.asm.FieldVisitor
 import org.objectweb.asm.MethodVisitor
@@ -261,35 +259,6 @@ internal class StringEncryptVisitor(
     }
 }
 
-/**
- * class 文件层的控制流扰动：在方法入口插入 seed 派生的 nop。
- * nop 无副作用、不改栈，放在入口对栈帧/分支偏移均安全；数量与 DEX 通道同一档位。
- */
-internal class PerturbVisitor(
-    delegate: ClassVisitor,
-    private val config: DexPerturbationConfig,
-    private val className: String,
-) : ClassVisitor(ASM9, delegate) {
-
-    override fun visitMethod(
-        access: Int,
-        name: String?,
-        descriptor: String?,
-        signature: String?,
-        exceptions: Array<out String?>?,
-    ): MethodVisitor? {
-        val mv = super.visitMethod(access, name, descriptor, signature, exceptions) ?: return null
-        if (access and (ACC_ABSTRACT or ACC_NATIVE) != 0) return mv
-        return object : MethodVisitor(ASM9, mv) {
-            override fun visitCode() {
-                super.visitCode()
-                val random = SeedRandom.create(config.seed, "aar-perturb-$className-$name-$descriptor")
-                repeat(config.nopRange.randomFor(random)) { super.visitInsn(NOP) }
-            }
-        }
-    }
-}
-
 /** class 文件层的 assets 调用点改写：`AssetManager.open(...)` -> `FogAssets.open(...)`。 */
 internal data class AarAssetsCallSiteConfig(val fogAssetsDescriptor: String)
 
@@ -363,6 +332,3 @@ internal class AssetsCallSiteVisitor(
         )
     }
 }
-
-private fun IntRange.randomFor(random: java.util.Random): Int =
-    if (isEmpty()) first else first + random.nextInt(last - first + 1)

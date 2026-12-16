@@ -2,6 +2,12 @@
 
 ## 1.7.0 (unreleased)
 
+### Breaking
+
+- **`dexPerturb` implementation removed.** The deprecated `dexPerturb { enabled; intensity }`
+  DSL switches remain for compatibility and warn when enabled, but no longer inject instructions
+  and leave artifacts unchanged. Use `dexControlFlow` for actual control-flow protection.
+
 ### Added
 
 - **DEX flatten is now exposed through the DSL**: `dexControlFlow { enabled.set(true); flatten.set(true) }`.

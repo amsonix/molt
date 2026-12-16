@@ -68,7 +68,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **G39** | Key model (1.6 P0+P1; optional per-site) | `stringEncrypt.key` unset → random 128-bit with warning; explicit key reproducible; Fog source has no A/B/C/KEY; per-class key = KDF(master key, class), master key never in dex; `perSitePatterns` gives each site its own key (sample `PerSiteFixture` + device `perseite=ok`; AAR/JAR fixtures too); `-PnoSampleKey` regression asserts the unset-key warning | **S · semi-auto** (logs/source inspection + unit) | sample build log + `StringFogStrengthTest` |
 | **G40** | Output DEX structural re-parse verification (1.6) | Build log `DEX 结构校验通过（N 个方法）`; structural errors (registers, branch targets, payload, try/handler) throw; `DexStructureVerifierTest` (4); each AGP matrix row's `smoke_1_6StringEncryptionAgainstConfiguredAgp` asserts this log | **A · auto** | sample build log + `:plugin:test` + AGP matrix |
 | **G41** | Retrace task (1.6) | app: `retrace<Variant>DexStackTrace` asserts the inlined `ShapeFixture` frame via `sample/retrace-probe.txt`; AAR package: `retrace<Variant>AarStackTrace` asserts the renamed method `a` maps back to `readStyleable` via `sample/library-retrace-probe.txt` | **A · auto** | `regression.sh` |
-| **G42** | `dexPerturb` legacy (1.6) | Enabling it logs a legacy warning (nop changes no control flow/IR; use `dexControlFlow`); behavior kept for one release | **A · auto** | sample build log |
+| **G42** | `dexPerturb` compatibility (1.6; removed in 1.7.0) | 1.6 logged a legacy warning and kept nop injection for one release. 1.7.0 removes the implementation: deprecated `enabled`/`intensity` switch only, warning on enable, artifact unchanged | **A · auto** | sample build log |
 | **G43** | Gate real leak / channel failure (1.6) | `-PleakProbe` makes a real plaintext leak: `gate=fail`, `status=PASS_WITH_WARNINGS`, `leaked>0` (warn-only by design); `-PleakGateEmpty` emits empty manifest: `gate=fail` fails the build with `status=FAIL`, `gate=warn` succeeds with `PASS_WITH_WARNINGS`; `off` skips | **A · auto** | `regression.sh` (see §1.3.1) |
 
 ```bash
@@ -201,7 +201,7 @@ cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity
 cd sample
 ./gradlew :app:assembleRelease --rerun-tasks
 # expect log lines: 运行时按名查找的资源 …; DEX 结构校验通过（N 个方法）;
-#                   dexPerturb 已标记为 legacy (sample enables it)
+#                   dexPerturb 的兼容弃用开关（sample enables it; no-op since 1.7.0）
 # G38 report: app/build/intermediates/molt-strenc/<variant>/string-gate-report.txt
 # G39: a random-key warning when stringEncrypt.key is unset; gone when set explicitly
 

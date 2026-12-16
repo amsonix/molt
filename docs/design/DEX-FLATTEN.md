@@ -587,7 +587,7 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
 
 ### 单元测试
 
-- 当前：**495 通过 / 0 失败 / 14 skipped**。
+- 当前：**490 通过 / 0 失败 / 14 skipped**。
 - 覆盖：ART merge table 安装与补丁；原方法↔候选的寄存器平移/读写类型比较；
   `const/high16` 扩容；21lh/22x/45cc/4rcc；空寄存器/参数/宽高半安全；dispatcher 目标过滤；
   GOTO 起始块的语义解释器回归；长 dispatcher 自动加宽回归；普通 throw 形态；try/catch 异常表

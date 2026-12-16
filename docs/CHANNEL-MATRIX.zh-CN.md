@@ -33,7 +33,7 @@ JVM/JAR 通道（`java-library` / `java`）是独立的第四条，1.6 能力见
 | View 改名 | ✅ | ❌ | ✅ | `viewRename.enabled`（同上） |
 | **资源名混淆** | ✅ | ❌ | ✅ | **恒开**，无开关 |
 | assets 保护 / 加密 | ✅ | ❌ | ✅ | `assetsProtect.enabled` / `assetsEncrypt.enabled` |
-| DEX / class 扰动 | ✅ | ❌ | ✅ | `dexPerturb.enabled`（legacy；真改指令用 `dexControlFlow`） |
+| DEX / class 扰动 | ❌ | ❌ | ❌ | `dexPerturb` 实现已在 1.7.0 移除；兼容开关 no-op。控制流保护用 `dexControlFlow` |
 | R8（shrink + 类名混淆） | ✅ | ❌ | ✅ | `aarPackage.minifyEnabled`（默认 false） |
 | **bundle 资源混淆**（`resources.arsc`） | ✅ | ❌ | ❌ | AAR 里没有 arsc |
 

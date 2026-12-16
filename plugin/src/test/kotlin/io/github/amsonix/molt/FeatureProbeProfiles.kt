@@ -463,7 +463,7 @@ object FeatureProbeProfiles {
         File(root, "app/proguard-rules.pro").appendText("\n-keep class fixture.app.MainActivity { *; }\n")
     }
 
-    /** dexPerturb 单独启用（不依赖 stringEncrypt）：验证 nop 注入 + dex 有效性。 */
+    /** dexPerturb 兼容开关：1.7.0 起 no-op，用于验证 deprecated 开关告警与产物可构建。 */
     private fun applyDexPerturb(root: File) {
         appendMoltBlock(
             root,

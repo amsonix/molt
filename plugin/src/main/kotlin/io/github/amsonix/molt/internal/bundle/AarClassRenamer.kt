@@ -3,7 +3,6 @@ package io.github.amsonix.molt.internal.bundle
 import io.github.amsonix.molt.internal.transform.StringEncryptionConfig
 import io.github.amsonix.molt.internal.transform.StringEncryptor
 import io.github.amsonix.molt.internal.transform.StringEncryptVisitor
-import io.github.amsonix.molt.internal.transform.PerturbVisitor
 import io.github.amsonix.molt.internal.transform.AssetsCallSiteVisitor
 import io.github.amsonix.molt.internal.transform.AarAssetsCallSiteConfig
 
@@ -42,11 +41,10 @@ internal object AarClassRenamer {
         mapping: RenameMapping,
         resourceFieldMapping: Map<String, String> = emptyMap(),
         stringEncrypt: StringEncryptionConfig? = null,
-        perturb: DexPerturbationConfig? = null,
         assetsCallSite: AarAssetsCallSiteConfig? = null,
     ): Result {
         if (mapping.entries().isEmpty() && resourceFieldMapping.isEmpty() &&
-            stringEncrypt == null && perturb == null && assetsCallSite == null
+            stringEncrypt == null && assetsCallSite == null
         ) {
             inputJar.copyTo(outputJar, overwrite = true)
             return Result(0, 0)
@@ -86,7 +84,7 @@ internal object AarClassRenamer {
                         // 所以只要存在资源字段映射，所有 class 都过一遍 ClassRemapper。
                         val needsFieldRewrite = resourceFieldMapping.isNotEmpty()
                         if (mapped != null || needsFieldRewrite || stringEncrypt != null ||
-                            perturb != null || assetsCallSite != null
+                            assetsCallSite != null
                         ) {
                             // COMPUTE_MAXS：assets 调用点改写会临时多压两层（DUP2_X1），
                             // 原来的 max_stack 可能不够；只重算 maxs、不动栈帧映射。
@@ -95,9 +93,6 @@ internal object AarClassRenamer {
                             var stringVisitor: StringEncryptVisitor? = null
                             if (assetsCallSite != null) {
                                 visitor = AssetsCallSiteVisitor(visitor, assetsCallSite, reader.className)
-                            }
-                            if (perturb != null) {
-                                visitor = PerturbVisitor(visitor, perturb, reader.className)
                             }
                             if (stringEncrypt != null) {
                                 val sv = StringEncryptVisitor(
