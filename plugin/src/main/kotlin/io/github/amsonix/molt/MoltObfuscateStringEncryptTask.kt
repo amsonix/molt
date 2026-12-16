@@ -1,5 +1,6 @@
 package io.github.amsonix.molt
 
+import io.github.amsonix.molt.internal.transform.ClassStringConstants
 import io.github.amsonix.molt.internal.transform.StringEncryptionConfig
 import io.github.amsonix.molt.internal.transform.StringEncryptor
 import io.github.amsonix.molt.internal.transform.StringEncryptVisitor
@@ -143,6 +144,10 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
                 }
             }
         }
+        // 源残留：加密输出里还留有本清单明文的类。这里只比较常量池，因此 annotation、
+        // 签名等非 LDC/ConstantValue/invokedynamic 通道也会被发现。R8 之后内联进工程类的
+        // 依赖同值串不在这里；它们随后由门禁按下游副本单独归因。
+        val sourceResiduals = collectSourceResiduals(output, config, plaintexts + constants)
         // 清单只落摘要：门禁需要的是"这条明文是否还在产物里"，不需要明文本身。
         val manifest = plaintextDigestManifest.get().asFile
         manifest.parentFile.mkdirs()
@@ -152,11 +157,14 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
             constants.map { "sv:" + digestOf(it) } +
             constantCiphers.map { "cv:" + digestOf(it) } +
             // R4 的测量面：同明文出现次数 + 明文长度（不落明文）。读端忽略未知前缀。
-            plaintextCounts.map { (plain, n) -> "cnt:" + digestOf(plain) + ":" + n + ":" + plain.length }
-        manifest.writeText(lines.sorted().joinToString("\n"))
+            plaintextCounts.map { (plain, n) -> "cnt:" + digestOf(plain) + ":" + n + ":" + plain.length } +
+            sourceResiduals.entries.flatMap { (type, digests) -> digests.map { "res:$type:$it" } }
+        // resv:1 区分旧清单：有该行时下游门禁才会把 inScopeLeaked 解释为"加密后的源残留"。
+        manifest.writeText((listOf("resv:1") + lines.sorted()).joinToString("\n"))
         logger.lifecycle(
             "molt: class 层字符串加密 visited=$visited encrypted=$encrypted " +
                 "distinct=${plaintexts.size} constants=${constants.size} perSite=${perSiteEncryptions[0]} " +
+                "sourceResiduals=${sourceResiduals.values.sumOf { it.size }} " +
                 "manifest=${manifest.name}",
         )
         // "hook 一个解密方法能拿到多少明文"的判定口径：最大那一档的占比就是单点 hook 上限。
@@ -182,6 +190,39 @@ abstract class MoltObfuscateStringEncryptTask : DefaultTask() {
     private fun digestOf(value: String): String {
         val md = java.security.MessageDigest.getInstance("SHA-256")
         return md.digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * After encryption, walk the selected classes and find any string constant that is still
+     * one of the selected plaintexts. This includes annotations, but not class/method/local
+     * names. This is the pre-R8 source residual set: it catches channels we did not rewrite,
+     * without being confused by R8 later inlining dependency code.
+     */
+    private fun collectSourceResiduals(
+        outputJar: File,
+        config: StringEncryptionConfig,
+        targets: Set<String>,
+    ): Map<String, Set<String>> {
+        if (targets.isEmpty()) return emptyMap()
+        val targetDigests = targets.mapTo(HashSet()) { digestOf(it) }
+        val targetLengths = targets.mapTo(HashSet()) { it.length }
+        val residuals = linkedMapOf<String, MutableSet<String>>()
+        ZipFile(outputJar).use { zip ->
+            for (entry in zip.entries().asSequence()) {
+                if (entry.isDirectory || !entry.name.endsWith(".class")) continue
+                val classType = "L${entry.name.removeSuffix(".class")};"
+                if (!StringEncryptor.shouldEncryptClass(classType, config)) continue
+                val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                for (value in ClassStringConstants.read(bytes)) {
+                    if (value.length !in targetLengths) continue
+                    val digest = digestOf(value)
+                    if (digest in targetDigests) {
+                        residuals.getOrPut(classType) { linkedSetOf() } += digest
+                    }
+                }
+            }
+        }
+        return residuals
     }
 
     private fun transformClass(

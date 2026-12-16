@@ -223,12 +223,22 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 独立的 nonce 域，因此在 `<clinit>` 之外看到该密文，就意味着 R8 把常量传播到了读取点。
 无调用点的探针字段在 sample release 里明文 0 次，并在真机上验证解回明文。
 
+**`invokedynamic` 拼接（P0-1）。** Java 17 / Kotlin 会把 `"..." + x` 编译成
+`StringConcatFactory.makeConcatWithConstants`，字面量片段在 bootstrap recipe 里，而不是 LDC。
+插件在每个站点生成同类的私有静态 StringBuilder helper，让每个被选中的片段走正常的 LDC 加密路径；
+原 recipe 被移除，片段也记入清单，所以自检覆盖这条通道。
+
 > > JVM（jar）通道同样使用 per-class key 与 `(String, String)` 解密器；`decryptVariants` 对两条通道都生效。
 
-**自检。** 构建会报告「已加密的明文中有多少仍能在产物里找到」并给类分布，且把 ConstantValue
-通道单独标出：带标记的明文仍留在 `static_values` 说明通道没运行；带标记的密文出现在 `<clinit>`
-之外说明 R8 做了常量传播。非零明文通常**不是加密失效**，而是覆盖率损耗——同一字符串也出现在
-加密范围外的类里。`molt.failOnConstantValueLeak=true` 会把这两类通道级发现变成构建失败。
+**自检（P0-1）。** 加密任务在改写后扫描选择集内的类，把仍留下的字符串常量以 `resv:1` / `res:`
+记录到清单。`inScopeLeaked` 统计这些**源残留**：加密选择集内的明文在 R8 之前仍留在选择集类里。
+`projectPackageLeaked` 统计 R8 之后工程包类里的同值副本、但没有源残留的条数（通常是 R8 内联依赖
+代码或被 `excludePatterns` 排除的类）；`externalLeaked` 是只在工程包外出现的副本。只有源残留和
+原有通道级发现（空清单、工程范围内的 ConstantValue 明文仍在 `static_values`、ConstantValue
+密文出现在 `<clinit>` 之外）会让 `fail` 失败，另外两类只作审计诊断。报告仍单独标出 ConstantValue：
+带标记明文还在 `static_values` 说明通道没运行；带标记密文在 `<clinit>` 之外说明 R8 做了常量传播。
+没有 `resv:1` 的旧清单退回工程包归因。运行时注解值与 Kotlin metadata 也是字符串常量，但无法被
+加密；如果它同时是被加密的明文，需要把它加入 `keepStrings`，否则门禁会报源残留。
 
 **能挡什么、挡不住什么。** 能挡住 `strings` / grep / 无目标搜索的批量离线解密。它**不是密码学强度的加密**：主密钥不在 dex，但每个类的 key 常量与解密函数都在 dex 里——定向分析把类 key 找出来一样能解；应把它当作"防 grep + 提高类间隔离"，而不是"抗有意分析"。白盒与 native 方案明确不做（见 `releases/1.6.0.md`）。
 
@@ -242,7 +252,7 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 | `decryptVariants` | `Int` | `4` | 解密入口数量（`d0..dN-1`），调用点按密文哈希分配。hook 单个入口最多拿到最大一档（sample 观测：33 条去重明文的 30–36%，随随机 key 变动） | — |
 | `key` | `String` | 未设置 → 每次构建随机 | 128-bit 主密钥（32 位十六进制）。显式设置才能在 CI 复现产物；未设置会打 warning | — |
 | `perSitePatterns` | `List<String>` | 空 | 命中正则的每个**站点**用独立 key（KDF(类 key, 站点序号)）；密文互不相同、失去该串的跨站点/跨类去重。只给少量高价值串用 | — |
-| `leakGate` | `String` | `warn` | 自检门禁：`fail` / `warn` / `off`。报告写到 `string-gate-report.txt`（含 `status=PASS/PASS_WITH_WARNINGS/FAIL` 与 `evidence`）；证据未变时跳过重扫。旧的 `molt.failOnConstantValueLeak=true` 等价 `fail`；AAR/JAR 的 class-file 自检同样支持 evidence 复用与这个旧开关 | — |
+| `leakGate` | `String` | `warn` | 自检门禁：`fail` / `warn` / `off`。APK/AAB 的 `fail` 只对源残留与 ConstantValue 通道级发现失败；工程包内/R8 内联与包外同值副本只作诊断。报告含 status、evidence 与拆分计数；证据未变时跳过重扫。旧的 `molt.failOnConstantValueLeak=true` 等价 `fail`；AAR/JAR class-file 自检保留原有 evidence 复用与通道级失败语义 | — |
 
 密钥由 `stringEncrypt.key` 派生（每类一份）；同明文同类同密文、跨类不同密文。**复现产物需显式设置 `stringEncrypt.key`**（未设置时每次构建随机）。`seed` 只影响类名/其它随机化。注意：开启 Crashlytics 时每次构建的 mapping file id 不同，产物不可字节级复现（见 README 注意事项 8）。
 
@@ -250,13 +260,14 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 每个站点的密文都不同、跨站点/跨类去重消失；建议只给少数高价值串（token、协议字段）用。
 未命中的仍用类 key，保留类内去重。
 
-**门禁与证据。** `leakGate` 控制字符串自检（APK/AAB/AAR/JAR 都会跑）：`fail`（通道级问题让构建失败）、
-`warn`（默认，只告警）、`off`（跳过）。报告写到 manifest 同目录的 `string-gate-report.txt`
-（AAB 为 `string-gate-report-aab.txt`），含
-`status=PASS|PASS_WITH_WARNINGS|FAIL`、各项计数和 `evidence=<sha256>`；manifest 与最终
-`classes*.dex` 哈希未变时直接复用（跳过重扫）。`molt.failOnConstantValueLeak=true` 等价于 `fail`。
-AAR/JAR 以 class 条目摘要为 evidence 做同样的复用（AAR 会跨 outputDir 清理保留上一轮报告）；
-旧的 `molt.failOnConstantValueLeak=true` 对四条产物通道都等价于 `fail`。
+**门禁与证据。** `leakGate` 控制字符串自检：`fail`（源残留与通道级发现让构建失败）、`warn`（默认，
+只告警）、`off`（跳过）。报告写到 manifest 同目录的 `string-gate-report.txt`（AAB 为
+`string-gate-report-aab.txt`），含 `status=PASS|PASS_WITH_WARNINGS|FAIL`、各项计数和
+`evidence=<sha256>`；manifest 与最终 `classes*.dex` 哈希未变时复用证据（跳过重扫）。APK/AAB 的
+报告同时拆出 `inScopeLeaked`（源残留；门禁）、`projectPackageLeaked`（R8 内联或排除类产生的
+工程包内副本；诊断）与 `externalLeaked`（仅工程包外副本；诊断）。AAR/JAR 的 class-file 门禁仍以
+class 条目摘要为 evidence（AAR 会跨 outputDir 清理保留上一轮报告），保留原有通道级失败语义。
+`molt.failOnConstantValueLeak=true` 等价于 `fail`。
 
 ## retrace 栈还原任务
 

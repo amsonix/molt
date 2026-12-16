@@ -11,8 +11,11 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21c
 import org.jf.dexlib2.immutable.reference.ImmutableStringReference
 import org.jf.dexlib2.writer.io.MemoryDataStore
 import org.jf.dexlib2.writer.pool.DexPool
+import io.github.amsonix.molt.warnIfStringEncryptionLeaks
+import org.gradle.api.logging.Logging
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -27,20 +30,24 @@ import java.util.zip.ZipOutputStream
  */
 class StringEncryptionLeakCheckTest {
 
-    private fun dexWith(strings: List<String>, methodName: String = "m"): ByteArray {
+    private fun dexWith(
+        strings: List<String>,
+        methodName: String = "m",
+        classType: String = "Lp/P;",
+    ): ByteArray {
         val instructions = mutableListOf<org.jf.dexlib2.iface.instruction.Instruction>()
         strings.forEach { s ->
             instructions += ImmutableInstruction21c(Opcode.CONST_STRING, 0, ImmutableStringReference(s))
         }
         instructions += ImmutableInstruction10x(Opcode.RETURN_VOID)
         val method = ImmutableMethod(
-            "Lp/P;", methodName, emptyList(), "V",
+            classType, methodName, emptyList(), "V",
             AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
             null, null,
             ImmutableMethodImplementation(1, instructions, emptyList(), emptyList()),
         )
         val classDef = ImmutableClassDef(
-            "Lp/P;", AccessFlags.PUBLIC.value, "Ljava/lang/Object;",
+            classType, AccessFlags.PUBLIC.value, "Ljava/lang/Object;",
             emptyList(), null, emptySet(), emptyList(), listOf(method),
         )
         val pool = DexPool(Opcodes.getDefault())
@@ -150,6 +157,21 @@ class StringEncryptionLeakCheckTest {
         assertEquals("噪声行应被忽略", 2, parsed.all.size)
         assertTrue("缺失文件返回空集", StringEncryptionLeakCheck.readManifest(null).isEmpty)
         assertTrue(StringEncryptionLeakCheck.readManifest(File("/nonexistent")).isEmpty)
+    }
+
+    @Test
+    fun parsesSourceResidualsFromManifest() {
+        val plain = StringEncryptionLeakCheck.digestOf("plain-secret")
+        val residual = StringEncryptionLeakCheck.digestOf("annotation-secret")
+        val f = File.createTempFile("manifest-res", ".txt")
+        f.deleteOnExit()
+        f.writeText("resv:1\n$plain\n$residual\nres:Lcom/example/app/Probe;:$residual\n")
+
+        val parsed = StringEncryptionLeakCheck.readManifest(f)
+
+        assertTrue(parsed.sourceResidualChecked)
+        assertEquals(setOf(residual), parsed.sourceResidualDigests)
+        assertTrue(plain in parsed.all)
     }
 
     /** 坏文件安静退出，不抛异常也不误报。 */
@@ -272,21 +294,203 @@ class StringEncryptionLeakCheckTest {
         assertEquals(0, result.cipherOutsideClinit)
     }
 
+    /** A leak in project scope is a real gate failure; only external same-value copies are diagnostic. */
+    @Test
+    fun classifiesLeaksByProjectScope() {
+        val secret = "shared_secret_value"
+        val manifest = manifestOf(StringEncryptionLeakCheck.digestOf(secret))
+        val scope = ProjectScope(packagePrefixes = listOf("com.example.app."))
+
+        val inScope = StringEncryptionLeakCheck.inspect(
+            apk(dexWith(listOf(secret), classType = "Lcom/example/app/Inside;")), manifest, scope,
+        )
+        assertEquals(1, inScope.leakedDigests.size)
+        assertEquals(1, inScope.inScopeLeaked)
+        assertEquals(0, inScope.externalLeaked)
+
+        val external = StringEncryptionLeakCheck.inspect(
+            apk(dexWith(listOf(secret), classType = "Lcom/thirdparty/Outside;")), manifest, scope,
+        )
+        assertEquals(1, external.leakedDigests.size)
+        assertEquals(0, external.inScopeLeaked)
+        assertEquals(1, external.externalLeaked)
+    }
+
+    /** With source-residual metadata, only encryption-stage residues fail; R8-inlined copies do not. */
+    @Test
+    fun sourceResidualsChangeLeakAttribution() {
+        val secret = "r8_inlined_same_value"
+        val digest = StringEncryptionLeakCheck.digestOf(secret)
+        val scope = ProjectScope(packagePrefixes = listOf("com.example.app."))
+        val apk = apk(dexWith(listOf(secret), classType = "Lcom/example/app/Inside;"))
+
+        val noResidual = StringEncryptionLeakCheck.Manifest(
+            digests = setOf(digest),
+            sourceResidualChecked = true,
+        )
+        val downstream = StringEncryptionLeakCheck.inspect(apk, noResidual, scope)
+        assertEquals(0, downstream.inScopeLeaked)
+        assertEquals(1, downstream.projectPackageLeaked)
+        assertEquals(0, downstream.externalLeaked)
+
+        val withResidual = noResidual.copy(
+            sourceResiduals = mapOf("Lcom/example/app/Inside;" to setOf(digest)),
+        )
+        val sourceLeak = StringEncryptionLeakCheck.inspect(apk, withResidual, scope)
+        assertEquals(1, sourceLeak.inScopeLeaked)
+    }
+
+    @Test
+    fun classifiesConstantValueLeaksByProjectScope() {
+        val fieldSecret = "constant_value_scope_check"
+        val manifest = StringEncryptionLeakCheck.Manifest(
+            constantValueDigests = setOf(StringEncryptionLeakCheck.digestOf(fieldSecret)),
+        )
+        val scope = ProjectScope(packagePrefixes = listOf("com.example.app."))
+
+        val inside = StringEncryptionLeakCheck.inspect(
+            apk(dexWithFieldValue(fieldSecret, listOf(fieldSecret), "Lcom/example/app/F;")), manifest, scope,
+        )
+        assertEquals(1, inside.constantValueStillInStaticValues)
+        assertEquals(1, inside.inScopeLeaked)
+
+        val outside = StringEncryptionLeakCheck.inspect(
+            apk(dexWithFieldValue(fieldSecret, listOf(fieldSecret), "Lcom/thirdparty/F;")), manifest, scope,
+        )
+        assertEquals(0, outside.constantValueStillInStaticValues)
+        assertEquals(0, outside.inScopeLeaked)
+        assertEquals(1, outside.externalLeaked)
+        assertEquals(1, outside.constantValueExternalCopies)
+    }
+
+    @Test
+    fun r8MappingContributesRenamedProjectClassesToScope() {
+        val dir = tempDir("scope-map")
+        val mapping = File(dir, "mapping.txt").apply {
+            writeText("com.example.app.Original -> a.b:\ncom.thirdparty.Other -> c.d:\n")
+        }
+
+        val scope = StringEncryptionLeakCheck.scopeForDex(mapping, listOf("com.example.app."))
+
+        assertTrue("renamed project class must be in scope", scope.contains("La/b;"))
+        assertTrue("kept project class must be in scope by prefix", scope.contains("Lcom/example/app/Kept;"))
+        assertFalse("third-party class must not be in scope", scope.contains("Lc/d;"))
+    }
+
+    @Test
+    fun scopeAwareFailGateRejectsSourceResidualButAllowsDownstreamCopies() {
+        val secret = "gate_scope_secret"
+        val digest = StringEncryptionLeakCheck.digestOf(secret)
+        val scope = ProjectScope(packagePrefixes = listOf("com.example.app."))
+        val logger = Logging.getLogger(StringEncryptionLeakCheckTest::class.java)
+
+        val failManifestObj = StringEncryptionLeakCheck.Manifest(
+            digests = setOf(digest),
+            sourceResiduals = mapOf("Lcom/example/app/Inside;" to setOf(digest)),
+            sourceResidualChecked = true,
+        )
+        val failDir = tempDir("gate-fail")
+        val failManifest = File(failDir, "plaintext-digests.txt").apply {
+            writeText("resv:1\n$digest\nres:Lcom/example/app/Inside;:$digest\n")
+        }
+        val error = try {
+            warnIfStringEncryptionLeaks(
+                apk = apk(dexWith(listOf(secret), classType = "Lcom/example/app/Inside;")),
+                manifest = failManifestObj,
+                logger = logger,
+                stringEncryptEnabled = true,
+                gate = "fail",
+                manifestFile = failManifest,
+                scope = scope,
+            )
+            null
+        } catch (e: org.gradle.api.GradleException) {
+            e
+        }
+        assertNotNull("source residual must fail the strict gate", error)
+        val failReport = File(failDir, "string-gate-report.txt").readText()
+        assertTrue(failReport, failReport.contains("status=FAIL"))
+        assertTrue(failReport, failReport.contains("inScopeLeaked=1"))
+        assertTrue(failReport, failReport.contains("externalLeaked=0"))
+
+        // Same project class but no source residual: only R8-inlined/downstream copy.
+        val downstreamManifestObj = StringEncryptionLeakCheck.Manifest(
+            digests = setOf(digest),
+            sourceResidualChecked = true,
+        )
+        val downstreamDir = tempDir("gate-downstream")
+        val downstreamManifest = File(downstreamDir, "plaintext-digests.txt").apply {
+            writeText("resv:1\n$digest\n")
+        }
+        try {
+            warnIfStringEncryptionLeaks(
+                apk = apk(dexWith(listOf(secret), classType = "Lcom/example/app/Inside;")),
+                manifest = downstreamManifestObj,
+                logger = logger,
+                stringEncryptEnabled = true,
+                gate = "fail",
+                manifestFile = downstreamManifest,
+                scope = scope,
+            )
+        } catch (e: org.gradle.api.GradleException) {
+            throw AssertionError("downstream copy must not fail the strict gate", e)
+        }
+        val downstreamReport = File(downstreamDir, "string-gate-report.txt").readText()
+        assertTrue(downstreamReport, downstreamReport.contains("status=PASS_WITH_WARNINGS"))
+        assertTrue(downstreamReport, downstreamReport.contains("inScopeLeaked=0"))
+        assertTrue(downstreamReport, downstreamReport.contains("projectPackageLeaked=1"))
+        assertTrue(downstreamReport, downstreamReport.contains("externalLeaked=0"))
+
+        // External-only copy: no project-package occurrence at all.
+        val externalManifestObj = StringEncryptionLeakCheck.Manifest(
+            digests = setOf(digest),
+            sourceResidualChecked = true,
+        )
+        val externalDir = tempDir("gate-external")
+        val externalManifest = File(externalDir, "plaintext-digests.txt").apply {
+            writeText("resv:1\n$digest\n")
+        }
+        try {
+            warnIfStringEncryptionLeaks(
+                apk = apk(dexWith(listOf(secret), classType = "Lcom/thirdparty/Outside;")),
+                manifest = externalManifestObj,
+                logger = logger,
+                stringEncryptEnabled = true,
+                gate = "fail",
+                manifestFile = externalManifest,
+                scope = scope,
+            )
+        } catch (e: org.gradle.api.GradleException) {
+            throw AssertionError("external-only copy must not fail the strict gate", e)
+        }
+        val externalReport = File(externalDir, "string-gate-report.txt").readText()
+        assertTrue(externalReport, externalReport.contains("status=PASS_WITH_WARNINGS"))
+        assertTrue(externalReport, externalReport.contains("inScopeLeaked=0"))
+        assertTrue(externalReport, externalReport.contains("projectPackageLeaked=0"))
+        assertTrue(externalReport, externalReport.contains("externalLeaked=1"))
+    }
+
+    private fun tempDir(tag: String): File = java.nio.file.Files.createTempDirectory("molt-leak-$tag").toFile()
+
     /** 构造带 static 字段常量值的 dex。 */
-    private fun dexWithFieldValue(fieldValue: String, poolStrings: List<String>): ByteArray {
+    private fun dexWithFieldValue(
+        fieldValue: String,
+        poolStrings: List<String>,
+        classType: String = "Lp/F;",
+    ): ByteArray {
         val instructions = mutableListOf<org.jf.dexlib2.iface.instruction.Instruction>()
         poolStrings.forEach { v ->
             instructions += ImmutableInstruction21c(Opcode.CONST_STRING, 0, ImmutableStringReference(v))
         }
         instructions += ImmutableInstruction10x(Opcode.RETURN_VOID)
         val method = ImmutableMethod(
-            "Lp/F;", "m", emptyList(), "V",
+            classType, "m", emptyList(), "V",
             AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
             null, null,
             ImmutableMethodImplementation(1, instructions, emptyList(), emptyList()),
         )
         val field = org.jf.dexlib2.immutable.ImmutableField(
-            "Lp/F;",
+            classType,
             "CONST",
             "Ljava/lang/String;",
             AccessFlags.PUBLIC.value or AccessFlags.STATIC.value or AccessFlags.FINAL.value,
@@ -295,7 +499,7 @@ class StringEncryptionLeakCheckTest {
             null,
         )
         val classDef = ImmutableClassDef(
-            "Lp/F;", AccessFlags.PUBLIC.value, "Ljava/lang/Object;",
+            classType, AccessFlags.PUBLIC.value, "Ljava/lang/Object;",
             emptyList(), null, emptySet(), listOf(field), listOf(method),
         )
         val pool = DexPool(Opcodes.getDefault())

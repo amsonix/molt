@@ -330,6 +330,10 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
             gate = stringEncryptGate.get(),
             manifestFile = stringEncryptManifest.orNull?.asFile,
             reportFileName = "string-gate-report-aab.txt",
+            scope = io.github.amsonix.molt.internal.bundle.StringEncryptionLeakCheck.scopeForDex(
+                r8MappingFile.orNull?.asFile,
+                projectPackagePrefixes.get(),
+            ),
         )
         if (verifyBundleImageAntiDetect.get()) {
             MoltObfuscateTransformVerify.verifyBundleImageAntiDetect(
@@ -875,6 +879,10 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
             stringEncryptEnabled = stringEncryptEnabled.get(),
             gate = stringEncryptGate.get(),
             manifestFile = stringEncryptManifest.orNull?.asFile,
+            scope = io.github.amsonix.molt.internal.bundle.StringEncryptionLeakCheck.scopeForDex(
+                r8MappingFile.orNull?.asFile,
+                projectPackagePrefixes.get(),
+            ),
         )
         logger.lifecycle("$name: apk=$outputApk")
     }
@@ -1114,6 +1122,7 @@ internal fun warnIfStringEncryptionLeaks(
     gate: String = "warn",
     manifestFile: File? = null,
     reportFileName: String = "string-gate-report.txt",
+    scope: io.github.amsonix.molt.internal.bundle.ProjectScope? = null,
 ) {
     val requested = gate.lowercase()
     if (requested == "off") {
@@ -1127,7 +1136,7 @@ internal fun warnIfStringEncryptionLeaks(
     val shouldFail = failOnConstantValueLeak || mode == "fail"
     val reportFile = manifestFile?.absoluteFile?.parentFile?.resolve(reportFileName)
     val evidence = if (manifestFile != null && manifestFile.isFile) {
-        stringGateEvidence(apk, manifestFile, shouldFail)
+        stringGateEvidence(apk, manifestFile, shouldFail, scope)
     } else {
         null
     }
@@ -1162,7 +1171,7 @@ internal fun warnIfStringEncryptionLeaks(
             warnings += message
         }
     } else {
-        val computed = io.github.amsonix.molt.internal.bundle.StringEncryptionLeakCheck.inspect(apk, manifest)
+        val computed = io.github.amsonix.molt.internal.bundle.StringEncryptionLeakCheck.inspect(apk, manifest, scope)
         result = computed
         if (computed.isClean) {
             logger.lifecycle(
@@ -1171,20 +1180,36 @@ internal fun warnIfStringEncryptionLeaks(
             )
         } else {
             hasFindings = true
+            val scopeLine = if (manifest.sourceResidualChecked) {
+                "      加密选择集内的源残留 ${computed.inScopeLeaked} 条；" +
+                    "工程包内同值副本 ${computed.projectPackageLeaked} 条；" +
+                    "工程包外同值副本 ${computed.externalLeaked} 条。\n"
+            } else {
+                "      工程范围内 ${computed.inScopeLeaked} 条；工程包外同值副本 ${computed.externalLeaked} 条。\n"
+            }
             logger.lifecycle(
                 "molt: 字符串加密自检：${manifest.size} 条已加密明文中，${computed.leakedDigests.size} 条仍能在产物" +
                     "中找到明文（扫描 ${computed.scanned} 条）。\n" +
+                    scopeLine +
                     "      其中 ${computed.leakedFromStaticValues} 条来自 static_values，" +
-                    "${computed.leakedFromOther} 条来自其他位置（通常是加密范围外的类里的同值副本）。\n" +
-                    "      其中走 ConstantValue 通道的 ${computed.constantValueLeaks} 条有副本" +
-                    "（仍留在 static_values 里的 ${computed.constantValueStillInStaticValues} 条是通道失效）。",
+                    "${computed.leakedFromOther} 条来自其他位置。\n" +
+                    "      走 ConstantValue 通道的 ${computed.constantValueLeaks} 条有副本" +
+                    "（工程包内仍留在 static_values 的 ${computed.constantValueStillInStaticValues} 条是通道失效；" +
+                    "工程包外 ${computed.constantValueExternalCopies} 条）。",
             )
+            if (manifest.sourceResidualChecked && computed.projectPackageLeaked > computed.inScopeLeaked) {
+                logger.lifecycle(
+                    "      另有 ${computed.projectPackageLeaked - computed.inScopeLeaked} 条只在工程包类中出现、" +
+                        "但没有加密时的源残留——通常是 R8 内联的依赖同值串，或被 excludePatterns 排除的类。",
+                )
+            }
             // 只有数字看不出该不该扩加密范围：39 条散在 39 个类，和堆在 2 个类，处理方式完全不同。
             if (computed.leakedByClass.isNotEmpty()) {
                 val top = computed.leakedByClass.entries.joinToString("，") { "${it.key}×${it.value}" }
                 logger.lifecycle("      残留分布（出现次数最多的 ${computed.leakedByClass.size} 个类）：$top")
             }
-            warnings += "molt: 字符串加密自检：${computed.leakedDigests.size} 条已加密明文仍在产物中"
+            warnings += "molt: 字符串加密自检：${computed.leakedDigests.size} 条已加密明文仍在产物中" +
+                "（工程范围内 ${computed.inScopeLeaked} 条，工程包外同值副本 ${computed.externalLeaked} 条）"
         }
         // 新通道引入的新风险：R8 若把 ConstantValue 传播到读取点，运行时读到的是密文。
         // 正常这里必须一直是 0（密文只该出现在字段初值和 <clinit> 的解密入参里）。
@@ -1204,6 +1229,14 @@ internal fun warnIfStringEncryptionLeaks(
                 "本该被加密的 `static final String` 初值仍留在产物的 static_values 里。\n" +
                 "      常见原因：实现写在了不再执行的层、类被过滤掉、或 R8 把字段又还原成了常量。\n" +
                 "      排查：在产物 dex 里找该字段的 ConstantValue；确认它有 <clinit> 且调用了 Fog.d。"
+            failures += message
+            warnings += message
+        }
+        if (computed.inScopeLeaked > 0) {
+            val message = "molt: 字符串加密自检发现 ${computed.inScopeLeaked} 条加密选择集内的源残留——" +
+                "这些明文在加密后的类里仍然存在（R8 之前）。\n" +
+                "      常见原因：字符串经过 invokedynamic/StringConcatFactory、注解值、" +
+                "或其他未改写的类文件字符串通道；请查看上面的类分布和加密任务日志。"
             failures += message
             warnings += message
         }
@@ -1227,7 +1260,12 @@ internal fun warnIfStringEncryptionLeaks(
             result?.let { r ->
                 appendLine("scanned=${r.scanned}")
                 appendLine("leaked=${r.leakedDigests.size}")
+                appendLine("inScopeLeaked=${r.inScopeLeaked}")
+                appendLine("projectPackageLeaked=${r.projectPackageLeaked}")
+                appendLine("externalLeaked=${r.externalLeaked}")
+                appendLine("sourceResidualChecked=${manifest.sourceResidualChecked}")
                 appendLine("constantValueLeaks=${r.constantValueLeaks}")
+                appendLine("constantValueExternalCopies=${r.constantValueExternalCopies}")
                 appendLine("cipherOutsideClinit=${r.cipherOutsideClinit}")
                 appendLine("constantValueStillInStaticValues=${r.constantValueStillInStaticValues}")
             }
@@ -1237,9 +1275,18 @@ internal fun warnIfStringEncryptionLeaks(
 }
 
 /** 门禁证据 key：manifest 内容 + 最终 classes*.dex 内容 + 失败档位 + 工具版本。 */
-private fun stringGateEvidence(apk: File, manifestFile: File, shouldFail: Boolean): String {
+private fun stringGateEvidence(
+    apk: File,
+    manifestFile: File,
+    shouldFail: Boolean,
+    scope: io.github.amsonix.molt.internal.bundle.ProjectScope?,
+): String {
     val digest = java.security.MessageDigest.getInstance("SHA-256")
-    digest.update("molt-string-gate-v1".toByteArray(Charsets.UTF_8))
+    digest.update("molt-string-gate-v2".toByteArray(Charsets.UTF_8))
+    digest.update("scope:".toByteArray(Charsets.UTF_8))
+    scope?.finalClassTypes?.sorted()?.forEach { digest.update(it.toByteArray(Charsets.UTF_8)) }
+    digest.update("prefixes:".toByteArray(Charsets.UTF_8))
+    scope?.packagePrefixes?.sorted()?.forEach { digest.update(it.toByteArray(Charsets.UTF_8)) }
     digest.update((if (shouldFail) "fail" else "warn").toByteArray(Charsets.UTF_8))
     digest.update(manifestFile.readBytes())
     val dexPattern = Regex("""classes[0-9]*\.dex""")

@@ -18,11 +18,17 @@ import java.util.jar.JarFile
  */
 internal object ClassStringEncryptionLeakCheck {
 
-    fun inspect(jar: File, manifest: StringEncryptionLeakCheck.Manifest): StringEncryptionLeakCheck.Result {
+    fun inspect(
+        jar: File,
+        manifest: StringEncryptionLeakCheck.Manifest,
+        scope: ProjectScope? = null,
+    ): StringEncryptionLeakCheck.Result {
         if (!jar.isFile || manifest.isEmpty) return StringEncryptionLeakCheck.Result(0, emptyList())
         var scanned = 0
         val leaked = linkedSetOf<String>()
         val fromStaticValues = hashSetOf<String>()
+        val inScopeDigests = hashSetOf<String>()
+        val inScopeStaticDigests = hashSetOf<String>()
         val byClass = linkedMapOf<String, Int>()
         var cipherOutsideClinit = 0
         val cipherLocations = linkedMapOf<String, Int>()
@@ -39,6 +45,8 @@ internal object ClassStringEncryptionLeakCheck {
                         val node = ClassNode()
                         ClassReader(bytes).accept(node, 0)
                         val className = node.name?.replace('/', '.') ?: entry.name
+                        val classDescriptor = "L${node.name ?: entry.name.removeSuffix(".class")};"
+                        val classInScope = scope?.contains(classDescriptor) ?: true
                         for (field in node.fields) {
                             val value = field.value as? String ?: continue
                             if (unique.add(value)) scanned++
@@ -48,6 +56,10 @@ internal object ClassStringEncryptionLeakCheck {
                                 leaked += digest
                                 fromStaticValues += digest
                                 byClass.merge("L$className;", 1, Int::plus)
+                                if (classInScope) inScopeDigests += digest
+                            }
+                            if (classInScope && digest in manifest.constantValueDigests) {
+                                inScopeStaticDigests += digest
                             }
                         }
                         for (method in node.methods) {
@@ -60,6 +72,7 @@ internal object ClassStringEncryptionLeakCheck {
                                 if (digest in manifest.all) {
                                     leaked += digest
                                     byClass.merge("L$className;", 1, Int::plus)
+                                    if (classInScope) inScopeDigests += digest
                                 }
                                 if (method.name != "<clinit>" && digest in manifest.constantCipherDigests) {
                                     cipherOutsideClinit++
@@ -74,13 +87,14 @@ internal object ClassStringEncryptionLeakCheck {
             return StringEncryptionLeakCheck.Result(scanned, emptyList())
         }
         val leakedList = leaked.toList()
+        val inScopeLeaked = leakedList.count { it in inScopeDigests }
         return StringEncryptionLeakCheck.Result(
             scanned = scanned,
             leakedDigests = leakedList,
             leakedFromStaticValues = leakedList.count { it in fromStaticValues },
             constantValueLeaks = leakedList.count { it in manifest.constantValueDigests },
             constantValueStillInStaticValues =
-                leakedList.count { it in manifest.constantValueDigests && it in fromStaticValues },
+                leakedList.count { it in manifest.constantValueDigests && it in inScopeStaticDigests },
             leakedByClass = byClass.entries
                 .sortedByDescending { it.value }
                 .take(8)
@@ -90,6 +104,12 @@ internal object ClassStringEncryptionLeakCheck {
                 .sortedByDescending { it.value }
                 .take(8)
                 .associate { it.key to it.value },
+            inScopeLeaked = inScopeLeaked,
+            projectPackageLeaked = inScopeLeaked,
+            externalLeaked = leakedList.size - inScopeLeaked,
+            constantValueExternalCopies = leakedList.count {
+                it in manifest.constantValueDigests && it in fromStaticValues && it !in inScopeStaticDigests
+            },
         )
     }
 

@@ -1,11 +1,15 @@
 package io.github.amsonix.molt.internal.transform
 
 import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.Handle
 import org.objectweb.asm.FieldVisitor
 import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Type
 import org.objectweb.asm.Opcodes.ACC_ABSTRACT
 import org.objectweb.asm.Opcodes.ACC_FINAL
 import org.objectweb.asm.Opcodes.ACC_NATIVE
+import org.objectweb.asm.Opcodes.ACC_PRIVATE
+import org.objectweb.asm.Opcodes.ACC_SYNTHETIC
 import org.objectweb.asm.Opcodes.ACC_STATIC
 import org.objectweb.asm.Opcodes.ASM9
 import org.objectweb.asm.Opcodes.INVOKESTATIC
@@ -17,6 +21,11 @@ import org.objectweb.asm.Opcodes.POP
 import org.objectweb.asm.Opcodes.POP2
 import org.objectweb.asm.Opcodes.DUP2_X1
 import org.objectweb.asm.Opcodes.SWAP
+import org.objectweb.asm.Opcodes.ARETURN
+import org.objectweb.asm.Opcodes.DUP
+import org.objectweb.asm.Opcodes.ILOAD
+import org.objectweb.asm.Opcodes.INVOKESPECIAL
+import org.objectweb.asm.Opcodes.NEW
 
 /**
  * class 文件层的字符串加密：LDC(String) -> LDC(cipher) + INVOKESTATIC Fog.d。
@@ -119,6 +128,26 @@ internal class StringEncryptVisitor(
     private var clinitVisited = false
     private var ownerInternalName: String? = null
 
+    private val methodNames = HashSet<String>()
+    private var concatHelperSerial = 0
+    private val concatPlans = ArrayList<ConcatPlan>()
+
+    private sealed interface ConcatPart {
+        data class Arg(val index: Int) : ConcatPart
+        data class Literal(
+            val value: String,
+            val cipher: String? = null,
+            val keyHex: String? = null,
+            val entry: String? = null,
+        ) : ConcatPart
+    }
+
+    private data class ConcatPlan(
+        val helperName: String,
+        val descriptor: String,
+        val parts: List<ConcatPart>,
+    )
+
     override fun visit(
         version: Int,
         access: Int,
@@ -170,6 +199,7 @@ internal class StringEncryptVisitor(
         signature: String?,
         exceptions: Array<out String?>?,
     ): MethodVisitor? {
+        name?.let { methodNames += it }
         val mv = super.visitMethod(access, name, descriptor, signature, exceptions) ?: return null
         if (name == "<clinit>") clinitVisited = true
         if (!enabled || access and (ACC_ABSTRACT or ACC_NATIVE) != 0) return mv
@@ -200,6 +230,25 @@ internal class StringEncryptVisitor(
                 }
             }
 
+            override fun visitInvokeDynamicInsn(
+                name: String?,
+                descriptor: String?,
+                bootstrapMethodHandle: Handle?,
+                vararg bootstrapMethodArguments: Any?,
+            ) {
+                val owner = ownerInternalName
+                if (owner != null) {
+                    val helper = tryRewriteStringConcat(name, descriptor, bootstrapMethodHandle, bootstrapMethodArguments)
+                    if (helper != null) {
+                        super.visitMethodInsn(INVOKESTATIC, owner, helper, descriptor!!, false)
+                        return
+                    }
+                }
+                super.visitInvokeDynamicInsn(
+                    name, descriptor, bootstrapMethodHandle, *bootstrapMethodArguments,
+                )
+            }
+
             override fun visitInsn(opcode: Int) {
                 // 初值还原必须在 <clinit> 返回之前完成。有多个 return 出口时每个都插：
                 // putstatic 到本类的 static final 字段在 <clinit> 内合法且可重复，代价可忽略。
@@ -219,7 +268,200 @@ internal class StringEncryptVisitor(
             mv.visitMaxs(0, 0)
             mv.visitEnd()
         }
+        if (enabled && concatPlans.isNotEmpty()) emitConcatHelpers()
         super.visitEnd()
+    }
+
+    /**
+     * Java 17 / Kotlin 的字符串拼接会编译成 invokedynamic(StringConcatFactory)。字面量此时不是
+     * LDC 指令，而是 bootstrap method 的 recipe 参数；只扫描 LDC 会漏掉它们，R8/D8 把它们降级后
+     * 又以明文出现在 project 类里。这里把每个 invokedynamic 替换成同描述符的私有静态 helper：
+     * helper 用 StringBuilder 重建拼接，字面量走正常 LDC 加密路径，原 recipe 不再进入产物。
+     */
+    private fun tryRewriteStringConcat(
+        name: String?,
+        descriptor: String?,
+        handle: Handle?,
+        arguments: Array<out Any?>,
+    ): String? {
+        if (handle == null || handle.owner != "java/lang/invoke/StringConcatFactory") return null
+        if (name != "makeConcatWithConstants" || descriptor == null) return null
+        if (Type.getReturnType(descriptor).descriptor != "Ljava/lang/String;") return null
+        val argTypes = Type.getArgumentTypes(descriptor)
+        if (argTypes.any { appendDescriptor(it) == null }) return null
+        val recipe = arguments.firstOrNull() as? String ?: return null
+        val parts = parseConcatRecipe(recipe, arguments, argTypes.size) ?: return null
+        if (parts.none { it is ConcatPart.Literal && StringEncryptor.shouldEncrypt(it.value, filterConfig) }) {
+            return null
+        }
+        val encryptedParts = parts.map { part ->
+            if (part is ConcatPart.Literal && StringEncryptor.shouldEncrypt(part.value, filterConfig)) {
+                val (key, keyHex) = nextKey(part.value)
+                val cipher = StringEncryptor.encrypt(part.value, key)
+                encryptedPlaintexts += part.value
+                plaintextCounts.merge(part.value, 1, Int::plus)
+                val entry = registerDecryptEntry(cipher)
+                part.copy(cipher = cipher, keyHex = keyHex, entry = entry)
+            } else {
+                part
+            }
+        }
+        val helperName = nextConcatHelperName()
+        concatPlans += ConcatPlan(helperName, descriptor, encryptedParts)
+        return helperName
+    }
+
+    private fun parseConcatRecipe(
+        recipe: String,
+        arguments: Array<out Any?>,
+        expectedArgs: Int,
+    ): List<ConcatPart>? {
+        val parts = ArrayList<ConcatPart>()
+        val literal = StringBuilder()
+        fun flush() {
+            if (literal.isNotEmpty()) {
+                parts += ConcatPart.Literal(literal.toString())
+                literal.setLength(0)
+            }
+        }
+        var argIndex = 0
+        var constantIndex = 1
+        for (ch in recipe) {
+            when (ch) {
+                '\u0001' -> {
+                    flush()
+                    if (argIndex >= expectedArgs) return null
+                    parts += ConcatPart.Arg(argIndex++)
+                }
+                '\u0002' -> {
+                    flush()
+                    val constant = arguments.getOrNull(constantIndex++) ?: return null
+                    val text = when (constant) {
+                        is String -> constant
+                        is Char -> constant.toString()
+                        is Boolean -> constant.toString()
+                        is Byte -> constant.toString()
+                        is Short -> constant.toString()
+                        is Int -> constant.toString()
+                        is Long -> constant.toString()
+                        is Float -> constant.toString()
+                        is Double -> constant.toString()
+                        else -> return null
+                    }
+                    parts += ConcatPart.Literal(text)
+                }
+                else -> literal.append(ch)
+            }
+        }
+        flush()
+        return if (argIndex == expectedArgs) parts else null
+    }
+
+    private fun nextConcatHelperName(): String {
+        while (true) {
+            val name = "\$\$molt_concat_${concatHelperSerial++}"
+            if (name !in methodNames) {
+                methodNames += name
+                return name
+            }
+        }
+    }
+
+    private fun registerDecryptEntry(cipher: String): String {
+        val entry = StringEncryptor.decryptMethodName(cipher, decryptVariants)
+        decryptCallsByEntry.merge(entry, 1, Int::plus)
+        plaintextsByEntry.getOrPut(entry) { linkedSetOf() } += cipher
+        return entry
+    }
+
+    private fun appendDescriptor(type: Type): String? = when (type.sort) {
+        Type.BOOLEAN -> "(Z)Ljava/lang/StringBuilder;"
+        Type.CHAR -> "(C)Ljava/lang/StringBuilder;"
+        Type.BYTE, Type.SHORT, Type.INT -> "(I)Ljava/lang/StringBuilder;"
+        Type.LONG -> "(J)Ljava/lang/StringBuilder;"
+        Type.FLOAT -> "(F)Ljava/lang/StringBuilder;"
+        Type.DOUBLE -> "(D)Ljava/lang/StringBuilder;"
+        Type.OBJECT -> if (type.internalName == "java/lang/String") {
+            "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
+        } else {
+            "(Ljava/lang/Object;)Ljava/lang/StringBuilder;"
+        }
+        Type.ARRAY -> if (type.descriptor == "[C") {
+            "([C)Ljava/lang/StringBuilder;"
+        } else {
+            "(Ljava/lang/Object;)Ljava/lang/StringBuilder;"
+        }
+        else -> null
+    }
+
+    private fun emitConcatHelpers() {
+        for (plan in concatPlans) {
+            val mv = super.visitMethod(
+                ACC_PRIVATE or ACC_STATIC or ACC_SYNTHETIC,
+                plan.helperName,
+                plan.descriptor,
+                null,
+                null,
+            ) ?: continue
+            mv.visitCode()
+            mv.visitTypeInsn(NEW, "java/lang/StringBuilder")
+            mv.visitInsn(DUP)
+            mv.visitMethodInsn(INVOKESPECIAL, "java/lang/StringBuilder", "<init>", "()V", false)
+            val argTypes = Type.getArgumentTypes(plan.descriptor)
+            val locals = IntArray(argTypes.size)
+            var slot = 0
+            for (i in argTypes.indices) {
+                locals[i] = slot
+                slot += argTypes[i].size
+            }
+            for (part in plan.parts) {
+                when (part) {
+                    is ConcatPart.Arg -> {
+                        val type = argTypes[part.index]
+                        mv.visitVarInsn(type.getOpcode(ILOAD), locals[part.index])
+                        mv.visitMethodInsn(
+                            INVOKEVIRTUAL,
+                            "java/lang/StringBuilder",
+                            "append",
+                            appendDescriptor(type) ?: error("unsupported concat argument"),
+                            false,
+                        )
+                    }
+                    is ConcatPart.Literal -> {
+                        if (part.cipher != null && part.keyHex != null && part.entry != null) {
+                            mv.visitLdcInsn(part.cipher)
+                            mv.visitLdcInsn(part.keyHex)
+                            mv.visitMethodInsn(
+                                INVOKESTATIC,
+                                fogOwner,
+                                part.entry,
+                                "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                                false,
+                            )
+                        } else {
+                            mv.visitLdcInsn(part.value)
+                        }
+                        mv.visitMethodInsn(
+                            INVOKEVIRTUAL,
+                            "java/lang/StringBuilder",
+                            "append",
+                            "(Ljava/lang/String;)Ljava/lang/StringBuilder;",
+                            false,
+                        )
+                    }
+                }
+            }
+            mv.visitMethodInsn(
+                INVOKEVIRTUAL,
+                "java/lang/StringBuilder",
+                "toString",
+                "()Ljava/lang/String;",
+                false,
+            )
+            mv.visitInsn(ARETURN)
+            mv.visitMaxs(0, 0)
+            mv.visitEnd()
+        }
     }
 
     /**

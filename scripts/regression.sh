@@ -637,18 +637,36 @@ JAVA
       bad "1.6 key 未设置构建失败 → /tmp/molt-1.6-key-unset.log"
     fi
     GATE_REPORT="$SAMPLE/app/build/intermediates/molt-strenc/googleRelease/string-gate-report.txt"
-    # 真实明文残留（-PleakProbe）：LeakProbe 与已加密 per-site 串同值且被排除加密。
+    # 真实明文残留（-PleakProbe）：LeakProbe 在加密选择集内，注解值与已加密 per-site 串同值，
+    # 加密后的类里仍有该明文。P0-1 起选择集源残留必须让 fail 门禁失败；下游/包外副本只作审计诊断。
     if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -PleakProbe \
         --rerun-tasks --no-build-cache --console=plain -Dorg.gradle.jvmargs=-Xmx3g \
-        > /tmp/molt-1.6-real-leak.log 2>&1; then
-      if grep -q '^gate=fail$' "$GATE_REPORT" && grep -q '^status=PASS_WITH_WARNINGS$' "$GATE_REPORT" \
-          && grep -qE '^leaked=[1-9][0-9]*$' "$GATE_REPORT"; then
-        ok "1.6 真实明文泄漏：gate=fail 只告警（status=PASS_WITH_WARNINGS, leaked>0）"
+        > /tmp/molt-real-leak-fail.log 2>&1; then
+      bad "工程范围内的真实明文泄漏在 gate=fail 下本应失败，但构建成功"
+    else
+      if grep -q '^gate=fail$' "$GATE_REPORT" && grep -q '^status=FAIL$' "$GATE_REPORT" \
+          && grep -qE '^inScopeLeaked=[1-9][0-9]*$' "$GATE_REPORT" \
+          && grep -qE '^projectPackageLeaked=[1-9][0-9]*$' "$GATE_REPORT" \
+          && grep -q '^externalLeaked=0$' "$GATE_REPORT" \
+          && grep -q '^sourceResidualChecked=true$' "$GATE_REPORT" \
+          && grep -q '^constantValueStillInStaticValues=0$' "$GATE_REPORT"; then
+        ok "工程范围内真实明文泄漏：gate=fail 失败并写出 inScopeLeaked>0"
       else
-        bad "1.6 真实明文泄漏没有按预期记录（见 $GATE_REPORT）"
+        bad "真实明文泄漏报告不符（见 $GATE_REPORT）→ /tmp/molt-real-leak-fail.log"
+      fi
+    fi
+    if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -PleakProbe \
+        -Pmolt.failOnConstantValueLeak=false -PmoltLeakGate=warn \
+        --rerun-tasks --no-build-cache --console=plain -Dorg.gradle.jvmargs=-Xmx3g \
+        > /tmp/molt-real-leak-warn.log 2>&1; then
+      if grep -q '^gate=warn$' "$GATE_REPORT" && grep -q '^status=PASS_WITH_WARNINGS$' "$GATE_REPORT" \
+          && grep -qE '^inScopeLeaked=[1-9][0-9]*$' "$GATE_REPORT"; then
+        ok "工程范围内真实明文泄漏：gate=warn 仅告警（status=PASS_WITH_WARNINGS）"
+      else
+        bad "真实明文泄漏 warn 报告不符（见 $GATE_REPORT）→ /tmp/molt-real-leak-warn.log"
       fi
     else
-      bad "1.6 真实明文泄漏构建失败（应只告警）→ /tmp/molt-1.6-real-leak.log"
+      bad "真实明文泄漏 warn 档不应让构建失败 → /tmp/molt-real-leak-warn.log"
     fi
     # 通道级失效（空清单）：fail 必须让构建失败；warn 只写 PASS_WITH_WARNINGS。
     if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -PleakGateEmpty \

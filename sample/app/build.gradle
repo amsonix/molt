@@ -122,11 +122,9 @@ molt {
     if (project.hasProperty('moltLeakGate')) {
         stringEncrypt.leakGate.set(project.property('moltLeakGate').toString())
     }
-    // 1.6 门禁夹具：-PleakProbe 编入一个故意不加密的同值类（真实明文残留）；
-    // -PleakGateEmpty 则把所有类排除出加密范围，触发"自检清单为空"的通道级失败。
-    if (project.hasProperty('leakProbe')) {
-        stringEncrypt.excludePatterns.set(['com.example.shell.sample.LeakProbe'])
-    }
+    // 1.6/P0-1 门禁夹具：-PleakProbe 编入一个在加密选择集内、但运行时注解值仍为明文的类
+    // （同名值也由 per-site 夹具加密，所以它出现在清单里）。-PleakGateEmpty 则把所有类排除
+    // 出加密范围，触发"自检清单为空"的通道级失败。
     if (project.hasProperty('leakGateEmpty')) {
         stringEncrypt.excludePatterns.set(['*'])
     }

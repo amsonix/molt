@@ -138,7 +138,7 @@
 
 目标：
 
-- 修复 3 条 ConstantValue 仍留在 `static_values` 的通道失效。
+- 复核 1.6 的 3 条 ConstantValue 仍留在 `static_values` 的怀疑：通道失效要修复，外部同值副本要正确归因。
 - 把“本该加密的集合内的泄漏”和“工程包外同值副本”在报告中分开；`leakGate=fail` 只对前者为真失败，后者作为可审计诊断。
 - 在真实工程上用 `leakGate=fail` 构建通过；报告列出剩余项及原因，而不是只给 `warn` 数字。
 - 三态（`fail`/`warn`/`off`）继续兼容；不改变已有 `stringEncrypt.key`、per-class、per-site 语义。
@@ -147,7 +147,17 @@
 
 - sample 的真实泄漏夹具在 `fail` 下变红；空清单/干净产物在 `fail` 下保持安静。
 - 真实工程 full-feature APK/AAB 在 `leakGate=fail` 下通过，报告 `constantValueStillInStaticValues=0`，`inScopeLeaked=0`。
-- 1.6.0 的 141 条残留逐项归因：3 条通道失败、8 条 static_values 副本、133 条其他位置；报告中给出可见的去向。
+- 1.6.0 的 141 条残留逐项归因：复核后 3 条 ConstantValue 都是工程包外同值副本；修复 16 条 invokedynamic 源残留；报告拆分 `inScopeLeaked` / `projectPackageLeaked` / `externalLeaked`。
+
+**状态（2026-12-17）：已实现，真实 full-feature AAB 验收通过。**
+
+- **Concat 修复。** `StringConcatFactory.makeConcatWithConstants` 的 recipe 字面量与 `\u0002` 常量改为同类的私有静态 StringBuilder helper，片段经正常 LDC/Fog 通道加密；原 recipe 不再留在类里。真实工程最终 `sourceResiduals=0`。因所有被选中的拼接片段现在都进入清单，加密去重明文从 6,499 增至 10,830（distinct）。
+- **ConstantValue 归因。** 1.6 基线中 3 条“仍留在 `static_values`”的嫌疑经产物级归因都是工程包外同值副本，不是通道失效；最终报告 `constantValueStillInStaticValues=0`、`constantValueExternalCopies=3`。
+- **源残留语义。** 加密任务在 class 输出上扫描字符串常量（含注解值，排除类/方法/字段/局部变量名），把仍命中的选择集写入清单的 `resv:1` / `res:` 记录；APK/AAB 的 `inScopeLeaked` 只统计这些 R8 之前的源残留。`projectPackageLeaked` 是 R8 后工程包内、没有源残留的同值副本（R8 内联或排除类），`externalLeaked` 只在工程包外；两者仅作审计诊断。旧清单没有源残留记录时退回工程包归因。`fail` / `warn` / `off` 兼容。
+- **sample 回归。** `-PleakProbe` 改为选中类上的运行时注解值（不能加密，但与已加密的 per-site 明文字面量同值）：`fail` 失败并写 `status=FAIL` / `inScopeLeaked=1` / `sourceResidualChecked=true`；`warn` 写 `PASS_WITH_WARNINGS`；`off` 跳过；`-PleakGateEmpty` 的 fail/warn 与默认干净构建保持原行为。
+- **真实工程 AAB。** `leakGate=fail`（旧开关等价）构建通过：manifestEntries=10,830、leaked=294、inScopeLeaked=0、projectPackageLeaked=48、externalLeaked=246、constantValueStillInStaticValues=0、cipherOutsideClinit=0；构建 5m55s。验证配置为 4 个同时出现在 Kotlin Metadata / Gson / Kotlin `@Deprecated` 注解中的值加了 `keepStrings`——注解值不可加密，否则它们会成为源残留并触发 fail。
+- **真机。** Pixel 4 安装项目签名的 AAB universal 后 `cmd package compile -m verify -f` 成功；冷启动到首页 feed `TotalTime: 998ms`，无 FATAL / VerifyError / ANR。
+- **DEX flatten 未回退。** 最终真实 AAB 的 flatten 统计：282,684 attempted / 83,250 success / 37,639 partitioned（D3G 为 282,592 / 83,249 / 37,642）。最终单测 505（`:plugin:test` 497 + `:resource-keep:test` 8）。
 
 ### P0-2 动态资源查找与 typed raw 读取闭环
 

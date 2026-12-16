@@ -64,12 +64,12 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **G35** | 发布产物敏感扫描（1.6） | `./gradlew :plugin:verifyPublishArtifacts` 通过；`-PmoltSensitivePatterns=<jar 中存在的词>` 时 FAILED（退出码语义 0/1/2） | **A 类·自动** | `plugin/build.gradle.kts` / `scripts/scan_publish_artifacts.py` |
 | **G36** | 字符串密文算法（1.6） | ChaCha20 流 + 流式扩散；`StringFogStrengthTest` 断言错误 key 解不出、改任一密文字节即解不回；真机 `fogbench=` 有值（约 3.1µs） | **A 类·自动**（单测）+ 设备 | `:plugin:test`；`runtime-acceptance.sh --app` |
 | **G37** | `static final String` ConstantValue 通道（1.6） | 字段初值换密文 + `<clinit>` 还原；`StaticConstantRuntimeTest`；真机 `const=ok:constant-field-value-24680`；AAB `base/dex` 无明文（`verify-aab.sh`） | **A 类·自动**（单测）+ 设备 | `:plugin:test`；`runtime-acceptance.sh --app` |
-| **G38** | 字符串自检门禁 `leakGate`（1.6） | `fail\|warn\|off`；报告 `string-gate-report.txt`（AAB 为 `-aab.txt`、AAR 为 `string-gate-report-aar.txt`、JAR 为 `string-gate-report-jar.txt`）含 `status=PASS/PASS_WITH_WARNINGS/FAIL` 与 `evidence`；证据未变跳过重扫；`fail` 下通道级问题让构建失败；单测 `StringLeakGateTest` 4 例 + `ClassStringLeakGateTest` 7 例；sample 回归覆盖真实泄漏/空清单/三态，AAB 报告由 `verify-aab.sh` 断言；AAR/JAR 也有 class-file 报告与 evidence 复用，旧 `molt.failOnConstantValueLeak=true` 对 AAR/JAR 同样等价 fail | **A 类·自动** | sample 构建报告 + `:plugin:test` |
+| **G38** | 字符串自检门禁 `leakGate`（1.6/1.7 P0-1） | `fail\|warn\|off`；报告 `string-gate-report.txt`（AAB 为 `-aab.txt`、AAR 为 `string-gate-report-aar.txt`、JAR 为 `string-gate-report-jar.txt`）含 `status=PASS/PASS_WITH_WARNINGS/FAIL` 与 `evidence`；证据未变跳过重扫；APK/AAB 的 `fail` 对源残留与原有通道级发现失败，工程包内/R8 内联（`projectPackageLeaked`）与包外（`externalLeaked`）同值副本只作诊断；报告拆出 `inScopeLeaked`/`projectPackageLeaked`/`externalLeaked` 与 `sourceResidualChecked`；单测含 gate、源残留归属与清单 parser；sample 回归覆盖注解源残留/空清单/三态，AAB 报告由 `verify-aab.sh` 断言；AAR/JAR 保留 class-file 报告、evidence 复用与通道级失败语义；旧 `molt.failOnConstantValueLeak=true` 等价 fail | **A 类·自动** | sample 构建报告 + `:plugin:test` |
 | **G39** | 密钥模型（1.6 P0+P1；per-site 可选） | `stringEncrypt.key` 未设时随机 128-bit 并告警；显式 key 可复现；Fog 源码无 A/B/C/KEY；每类 key = KDF(主密钥, 类名)，主密钥不入 dex；`perSitePatterns` 给站点独立 key（sample `PerSiteFixture` + 真机 `perseite=ok`；AAR/JAR 也有夹具）；`-PnoSampleKey` 回归验证未设置告警 | **S 类·半自动**（日志/源码检查 + 单测） | sample 构建日志 + `StringFogStrengthTest` |
 | **G40** | 输出 DEX 结构重解析校验（1.6） | 构建日志 `DEX 结构校验通过（N 个方法）`；寄存器越界/分支目标/payload/try/handler 结构错误抛异常；`DexStructureVerifierTest` 4 例；AGP 矩阵每档 `smoke_1_6StringEncryptionAgainstConfiguredAgp` 断言该日志 | **A 类·自动** | sample 构建日志 + `:plugin:test` + AGP 矩阵 |
 | **G41** | 栈还原任务（1.6） | app：`retrace<Variant>DexStackTrace` 用 `sample/retrace-probe.txt` 断言 `ShapeFixture` 内联帧；AAR package：`retrace<Variant>AarStackTrace` 用 `sample/library-retrace-probe.txt` 断言被改名方法 `a` 还原为 `readStyleable` | **A 类·自动** | `regression.sh` |
 | **G42** | `dexPerturb` 兼容开关（1.6；1.7.0 移除实现） | 1.6 开启时构建日志有 legacy 告警并保留 nop 注入一个版本；1.7.0 移除实现，deprecated `enabled`/`intensity` 仅为兼容，开启时告警且产物不变 | **A 类·自动** | sample 构建日志 |
-| **G43** | 门禁真实泄漏/通道失效（1.6） | `-PleakProbe` 造真实明文残留：`gate=fail`、`status=PASS_WITH_WARNINGS`、`leaked>0`（按设计只告警）；`-PleakGateEmpty` 造空清单：`gate=fail` 构建失败并写 `status=FAIL`，`gate=warn` 构建成功写 `PASS_WITH_WARNINGS`；`off` 跳过 | **A 类·自动** | `regression.sh`（见 §1.3.1） |
+| **G43** | 门禁真实泄漏/通道失效（1.6/1.7 P0-1） | `-PleakProbe` 在选择集类上放一个运行时注解值（不可加密）且与已加密 per-site 明文字面量同值：`gate=fail` 构建失败并写 `status=FAIL`、`inScopeLeaked>0`、`sourceResidualChecked=true`；`warn` 构建成功写 `PASS_WITH_WARNINGS`；`-PleakGateEmpty` 的 `fail` 失败、`warn` 成功；`off` 跳过。干净构建 `status=PASS`、`inScopeLeaked=0`、`constantValueStillInStaticValues=0` | **A 类·自动** | `regression.sh`（见 §1.3.1） |
 
 **运行入口（本地一条命令）**：
 
@@ -244,7 +244,7 @@ cat app/build/molt/retrace/googleRelease/retraced.txt
 
 # 6.1 leakGate 真实场景（regression 自动跑）
 ./gradlew -p sample :app:moltObfuscateTransformApkGoogleRelease -PleakProbe --rerun-tasks
-# 期望：构建成功，报告 gate=fail / status=PASS_WITH_WARNINGS / leaked>0
+# 期望：构建失败，报告 gate=fail / status=FAIL / inScopeLeaked>0
 ./gradlew -p sample :app:moltObfuscateTransformApkGoogleRelease -PleakGateEmpty --rerun-tasks
 # 期望：构建失败，日志含“自检清单为空”，报告 status=FAIL
 ./gradlew -p sample :app:moltObfuscateTransformApkGoogleRelease -PleakGateEmpty \

@@ -246,12 +246,16 @@ Class-file-stage string encryption (pre-R8, ASM): an `LDC` string is replaced wi
 (`KDF(class key, site index)`): every site's ciphertext differs, and cross-site/cross-class dedup
 is lost; use only for a few high-value strings. Non-matching strings still use the class key.
 
-**Gate and evidence.** `leakGate` controls the string self-check (runs for APK/AAB/AAR/JAR): `fail`
-(channel-level findings fail the build), `warn` (default, log only), `off` (skip). The report goes to
-`string-gate-report.txt` next to the manifest (AAB: `string-gate-report-aab.txt`), with `status=PASS|PASS_WITH_WARNINGS|FAIL`, counts, and `evidence=<sha256>`;
-when the manifest and final `classes*.dex` hashes are unchanged the evidence is reused (scan skipped).
-AAR/JAR use class-entry digests as evidence and reuse it the same way (the AAR report is preserved across outputDir cleanup).
-`molt.failOnConstantValueLeak=true` is equivalent to `fail` on all four artifact channels.
+**Gate and evidence.** `leakGate` controls the string self-check: `fail` (source-residual and
+channel-level findings fail the build), `warn` (default, log only), `off` (skip). The report goes to
+`string-gate-report.txt` next to the manifest (AAB: `string-gate-report-aab.txt`), with
+`status=PASS|PASS_WITH_WARNINGS|FAIL`, counts, and `evidence=<sha256>`; when the manifest and final
+`classes*.dex` hashes are unchanged the evidence is reused (scan skipped). For APK/AAB the report
+also splits `inScopeLeaked` (source residuals; gates `fail`), `projectPackageLeaked` (R8-inlined
+dependency or excluded-class copies; diagnostic) and `externalLeaked` (copies only outside project
+packages; diagnostic). AAR/JAR class-file gates use class-entry digests as evidence (the AAR report
+is preserved across outputDir cleanup) and retain their existing channel-level failure semantics.
+`molt.failOnConstantValueLeak=true` means `fail`.
 
 **Key model (since 12-15).**
 - `stringEncrypt.key` is a 128-bit master key (32 hex chars). **When unset, a random key is generated per build** (with a warning; artifacts are not reproducible). Previously the key was derived from `seed`, whose default is `applicationId.hashCode()` (public), and `deriveKey` only had 4×16-bit entropy — the key was computable from the package name.
@@ -266,14 +270,29 @@ domain, so a ciphertext found *outside* `<clinit>` means R8 propagated the const
 A probe field with no call sites was verified to have 0 plaintext occurrences in the sample release
 and to decrypt correctly on a real device.
 
+**`invokedynamic` concatenation (P0-1).** Java 17 / Kotlin compile `"..." + x` into
+`StringConcatFactory.makeConcatWithConstants`; the literal fragments live in the bootstrap recipe,
+not in an LDC. At each such site the plugin emits a private static StringBuilder helper in the same
+class and routes every selected fragment through the normal LDC encryption path. The original
+recipe is removed and the fragments are added to the manifest, so the leak gate covers this channel
+too.
+
 > > The JVM (jar) channel also uses per-class keys and `(String, String)` decryptors; `decryptVariants` applies to both channels.
 
-**Self-check.** The build reports how many of the encrypted plaintexts can still be found in
-the final artifact, with a per-class breakdown, and separates the ConstantValue channel: a marked
-digest still sitting in `static_values` means that channel did not run, and a marked ciphertext
-outside `<clinit>` means R8 propagated the constant. A non-zero plaintext count is usually
-*coverage loss* (the same literal also occurs in classes outside the encrypted scope), not a broken
-cipher. `molt.failOnConstantValueLeak=true` turns the two channel-level findings into a build failure.
+**Self-check (P0-1).** The encryption task scans its selected classes after rewriting and records
+the remaining string constants in the manifest as `resv:1` / `res:` entries. `inScopeLeaked` counts
+those **source residuals**: selected plaintexts still present in a selected class before R8.
+`projectPackageLeaked` counts same-value copies in project-package classes after R8 that have no
+source residual (typically R8 inlining of dependency code, or classes excluded by
+`excludePatterns`); `externalLeaked` counts copies that appear only outside project packages. Only
+source residuals and the existing channel-level findings (empty manifest, ConstantValue plaintext
+still in in-scope `static_values`, ConstantValue ciphertext outside `<clinit>`) fail `fail`; the
+other two categories are audit diagnostics. The report also separates the ConstantValue channel: a
+marked digest still in `static_values` means that channel did not run, and marked ciphertext outside
+`<clinit>` means R8 propagated the constant. Older manifests without `resv:1` fall back to
+project-package attribution.
+Runtime annotation values and Kotlin metadata are string constants but cannot be encrypted; if such
+a value is also an encrypted literal, add it to `keepStrings` or the gate reports a source residual.
 
 **What this buys and what it does not.** It defeats `strings` / grep / bulk offline decryption without a targeted search. It is **not** cryptography-grade: the master key is absent from the dex, but every class's key constant and the decryptor are in the dex — a targeted analyst who extracts them can still decrypt. Treat it as anti-grep plus per-class isolation, not as encryption against a determined analyst. White-box and native approaches are explicitly out of scope (see `releases/1.6.0.md`).
 
@@ -287,7 +306,7 @@ cipher. `molt.failOnConstantValueLeak=true` turns the two channel-level findings
 | `decryptVariants` | `Int` | `4` | Number of decrypt entry points (`d0..dN-1`), call sites assigned by ciphertext hash. Hooking one entry yields at most the largest bucket (sample: 40% of 27 distinct plaintexts) | — |
 | `key` | `String` | unset → random per build | 128-bit master key (32 hex chars). Explicitly set it to reproduce artifacts in CI; unset prints a warning | — |
 | `perSitePatterns` | `List<String>` | empty | Matching strings use an independent key per **site** (`KDF(class key, site index)`); dedup is lost for those strings | — |
-| `leakGate` | `String` | `warn` | Self-check gate: `fail` / `warn` / `off`. Reports to `string-gate-report.txt` with `status=PASS/PASS_WITH_WARNINGS/FAIL` and `evidence`; skips rescan when evidence is unchanged. Legacy `molt.failOnConstantValueLeak=true` means `fail`; AAR/JAR class-file gates support the same evidence reuse and legacy override | — |
+| `leakGate` | `String` | `warn` | Self-check gate: `fail` / `warn` / `off`. For APK/AAB `fail` only fails on source residuals and ConstantValue channel findings; project-package/R8-inlined and external same-value copies are diagnostics. Reports include status, evidence, and the split counts; rescan is skipped when evidence is unchanged. Legacy `molt.failOnConstantValueLeak=true` means `fail`; AAR/JAR class-file gates retain their evidence reuse and channel-level failure semantics | — |
 
 The key is `stringEncrypt.key` (one per class). Within a class identical plaintexts yield identical ciphertexts; across classes they differ. **Set `stringEncrypt.key` explicitly for reproducible artifacts**; `seed` only affects class names and other randomization. Note: with Crashlytics enabled, per-build mapping file ids make builds non-byte-reproducible (see README note 8).
 
