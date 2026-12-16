@@ -25,8 +25,8 @@ internal object RawAssetsSource {
             /**
              * 由 molt 生成：res/raw 的运行期解密入口。
              *
-             * 调用点已被改写成 RawAssets.open(res, id)，所以这里的每一次调用都对应一个
-             * 原本的 Resources.openRawResource(id)。
+             * 调用点已被改写成 RawAssets.open(res, id)（或两参 overload），所以这里的每一次
+             * 调用都对应一个原本的 Resources.openRawResource(...)。
              */
             public final class ${className()} {
 
@@ -79,6 +79,21 @@ internal object RawAssetsSource {
                     }
                     in.close();
                     return new java.io.ByteArrayInputStream(out.toByteArray());
+                }
+
+                /**
+                 * TypedValue 形态：先让 framework 自己填好 outValue，再走单参解密路径。
+                 * 为了保持它原本的填充契约，原始流会被打开一次后关闭；该形态很少见，
+                 * 且 RawAssets.open 只探测头部，代价可接受。
+                 */
+                public static java.io.InputStream open(android.content.res.Resources res, int id,
+                        android.util.TypedValue outValue) throws java.io.IOException {
+                    java.io.InputStream original = res.openRawResource(id, outValue);
+                    try {
+                        original.close();
+                    } catch (java.io.IOException ignored) {
+                    }
+                    return open(res, id);
                 }
             }
         """.trimIndent()

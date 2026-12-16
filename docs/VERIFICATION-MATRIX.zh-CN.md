@@ -21,7 +21,7 @@
 | Keep 验包 | `ApkResourceKeepVerifierTest`、`AabResourceKeepVerifierTest`、`MoltObfuscateArtifactVerifyTest`；F11 / F12 | `AarResourceKeepVerifierTest` + smoke 开启 `verifyAarKeep` | 无 |
 | 增量/缓存 | Gradle up-to-date 全量覆盖 | `smoke_libraryAarTransformIsCacheable`（二次构建 UP-TO-DATE / FROM-CACHE） | 无 |
 | app+library 同构建 | — | `smoke_libraryAndAppBothApplyMoltPlugin`、`smoke_appBuildDoesNotTriggerLibraryAarTransform`（APK/AAB 均验） | 无 |
-| 运行时按名查找保留（1.6） | `RuntimeLookupResourceScannerTest`（5）；真机 `lookup=ok`；AGP 矩阵每档构建 | AAB 扫描（`base/dex` + `base/resources.pb`） | 真实工程全功能：2026-12-16 构建/启动通过（APK/AAB，两台真机；21 个动态名称待抽测） |
+| 运行时按名查找保留（1.6/1.7 P0-2） | `RuntimeLookupResourceScannerTest`（8）；sample `lookup=ok`/`lookupfull=ok`；AGP 矩阵每档构建 | AAB 扫描（`base/dex` + `base/resources.pb`） | 真实工程全功能：57 个名字，36 保留，21 未反查已分类为平台 12 / 三方 9 / 应用自有 0；TypedValue raw helper 在 sample 真机 `rawtyped=ok` |
 | 字符串密文算法（1.6） | `StringFogStrengthTest`（ChaCha20、篡改、错误 key）；真机 `fogbench` | AAR 通道同引擎 | — |
 | ConstantValue 通道（1.6） | `StaticConstantRuntimeTest`；真机 `const=ok` | AAR 的 `visitField` 通道 | 真实工程里 `static final String` 比例未测 |
 | 字符串自检门禁（1.6/1.7 P0-1） | `StringLeakGateTest`、`ClassStringLeakGateTest`、源残留归属/清单 parser 与 `ClassStringConstantsTest`；sample 注解源残留（`-PleakProbe`）+ 空清单（`-PleakGateEmpty`）回归覆盖 fail/warn/off；AAB 报告由 `verify-aab.sh` 断言；AAR/JAR 有 class-file 报告与 evidence 复用；旧 `molt.failOnConstantValueLeak` 等价 fail；所有 F 行断言 gate 报告 | AAR/JAR class-file 扫描保留原有语义 | 真实工程 full-feature AAB：`inScopeLeaked=0`、`constantValueStillInStaticValues=0`，Pixel 4 universal 安装/ART verify/首页启动通过；AAR sample 一处 `hello` 残留；注解/metadata 值需要 `keepStrings` |

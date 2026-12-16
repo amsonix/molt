@@ -5,6 +5,7 @@ import org.jf.dexlib2.Opcode
 import org.jf.dexlib2.builder.MethodImplementationBuilder
 import org.jf.dexlib2.builder.instruction.BuilderInstruction10x
 import org.jf.dexlib2.builder.instruction.BuilderInstruction35c
+import org.jf.dexlib2.builder.instruction.BuilderInstruction3rc
 import org.jf.dexlib2.iface.ClassDef
 import org.jf.dexlib2.iface.instruction.ReferenceInstruction
 import org.jf.dexlib2.iface.reference.MethodReference
@@ -105,9 +106,9 @@ class RawResourceOpenRewriterTest {
         assertTrue("原始调用应存在: $calls", calls.any { it.contains("openRawResource") })
     }
 
-    /** 两参形态会填充 TypedValue，不能用 (Resources,int) 同形替换 —— 必须原样保留并报告。 */
+    /** 两参形态改写到 helper 的三参 overload，TypedValue 由 helper 内部先交给 framework 填充。 */
     @Test
-    fun keepsTwoArgCallAndReportsIt() {
+    fun rewritesTwoArgCallToTypedValueOverload() {
         val classDef = classWith("Lfixture/RawUser;", listOf(resources, "I", "Landroid/util/TypedValue;")) {
             addInstruction(
                 BuilderInstruction35c(
@@ -129,15 +130,53 @@ class RawResourceOpenRewriterTest {
         }
         val outcome = RawResourceOpenRewriter.rewrite(classDef, helper)
 
-        assertEquals("两参形态不得被改写", 0, outcome.rewritten)
-        assertEquals("必须报告两参调用点数量", 1, outcome.twoArgCallSites)
+        assertEquals("两参形态应改写 1 处", 1, outcome.rewritten)
+        assertEquals("其中 TypedValue 形态 1 处", 1, outcome.twoArgRewritten)
+        val calls = methodCalls(outcome.classDef)
+        assertTrue("必须调用 helper 三参 overload: $calls", calls.any {
+            it.startsWith("$helper->open") && it.contains("TypedValue")
+        })
         assertTrue(
-            "两参调用必须保留: ${methodCalls(outcome.classDef)}",
-            methodCalls(outcome.classDef).any { it.contains("openRawResource") },
+            "不得再直接调用 Resources.openRawResource: $calls",
+            calls.none { it.contains("openRawResource") },
         )
-        // 参数类型保持原样
-        assertEquals(oneArg, oneArg)
         assertEquals(twoArg, twoArg)
+    }
+
+    @Test
+    fun rewritesTwoArgRangeCallWithTypedValueOverload() {
+        val classDef = classWith(
+            "Lfixture/RawUser;",
+            listOf(resources, "I", "Landroid/util/TypedValue;"),
+            registerCount = 3,
+        ) {
+            addInstruction(
+                BuilderInstruction3rc(
+                    Opcode.INVOKE_VIRTUAL_RANGE,
+                    0,
+                    3,
+                    ImmutableMethodReference(
+                        resources,
+                        "openRawResource",
+                        listOf("I", "Landroid/util/TypedValue;"),
+                        "Ljava/io/InputStream;",
+                    ),
+                ),
+            )
+        }
+
+        val outcome = RawResourceOpenRewriter.rewrite(classDef, helper)
+
+        assertEquals(1, outcome.rewritten)
+        assertEquals(1, outcome.twoArgRewritten)
+        val call = outcome.classDef.directMethods.first().implementation!!.instructions.first()
+        assertEquals(Opcode.INVOKE_STATIC_RANGE, call.opcode)
+        val range = call as org.jf.dexlib2.iface.instruction.RegisterRangeInstruction
+        assertEquals("receiver 寄存器必须照抄", 0, range.startRegister)
+        assertEquals("三参 helper 需要 3 个连续寄存器", 3, range.registerCount)
+        val target = (call as ReferenceInstruction).reference as MethodReference
+        assertEquals("$helper->open", "${target.definingClass}->${target.name}")
+        assertTrue("range 形态也必须走 TypedValue overload", target.parameterTypes.contains("Landroid/util/TypedValue;"))
     }
 
     /** 与 res/raw 无关的类原样返回（避免无谓重建）。 */
@@ -147,7 +186,7 @@ class RawResourceOpenRewriterTest {
         val outcome = RawResourceOpenRewriter.rewrite(classDef, helper)
         assertTrue("应返回同一实例", outcome.classDef === classDef)
         assertEquals(0, outcome.rewritten)
-        assertEquals(0, outcome.twoArgCallSites)
+        assertEquals(0, outcome.twoArgRewritten)
     }
 
     /**

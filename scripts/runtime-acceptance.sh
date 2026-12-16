@@ -124,9 +124,9 @@ while [ "$SECONDS" -lt "$deadline" ]; do
       *sdk-start=*) break ;;
     esac
   else
-    # app 通道最后一条断言是 res/raw 解密（MainActivity 在 SPI 之后打 raw=...）。
+    # app 通道最后一条断言是两参 res/raw 解密（MainActivity 在 SPI 之后打 rawtyped=...）。
     case "$log" in
-      *raw=*|*spi=FAILED*) break ;;
+      *rawtyped=*|*spi=FAILED*) break ;;
     esac
   fi
   case "$crash_now" in
@@ -190,7 +190,11 @@ else
   case "$log" in
     *lookup=ok*) ok "getIdentifier 常量资源名被保留（lookup=ok）" ;;
     *lookup=zero*) diagnostic; fail "getIdentifier 返回 0——资源名被改而扫描器没保留它" ;;
-    *) diagnostic; fail "没有 getIdentifier 探针日志" ;;
+  esac
+  case "$log" in
+    *lookupfull=ok*) ok "getIdentifier 全限定名形态也保留了资源名（lookupfull=ok）" ;;
+    *lookupfull=zero*) diagnostic; fail "全限定 getIdentifier 返回 0——package:type/name 解析没有保留资源名" ;;
+    *) diagnostic; fail "没有全限定 getIdentifier 探针日志" ;;
   esac
 
   # ConstantValue 通道：static final String 的初值在构建期被换成密文，<clinit> 里还原。
@@ -219,6 +223,13 @@ else
     *raw=error:StackOverflowError*) diagnostic; fail "RawAssets 自递归（StackOverflowError）——调用点改写漏了 helper 自身" ;;
     *raw=error:*) diagnostic; fail "res/raw 解密/读取失败（见 molt-acceptance）" ;;
     *) diagnostic; fail "没有 res/raw 探针日志（MainActivity 是否还在读 R.raw.molt_raw_probe？）" ;;
+  esac
+  # res/raw 两参 TypedValue 形态：framework 填值 + 解密路径都必须工作。
+  case "$log" in
+    *rawtyped=ok:*) ok "res/raw TypedValue 形态在真机还原为明文（rawtyped=ok）" ;;
+    *rawtyped=error:StackOverflowError*) diagnostic; fail "TypedValue helper 自递归（StackOverflowError）" ;;
+    *rawtyped=error:*) diagnostic; fail "res/raw TypedValue 形态解密/读取失败（见 molt-acceptance）" ;;
+    *) diagnostic; fail "没有 TypedValue raw 探针日志（MainActivity 两参读取是否被回退）" ;;
   esac
 fi
 

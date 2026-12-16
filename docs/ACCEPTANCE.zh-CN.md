@@ -60,7 +60,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **G31** | 构建期完整性 | 生成 `integrity-report.txt`，含签名证书 SHA-256；可用 `expectedCertificateSha256` 钉死 | **A 类·自动**（transform 内置） | 报告 + `regression.sh` |
 | **G32** | ASM CFF（opt-in 稳定） | 1.6 起默认 `skipLoops=false`、`maxInstructions=1000`、`maxBlocks=100`、`includeClasses` 可留空；sample 当前默认：候选 8、实平坦化 6、跳过循环 0（旧默认 `skipLoops=true` 时候选 6、实平坦化 5、跳过循环 1，CffProbe.sum）；日志区分不支持/指令超限/块超限/分析失败/其他；DEX 基本块 3,453→3,480（+27）；keep-only 基线 top2 11/7 块→CFF 23/20 块；连续两次构建 DEX SHA-256 一致；Pixel 4 微基准：compute+clamp 2M 调用 12ms→23ms（约 1.9×），sum 200k 调用 3ms→14ms（约 4.7×）；AGP 矩阵 4/4 通过；真机 `cff=`/`cffsum=` 正确、无 `VerifyError` | **S 类·半自动**（sample 夹具 + 真机） | 见 §1.3；复测见 §6.4 |
 | **G33** | JVM/JAR 通道（三项能力全覆盖） | `java-library` 应用统一 id `io.github.amsonix.molt` 自动分流到 `moltObfuscateJar`。CFF 平坦化 ≥1 个方法；字符串加密、`molt/jvm/StringFog.class` 打进 jar、jar 内无明文；类名改名 `SecretFixture`→`Xf3`（旧类名消失、新类名存在、引用同步改写）；`java -cp <jar> com.example.molt.jvm.Main` 仍输出原文明文；发布 POM 零 Android 依赖（无 bundletool/AGP）；连接真机时 Android 宿主（jvm-consumer，不应用 molt）引用混淆 jar 并打出解密后的明文 | **A 类·自动**（`regression.sh` 3c + 真机段 7/7，18 条断言，含进阶 CFF 参数） | `sample/jvm`、`sample/jvm-consumer` |
-| **G34** | 运行时按名查找保留（1.6） | 构建日志出现 `运行时按名查找的资源 N 个（扫描 M 个 dex），已保留原名 K 条`；`getIdentifier` 常量名保留（真机 R13）；AAB 扫 `base/dex` + `base/resources.pb`；单测 `RuntimeLookupResourceScannerTest` 5 例 | **A 类·自动** | sample 构建日志 + `runtime-acceptance.sh --app` |
+| **G34** | 运行时按名查找保留（1.6/1.7 P0-2） | 构建日志出现 `运行时按名查找的资源 N 个（扫描 M 个 dex），已保留原名 K 条`；`getIdentifier` 常量名保留（真机 R13）；AAB 扫 `base/dex` + `base/resources.pb`；仅当包名在资源表中时才保留全限定 `package:type/name`；未反查名字按平台/三方/应用自有分类记入日志且不盲目保留；`RuntimeLookupResourceScannerTest` 覆盖 name/type/package/caller、全限定解析与分类；sample `lookupfull=ok` | **A 类·自动** | sample 构建日志 + `runtime-acceptance.sh --app` |
 | **G35** | 发布产物敏感扫描（1.6） | `./gradlew :plugin:verifyPublishArtifacts` 通过；`-PmoltSensitivePatterns=<jar 中存在的词>` 时 FAILED（退出码语义 0/1/2） | **A 类·自动** | `plugin/build.gradle.kts` / `scripts/scan_publish_artifacts.py` |
 | **G36** | 字符串密文算法（1.6） | ChaCha20 流 + 流式扩散；`StringFogStrengthTest` 断言错误 key 解不出、改任一密文字节即解不回；真机 `fogbench=` 有值（约 3.1µs） | **A 类·自动**（单测）+ 设备 | `:plugin:test`；`runtime-acceptance.sh --app` |
 | **G37** | `static final String` ConstantValue 通道（1.6） | 字段初值换密文 + `<clinit>` 还原；`StaticConstantRuntimeTest`；真机 `const=ok:constant-field-value-24680`；AAB `base/dex` 无明文（`verify-aab.sh`） | **A 类·自动**（单测）+ 设备 | `:plugin:test`；`runtime-acceptance.sh --app` |
@@ -95,7 +95,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **R9** | provider 初始化 | AAR 的 `ContentProvider`（解密入口）随进程启动初始化，无 `ClassNotFoundException` | **自动**（需设备） | `runtime-acceptance.sh`（崩溃即失败） |
 | **R10** | 宿主 release 运行时 | 装宿主 **release**（开 R8）包，R7–R9 与 debug 一致 | **自动**（需设备） | `regression.sh --runtime`（含 debug + release 两段） |
 | **R11** | 控制流真机 | 装包启动无 `VerifyError`/FATAL，R4/R5 仍 ok | **A 类·自动**（需设备；CI `runtime-smoke` 模拟器） | `runtime-acceptance.sh --app` + `adb logcat` |
-| **R12** | res/raw 运行时 | 日志 `raw=ok:molt-raw-plain:raw-probe-ok` | **A 类·自动**（需设备；CI `runtime-smoke` 模拟器） | 同 R11 |
+| **R12** | res/raw 运行时 | 日志 `raw=ok:molt-raw-plain:raw-probe-ok` 与 `rawtyped=ok:...:molt-raw-plain:raw-probe-ok`；TypedValue 由 framework 填充 | **A 类·自动**（需设备；CI `runtime-smoke` 模拟器） | 同 R11 |
 | **R13** | 运行时按名查找（1.6 真机） | 日志 `lookup=ok` | **A 类·自动**（设备） | `runtime-acceptance.sh --app` |
 | **R14** | ConstantValue 真机解密（1.6） | 日志 `const=ok:constant-field-value-24680` | **A 类·自动**（设备） | 同上 |
 | **R15** | 解密成本基准（1.6，信息项） | 日志 `fogbench=<n>ns`（sample 约 3.1µs；只记录、不设阈值） | **A 类·自动**（设备，信息项） | 同上 |
@@ -476,6 +476,9 @@ IllegalStateException: Package-private DEX member access crosses packages after 
 | 已知剩余边界 | 动态 `getIdentifier` 扫描 57 个、保留 36 个、21 个未反查类型；1 处 `openRawResource(int, TypedValue)` 未改写且 1 个 raw 文件已加密；字符串自检 141 条残留、3 条 ConstantValue 仍在 `static_values`（默认 `warn`）；CFF 只到默认 500 上界 |
 
 **结论**：1.6.0 真实工程全功能构建与启动链路通过；剩余边界需按具体业务路径继续抽测，不把它们算作已证实的运行时保证。
+**结论**：1.6.0 真实工程全功能构建与启动链路通过；剩余边界需按具体业务路径继续抽测，不把它们算作已证实的运行时保证。
+
+> 1.7.0 P0-2 补充（2026-12-17）：两参 raw 调用已改写到 RawAssets overload；21 个未反查 `getIdentifier` 名字已分类（平台 12 / 三方 9 / 应用自有 0）并完整记入日志。真实工程的两参调用点在通用图片库内，当前业务路径未触发；等价 helper 已由 sample 真机 fixture 覆盖。见 [PLAN-1.7.md](PLAN-1.7.md) 的 P0-2 状态。
 
 ---
 

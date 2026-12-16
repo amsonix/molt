@@ -94,7 +94,7 @@ class RawAssetCodecTest {
         val srcFile = File(pkgDir, "${RawAssetsSource.className()}.java")
         srcFile.writeText(RawAssetsSource.buildSource(pkg))
 
-        // 与真实签名一致的桩：public InputStream openRawResource(int id)
+        // 与真实签名一致的桩：public InputStream openRawResource(int id) 与 TypedValue 两参形态
         val resourcesStub = File(srcDir, "android/content/res/Resources.java").apply { parentFile.mkdirs() }
         resourcesStub.writeText(
             """
@@ -103,6 +103,18 @@ class RawAssetCodecTest {
                 public java.io.InputStream openRawResource(int id) {
                     throw new UnsupportedOperationException("stub");
                 }
+                public java.io.InputStream openRawResource(int id, android.util.TypedValue outValue) {
+                    throw new UnsupportedOperationException("stub");
+                }
+            }
+            """.trimIndent(),
+        )
+        val typedValueStub = File(srcDir, "android/util/TypedValue.java").apply { parentFile.mkdirs() }
+        typedValueStub.writeText(
+            """
+            package android.util;
+            public class TypedValue {
+                public int type;
             }
             """.trimIndent(),
         )
@@ -120,11 +132,15 @@ class RawAssetCodecTest {
                 @Override public InputStream openRawResource(int id) {
                     return new ByteArrayInputStream(data);
                 }
+                @Override public InputStream openRawResource(int id, android.util.TypedValue outValue) {
+                    if (outValue != null) outValue.type = 3;
+                    return new ByteArrayInputStream(data);
+                }
             }
             """.trimIndent(),
         )
 
-        assertTrue("生成代码必须能编译:\n$lastCompileErrors", compile(listOf(srcFile, resourcesStub, fakeResFile), outDir))
+        assertTrue("生成代码必须能编译:\n$lastCompileErrors", compile(listOf(srcFile, resourcesStub, typedValueStub, fakeResFile), outDir))
         assertTrue("编译诊断应为空:\n$lastCompileErrors", lastCompileErrors.isBlank())
 
         val loader = java.net.URLClassLoader(arrayOf(outDir.toURI().toURL()), javaClass.classLoader)
@@ -132,6 +148,8 @@ class RawAssetCodecTest {
         val rawAssets = loader.loadClass("$pkg.${RawAssetsSource.className()}")
         val fakeCls = loader.loadClass("fake.FakeResources")
         val openMethod = rawAssets.getMethod("open", resourcesCls, Integer.TYPE)
+        val typedValueCls = loader.loadClass("android.util.TypedValue")
+        val openTypedMethod = rawAssets.getMethod("open", resourcesCls, Integer.TYPE, typedValueCls)
         val fakeCtor = fakeCls.getConstructor(ByteArray::class.java)
 
         // ① 密文 → 解出原文
@@ -143,6 +161,13 @@ class RawAssetCodecTest {
         val plainRes = fakeCtor.newInstance(plaintext as Any)
         val passthrough = openMethod.invoke(null, plainRes, 43 as Any) as java.io.InputStream
         assertArrayEquals("明文必须原样透传", plaintext, passthrough.readBytes())
+
+        // ③ 两参形态：framework 填充 TypedValue 后，返回的流仍必须解密。
+        val typedCipherRes = fakeCtor.newInstance(encoded as Any)
+        val typedValue = typedValueCls.getConstructor().newInstance()
+        val typedStream = openTypedMethod.invoke(null, typedCipherRes, 44 as Any, typedValue) as java.io.InputStream
+        assertArrayEquals("TypedValue 形态必须解出原文", plaintext, typedStream.readBytes())
+        assertEquals("TypedValue 必须由 framework 填充", 3, typedValueCls.getField("type").getInt(typedValue))
     }
 
     private fun createTempDir(prefix: String): File =

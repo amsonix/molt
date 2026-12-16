@@ -173,6 +173,15 @@
 - 没有“已加密 raw + 未改写 typed 读取”的组合；真机业务路径验证 raw 读取。
 - 新增 regression fixture 覆盖 `getIdentifier` 和 `TypedValue` 两种调用形态。
 
+**状态（2026-12-17）：实现完成；真实 full-feature AAB 与 sample 真机 fixture 通过。**
+
+- **动态资源查找。** 扫描器记录 `getIdentifier` 的 name、defType、defPackage 与调用方，支持 `package:type/name`；仅当包在应用资源表中时才解析并保留。真实 AAB 57 个名字、36 个保留、21 个未反查，日志完整分类为平台/框架 12 个、三方/外部 9 个、应用自有/动态 0 个；未反查的名字不会被盲目保留，应用调用方的未反查名字会 warning 并指向 `keep.xml`。
+- **Two-arg raw。** `openRawResource(int, TypedValue)` 改写为 `RawAssets.open(Resources, int, TypedValue)`；helper 先让 framework 自身填好 TypedValue，再关闭原始流并返回解密/透传流。真实 AAB 构建日志确认 1 处改写，不再出现“无法同形替换”告警；`openRawResourceFd` 仍只扫描告警。
+- **Sample 真机 fixture。** `MainActivity` 增加全限定名查找（`lookupfull`）和 TypedValue raw 读取（`rawtyped`）；Pixel 4 实测 `lookupfull=ok`、`raw=ok`、`rawtyped=ok`（TypedValue type=3）。
+- **真实工程。** 最终 full-feature AAB 构建 5m58s；Pixel 4 universal 安装后全类 ART verify 成功，冷启动到首页 feed 863ms，无 FATAL/VerifyError/ANR。DEX flatten 为 282,680 attempted / 83,248 success / 37,637 partitioned。
+- **未观察项。** 真实工程唯一的两参 raw 调用点在通用图片库的 `AssetUriFetcher` 内，当前业务路径未触发它；等价的并写/两参 helper 已由 sample 真机 fixture 验证。真实业务路径对这条通用库路径的触发仍是手工观察项。
+- **测试。** 最终 509 项通过（`:plugin:test` 501 + `:resource-keep:test` 8），0 失败、14 skipped。
+
 ### P0-3 CFF（class 层）覆盖预算
 
 目标：

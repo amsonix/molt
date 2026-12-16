@@ -429,10 +429,10 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
         aab: File,
     ): List<io.github.amsonix.molt.internal.keep.KeepXmlParser.KeepResource> {
         return try {
-            val (names, dexCount) = io.github.amsonix.molt.internal.bundle.RuntimeLookupResourceScanner
-                .scanAab(aab)
+            val scan = io.github.amsonix.molt.internal.bundle.RuntimeLookupResourceScanner.scanAabCalls(aab)
+            val names = scan.names
             if (names.isEmpty()) {
-                logger.info("molt: 未发现运行时按名查找的资源（AAB，扫描 $dexCount 个 dex）")
+                logger.info("molt: 未发现运行时按名查找的资源（AAB，扫描 ${scan.dexCount} 个 dex）")
                 return emptyList()
             }
             val table = io.github.amsonix.molt.internal.keep.AabResourceKeepVerifier
@@ -442,12 +442,29 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
             val rules = resolved.flatMap { (type, typeNames) ->
                 typeNames.map { io.github.amsonix.molt.internal.keep.KeepXmlParser.KeepResource(type, it) }
             }
+            val classification = if (unresolved.isEmpty()) null else
+                io.github.amsonix.molt.internal.bundle.RuntimeLookupResourceScanner.classifyUnresolved(
+                    calls = scan.calls,
+                    unresolved = unresolved,
+                    projectPackagePrefixes = projectPackagePrefixes.get(),
+                    projectScope = io.github.amsonix.molt.internal.bundle.StringEncryptionLeakCheck.scopeForDex(
+                        r8MappingFile.orNull?.asFile,
+                        projectPackagePrefixes.get(),
+                    ),
+                )
             logger.lifecycle(
-                "molt: 运行时按名查找的资源（AAB）${names.size} 个（扫描 $dexCount 个 dex），" +
+                "molt: 运行时按名查找的资源（AAB）${names.size} 个（扫描 ${scan.dexCount} 个 dex），" +
                     "已保留原名 ${rules.size} 条" +
-                    if (unresolved.isEmpty()) "" else
-                        "；${unresolved.size} 个未能反查类型（可能是动态字符串）: ${unresolved.take(5)}",
+                    if (classification == null) "" else
+                        "；未保留 ${unresolved.size} 条：${classification.summary()}",
             )
+            if (classification?.appOwned?.isNotEmpty() == true) {
+                logger.warn(
+                    "molt: 运行时按名查找中有 ${classification.appOwned.size} 个来自应用代码但未能反查类型 " +
+                        "${classification.appOwned.sorted()}（可能是动态拼接名；若确认是应用资源，" +
+                        "请写入 keep.xml 显式保留）",
+                )
+            }
             rules
         } catch (e: Exception) {
             logger.warn(
@@ -899,10 +916,10 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
         apk: File,
     ): List<io.github.amsonix.molt.internal.keep.KeepXmlParser.KeepResource> {
         return try {
-            val (names, dexCount) = io.github.amsonix.molt.internal.bundle.RuntimeLookupResourceScanner
-                .scanApk(apk)
+            val scan = io.github.amsonix.molt.internal.bundle.RuntimeLookupResourceScanner.scanApkCalls(apk)
+            val names = scan.names
             if (names.isEmpty()) {
-                logger.info("molt: 未发现运行时按名查找的资源（扫描 $dexCount 个 dex）")
+                logger.info("molt: 未发现运行时按名查找的资源（扫描 ${scan.dexCount} 个 dex）")
                 return emptyList()
             }
             val table = io.github.amsonix.molt.internal.keep.ApkResourceKeepVerifier
@@ -912,12 +929,29 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
             val rules = resolved.flatMap { (type, typeNames) ->
                 typeNames.map { io.github.amsonix.molt.internal.keep.KeepXmlParser.KeepResource(type, it) }
             }
+            val classification = if (unresolved.isEmpty()) null else
+                io.github.amsonix.molt.internal.bundle.RuntimeLookupResourceScanner.classifyUnresolved(
+                    calls = scan.calls,
+                    unresolved = unresolved,
+                    projectPackagePrefixes = projectPackagePrefixes.get(),
+                    projectScope = io.github.amsonix.molt.internal.bundle.StringEncryptionLeakCheck.scopeForDex(
+                        r8MappingFile.orNull?.asFile,
+                        projectPackagePrefixes.get(),
+                    ),
+                )
             logger.lifecycle(
-                "molt: 运行时按名查找的资源 ${names.size} 个（扫描 $dexCount 个 dex），" +
+                "molt: 运行时按名查找的资源 ${names.size} 个（扫描 ${scan.dexCount} 个 dex），" +
                     "已保留原名 ${rules.size} 条" +
-                    if (unresolved.isEmpty()) "" else
-                        "；${unresolved.size} 个未能反查类型（可能是动态字符串）: ${unresolved.take(5)}",
+                    if (classification == null) "" else
+                        "；未保留 ${unresolved.size} 条：${classification.summary()}",
             )
+            if (classification?.appOwned?.isNotEmpty() == true) {
+                logger.warn(
+                    "molt: 运行时按名查找中有 ${classification.appOwned.size} 个来自应用代码但未能反查类型 " +
+                        "${classification.appOwned.sorted()}（可能是动态拼接名；若确认是应用资源，" +
+                        "请写入 keep.xml 显式保留）",
+                )
+            }
             rules
         } catch (e: Exception) {
             logger.warn(

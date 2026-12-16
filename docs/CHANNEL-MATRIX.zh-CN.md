@@ -32,7 +32,7 @@ JVM/JAR 通道（`java-library` / `java`）是独立的第四条，1.6 能力见
 | 组件改名 | ✅ | ❌ | ✅ | `componentRename.enabled`（同上） |
 | View 改名 | ✅ | ❌ | ✅ | `viewRename.enabled`（同上） |
 | **资源名混淆** | ✅ | ❌ | ✅ | **恒开**，无开关 |
-| assets 保护 / 加密 | ✅ | ❌ | ✅ | `assetsProtect.enabled` / `assetsEncrypt.enabled` |
+| assets 保护 / 加密 | ✅（TypedValue raw overload，1.7 P0-2） | ❌ | ✅ | `assetsProtect.enabled` / `assetsEncrypt.enabled` |
 | DEX / class 扰动 | ❌ | ❌ | ❌ | `dexPerturb` 实现已在 1.7.0 移除；兼容开关 no-op。控制流保护用 `dexControlFlow` |
 | R8（shrink + 类名混淆） | ✅ | ❌ | ✅ | `aarPackage.minifyEnabled`（默认 false） |
 | **bundle 资源混淆**（`resources.arsc`） | ✅ | ❌ | ❌ | AAR 里没有 arsc |
@@ -100,5 +100,5 @@ grep -n "@get:Input" plugin/src/main/kotlin/io/github/amsonix/molt/MoltObfuscate
 | 自检门禁/报告/evidence | ✅ APK/AAB（源残留拆分，1.7 P0-1） | ✅ class-file（1.6） | ✅ class-file（1.6） | APK/AAB 拆 `inScopeLeaked`/`projectPackageLeaked`/`externalLeaked`，`fail` 看源残留；AAR `string-gate-report-aar.txt` / JAR `string-gate-report-jar.txt`；evidence 复用；旧 `molt.failOnConstantValueLeak` 对三条通道生效；单测 `ClassStringLeakGateTest` |
 | 输出 DEX 结构重解析校验 | ✅ APK/AAB | —（无 DEX） | —（无 DEX） | sample 构建；AGP 矩阵 4 档逐档断言 |
 | retrace 任务 | ✅ app variants | ✅ AAR package（1.6） | ❌（无 R8 mapping） | app `sample/retrace-probe.txt`；AAR `sample/library-retrace-probe.txt`（a→readStyleable） |
-| 运行时按名查找保留 | ✅ APK/AAB | ❌（app 侧处理） | — | APK `lookup=ok`；AAB 构建扫描 |
+| 运行时按名查找保留 | ✅ APK/AAB（全限定名与未反查分类，1.7 P0-2） | ❌（app 侧处理） | — | APK `lookup=ok`/`lookupfull=ok`；AAB 构建扫描；21 个未反查已分类 |
 | 发布产物敏感扫描 | 插件级，不按通道 | | | `verifyPublishArtifacts`（G35） |

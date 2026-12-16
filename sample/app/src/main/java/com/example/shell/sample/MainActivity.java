@@ -109,6 +109,10 @@ public class MainActivity extends Activity {
         // 扫描器应把这些常量名保留原名；这里探针断言 id != 0。
         int lookupId = getResources().getIdentifier("app_name", "string", getPackageName());
         android.util.Log.i(TAG, "lookup=" + (lookupId != 0 ? "ok" : "zero"));
+        // 全限定名形态：getIdentifier 支持 package:type/name；扫描器必须也保留该资源名。
+        int fullLookupId = getResources().getIdentifier(
+                "com.example.shell.sample:raw/molt_raw_probe", null, null);
+        android.util.Log.i(TAG, "lookupfull=" + (fullLookupId != 0 ? "ok" : "zero"));
 
         // ConstantValue 通道真机探针：字段初值被加密 + <clinit> 还原，反射读必须是明文。
         // 直接写 ConstantProbe.VALUE 会被 javac 内联成 LDC，测到的是另一条通道。
@@ -131,19 +135,32 @@ public class MainActivity extends Activity {
         // res/raw 加密验收：这份文件在 APK 里应是密文（MAGIC + KEY + XOR），
         // 必须经 RawAssets 还原后才能读出明文。
         try {
-            java.io.InputStream in = getResources().openRawResource(R.raw.molt_raw_probe);
-            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
-            byte[] tmp = new byte[256];
-            int n;
-            while ((n = in.read(tmp)) > 0) {
-                buf.write(tmp, 0, n);
-            }
-            in.close();
-            String text = buf.toString("UTF-8").trim();
+            String text = readRawString(getResources().openRawResource(R.raw.molt_raw_probe));
             android.util.Log.i(TAG, "raw=" + (text.contains("raw-probe-ok") ? "ok" : "bad") + ":" + text);
         } catch (Throwable error) {
             android.util.Log.i(TAG, "raw=error:" + error.getClass().getSimpleName());
         }
+        // 两参形态：TypedValue 由 framework 自己填充，返回流仍必须是解密后的内容。
+        try {
+            android.util.TypedValue value = new android.util.TypedValue();
+            String text = readRawString(
+                    getResources().openRawResource(R.raw.molt_raw_probe, value));
+            android.util.Log.i(TAG, "rawtyped=" + (text.contains("raw-probe-ok") ? "ok" : "bad")
+                    + ":type=" + value.type + ":" + text);
+        } catch (Throwable error) {
+            android.util.Log.i(TAG, "rawtyped=error:" + error.getClass().getSimpleName());
+        }
+    }
+
+    private static String readRawString(java.io.InputStream in) throws java.io.IOException {
+        java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+        byte[] tmp = new byte[256];
+        int n;
+        while ((n = in.read(tmp)) > 0) {
+            buf.write(tmp, 0, n);
+        }
+        in.close();
+        return buf.toString("UTF-8").trim();
     }
 
     /** 基准用：返回一个会被加密的字符串常量。 */

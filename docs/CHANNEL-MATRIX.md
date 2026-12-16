@@ -32,7 +32,7 @@ Legend: ✅ available · ❌ not available · — this channel has no such objec
 | Component renaming | ✅ | ❌ | ✅ | `componentRename.enabled` (same) |
 | View renaming | ✅ | ❌ | ✅ | `viewRename.enabled` (same) |
 | **Resource name obfuscation** | ✅ | ❌ | ✅ | **always on**, no switch |
-| assets protection / encryption | ✅ | ❌ | ✅ | `assetsProtect.enabled` / `assetsEncrypt.enabled` |
+| assets protection / encryption | ✅ (typed raw overload, 1.7 P0-2) | ❌ | ✅ | `assetsProtect.enabled` / `assetsEncrypt.enabled` |
 | DEX / class perturbation | ❌ | ❌ | ❌ | `dexPerturb` implementation removed in 1.7.0; compatibility switch is a no-op. Use `dexControlFlow` for control-flow protection |
 | R8 (shrink + class renaming) | ✅ | ❌ | ✅ | `aarPackage.minifyEnabled` (default false) |
 | **Bundle resource obfuscation** (`resources.arsc`) | ✅ | ❌ | ❌ | an AAR has no arsc |
@@ -100,5 +100,5 @@ Only an `@Input` that the task actually reads affects the artifact. A DSL proper
 | Self-check gate/report/evidence | ✅ APK/AAB (source-residual split, 1.7 P0-1) | ✅ class-file (1.6) | ✅ class-file (1.6) | APK/AAB: `inScopeLeaked`/`projectPackageLeaked`/`externalLeaked` split and source-residual `fail`; AAR `string-gate-report-aar.txt` / JAR `string-gate-report-jar.txt`; evidence reuse; legacy `molt.failOnConstantValueLeak` applies; `ClassStringLeakGateTest` |
 | Output DEX structural verification | ✅ APK/AAB | — (no DEX) | — (no DEX) | sample build; AGP matrix (4 rows) |
 | Retrace task | ✅ app variants | ✅ AAR package (1.6) | ❌ (no R8 mapping) | app `sample/retrace-probe.txt`; AAR `sample/library-retrace-probe.txt` (a→readStyleable) |
-| Runtime name-lookup keep | ✅ APK/AAB | ❌ (handled on app side) | — | APK `lookup=ok`; AAB build scan |
+| Runtime name-lookup keep | ✅ APK/AAB (qualified names + unresolved classification, 1.7 P0-2) | ❌ (handled on app side) | — | APK `lookup=ok`/`lookupfull=ok`; AAB build scan; 21 unresolved classified |
 | Publish-artifact sensitive scan | plugin-level, not per channel | | | `verifyPublishArtifacts` (G35) |

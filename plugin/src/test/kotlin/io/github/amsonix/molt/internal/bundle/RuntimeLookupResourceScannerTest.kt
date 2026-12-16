@@ -1,5 +1,6 @@
 package io.github.amsonix.molt.internal.bundle
 
+import com.android.aapt.Resources
 import org.jf.dexlib2.AccessFlags
 import org.jf.dexlib2.Opcode
 import org.jf.dexlib2.Opcodes
@@ -169,6 +170,111 @@ class RuntimeLookupResourceScannerTest {
         )
 
         assertEquals(setOf("dk_kit_cache"), RuntimeLookupResourceScanner.scanDex(dex))
+    }
+
+    @Test
+    fun recordsTypePackageAndCallerForEachCallSite() {
+        val dex = dexWith(
+            listOf(
+                ImmutableInstruction21c(Opcode.CONST_STRING, 0, ImmutableStringReference("sdk_setting")),
+                ImmutableInstruction21c(Opcode.CONST_STRING, 2, ImmutableStringReference("raw")),
+                ImmutableInstruction21c(Opcode.CONST_STRING, 3, ImmutableStringReference("com.sdk")),
+                ImmutableInstruction35c(
+                    Opcode.INVOKE_VIRTUAL,
+                    4,
+                    1, // receiver
+                    0, // name
+                    2, // defType
+                    3, // defPackage
+                    0,
+                    identifierRef,
+                ),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+        )
+
+        val call = RuntimeLookupResourceScanner.scanDexCalls(dex).single()
+
+        assertEquals("sdk_setting", call.name)
+        assertEquals("raw", call.defType)
+        assertEquals("com.sdk", call.defPackage)
+        assertEquals("Lfixture/Probe;", call.callerClass)
+        assertEquals("probe", call.callerMethod)
+    }
+
+    @Test
+    fun resolvesQualifiedAppResourceNamesAndKeepsOnlyAppNames() {
+        val table = Resources.ResourceTable.newBuilder()
+            .addPackage(
+                Resources.Package.newBuilder()
+                    .setPackageName("com.example.app")
+                    .addType(
+                        Resources.Type.newBuilder()
+                            .setName("raw")
+                            .addEntry(Resources.Entry.newBuilder().setName("probe")),
+                    ),
+            )
+            .build()
+
+        val (resolved, unresolved) = RuntimeLookupResourceScanner.resolveTypes(
+            table,
+            setOf(
+                "com.example.app:raw/probe",
+                "android:id/alertTitle",
+                "other.sdk:raw/probe",
+                "com.example.app:raw/missing",
+                "probe",
+            ),
+        )
+
+        assertEquals(setOf("probe"), resolved["raw"])
+        assertTrue(
+            "非应用自有/不存在的名字必须留在 unresolved: $unresolved",
+            unresolved.containsAll(
+                setOf(
+                    "android:id/alertTitle",
+                    "other.sdk:raw/probe",
+                    "com.example.app:raw/missing",
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun classifiesUnresolvedNamesByExplicitPackageAndCallerOrigin() {
+        val calls = listOf(
+            RuntimeLookupResourceScanner.CallSite(
+                "status_bar_height", "dimen", "android", "Lcom/sdk/Util;", "read",
+            ),
+            RuntimeLookupResourceScanner.CallSite(
+                "android:id/alertTitle", null, null, "Lcom/applovin/Ad;", "show",
+            ),
+            RuntimeLookupResourceScanner.CallSite(
+                "sdk_setting", "raw", null, "Lcom/sdk/Util;", "read",
+            ),
+            RuntimeLookupResourceScanner.CallSite(
+                "app_dynamic", null, null, "Lcom/example/app/Ui;", "read",
+            ),
+            RuntimeLookupResourceScanner.CallSite(
+                "obf_dynamic", null, null, "Lz9;", "read",
+            ),
+        )
+        val scope = ProjectScope(
+            finalClassTypes = setOf("Lz9;"),
+            packagePrefixes = listOf("com.example.app."),
+        )
+        val names = calls.mapTo(linkedSetOf()) { it.name }
+
+        val result = RuntimeLookupResourceScanner.classifyUnresolved(
+            calls = calls,
+            unresolved = names,
+            projectPackagePrefixes = listOf("com.example.app."),
+            projectScope = scope,
+        )
+
+        assertEquals(setOf("status_bar_height", "android:id/alertTitle"), result.platform)
+        assertEquals(setOf("sdk_setting"), result.thirdParty)
+        assertEquals(setOf("app_dynamic", "obf_dynamic"), result.appOwned)
     }
 
     /** 不是 getIdentifier 的调用不能被误认为资源查找（否则会把无关字符串当成资源名）。 */

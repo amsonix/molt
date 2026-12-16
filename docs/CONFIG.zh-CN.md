@@ -112,8 +112,10 @@
 > **运行时查找的资源自动保留（APK 与 AAB 通道）。** 改名之前，molt 会扫描 dex 中
 > `Resources.getIdentifier("...")` 的调用点，并把对应的资源名加入保留列表（APK 用 `resources.arsc`、
 > AAB 用 `base/resources.pb` 反查类型）。没有这一步，这些查找在改名后返回 0，调用方抛
-> `Resources$NotFoundException`（见 releases/1.6.0.md）。范围：只认得出**编译期常量**参数；扫描失败
-> 降级为告警而不阻塞构建。
+> `Resources$NotFoundException`（见 releases/1.6.0.md）。扫描器会记录 name、defType、defPackage 与
+> 调用方，并解析文档支持的 `package:type/name` 形态（仅当包名在应用资源表中）。未反查的名字不会
+> 被盲目保留：显式 `android` 包记为平台/框架，普通三方类调用记为三方，来自应用类但未反查的作为
+> `keep.xml` 告警候选。范围：只认得出**编译期常量**参数；扫描失败降级为告警而不阻塞构建。
 >
 > **注意（运行时按名查找）：** 资源名混淆会重写最终 `resources.arsc` 里的条目名。
 > 在运行时**按名字**查找资源的库（`Resources.getIdentifier("...")`，如 DoKit 工具面板）会因此失效，
@@ -303,7 +305,7 @@ AAR package 变体另注册 `retrace<Variant>AarStackTrace`（如 `retraceReleas
 |------|------|--------|------|----------------|
 | `enabled` | `Boolean` | `false` | assets 加密开关 | ✓ |
 | `filePatterns` | `List<String>` | 空 | 声明清单（文件名 glob，如 `*.json`）；命中的 assets 文件加密并走 FogAssets 解密 | — |
-| `includeRawResources` | `Boolean` | `false` | 把 `res/raw/` 下命中 `filePatterns` 的文件一并加密（APK 与 AAB 均支持）；运行期由生成的 `RawAssets.open(res,id)` 探测文件头解密。`openRawResource(int, TypedValue)` 与 `openRawResourceFd(int)` 不在改写范围，后者若指向加密条目，构建期会扫描并告警 | — |
+| `includeRawResources` | `Boolean` | `false` | 把 `res/raw/` 下命中 `filePatterns` 的文件一并加密（APK 与 AAB 均支持）；运行期由生成的 `RawAssets.open(res,id)` 探测文件头解密。`openRawResource(int)` 与 `openRawResource(int, TypedValue)` 都会改写到 `RawAssets` overload；两参 overload 先让 framework 填好 TypedValue，再返回解密流。`openRawResourceFd(int)` 不在改写范围，后者若指向加密条目，构建期会扫描并告警 | — |
 
 ## `componentRename { }`
 

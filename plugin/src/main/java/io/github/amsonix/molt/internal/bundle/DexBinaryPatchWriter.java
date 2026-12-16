@@ -136,7 +136,7 @@ final class DexBinaryPatchWriter {
                         .rewrite(rewritten, assetsEncrypt.getRawAssetsHelper());
                 rewritten = rawOutcome.getClassDef();
                 rawCallSites += rawOutcome.getRewritten();
-                rawTwoArg += rawOutcome.getTwoArgCallSites();
+                rawTwoArg += rawOutcome.getTwoArgRewritten();
             }
             // kotlin.Metadata 的 d2 里存的是原始 JVM 描述符，类改名后必须同步，
             // 否则旧类名从注解泄漏（真机产物实测）。d1 靠下标引用 d2，不动 d1。
@@ -155,8 +155,8 @@ final class DexBinaryPatchWriter {
                 log.info("molt: res/raw 调用点已改写 " + rawCallSites + " 处");
             }
             if (rawTwoArg > 0) {
-                log.warn("molt: " + rawTwoArg + " 处 openRawResource(int, TypedValue) 无法同形替换，"
-                        + "这些调用仍读原始文件——相应条目请保持明文");
+                log.info("molt: res/raw 两参 openRawResource(int, TypedValue) 已改写到解密入口 "
+                        + rawTwoArg + " 处");
             }
             if (controlFlowL1 > 0 || controlFlowL2 > 0 || controlFlowFlatten > 0 || flattenAttempted > 0) {
                 log.info("molt: 控制流混淆 L1=" + controlFlowL1 + " 处 L2=" + controlFlowL2

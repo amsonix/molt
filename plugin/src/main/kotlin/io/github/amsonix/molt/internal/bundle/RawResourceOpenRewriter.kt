@@ -41,10 +41,11 @@ import org.jf.dexlib2.immutable.reference.ImmutableMethodReference
  * 命中就解密，未命中就原样转发给 `Resources.openRawResource(id)`。
  * 这样**动态 id 也能工作**，不必要求调用点是常量。
  *
- * ## 不处理的形态
+ * ## 两参形态
  *
- * `openRawResource(int, TypedValue)`（两参）会填充 `TypedValue`，语义无法用上面的办法等价替换；
- * 见到它就把 id 记进 [Outcome.twoArgCallSites]，由调用方决定**不要加密**那些条目。
+ * `openRawResource(int, TypedValue)` 也改写到同名 helper 的三参 overload。该 overload 先用
+ * framework 自己的两参方法填好 `TypedValue`，再丢弃原始流、走上面的单参解密路径；
+ * 这样 `TypedValue` 的填充契约由系统保证，文件内容仍由 `RawAssets` 解密。
  */
 internal object RawResourceOpenRewriter {
 
@@ -52,16 +53,13 @@ internal object RawResourceOpenRewriter {
     private const val RETURN_TYPE = "Ljava/io/InputStream;"
     private const val METHOD_NAME = "openRawResource"
     private const val ONE_ARG = "(I)Ljava/io/InputStream;"
-    private const val TWO_ARG = "(ILandroid/util/TypedValue;)Ljava/io/InputStream;"
+    private const val TYPED_VALUE = "Landroid/util/TypedValue;"
 
     data class Outcome(
         val classDef: ClassDef,
         val rewritten: Int,
-        /**
-         * 出现了**两参**调用点。两参版本会填充 TypedValue，不能用同形替换，
-         * 所以调用方要么把相关条目排除出加密清单，要么接受这些条目保持明文。
-         */
-        val twoArgCallSites: Int,
+        /** 其中两参（TypedValue）调用点的数量；是 [rewritten] 的子集。 */
+        val twoArgRewritten: Int,
     )
 
     fun rewrite(classDef: ClassDef, helperDescriptor: String): Outcome {
@@ -71,15 +69,21 @@ internal object RawResourceOpenRewriter {
         if (classDef.type == helperDescriptor) return Outcome(classDef, 0, 0)
 
         var rewrittenCount = 0
-        var twoArg = 0
+        var twoArgCount = 0
 
         val direct = classDef.directMethods.map {
-            rewriteMethod(it, helperDescriptor, { rewrittenCount++ }, { twoArg++ })
+            rewriteMethod(it, helperDescriptor) { twoArg ->
+                rewrittenCount++
+                if (twoArg) twoArgCount++
+            }
         }
         val virtual = classDef.virtualMethods.map {
-            rewriteMethod(it, helperDescriptor, { rewrittenCount++ }, { twoArg++ })
+            rewriteMethod(it, helperDescriptor) { twoArg ->
+                rewrittenCount++
+                if (twoArg) twoArgCount++
+            }
         }
-        if (rewrittenCount == 0 && twoArg == 0) return Outcome(classDef, 0, 0)
+        if (rewrittenCount == 0) return Outcome(classDef, 0, 0)
 
         return Outcome(
             ImmutableClassDef(
@@ -95,15 +99,14 @@ internal object RawResourceOpenRewriter {
                 virtual,
             ),
             rewrittenCount,
-            twoArg,
+            twoArgCount,
         )
     }
 
     private inline fun rewriteMethod(
         method: Method,
         helperDescriptor: String,
-        onRewritten: () -> Unit,
-        onTwoArg: () -> Unit,
+        onRewritten: (Boolean) -> Unit,
     ): Method {
         val implementation = method.implementation ?: return method
         val mmi = MutableMethodImplementation(implementation)
@@ -112,46 +115,33 @@ internal object RawResourceOpenRewriter {
         for (index in instructions.indices) {
             val instruction = instructions[index]
             val kind = openRawResourceKind(instruction) ?: continue
-            if (kind == 2) {
-                // 两参形态不替换：它会填充 TypedValue，无法用 (Resources,int) 同形替换。
-                onTwoArg()
-                continue
-            }
-            val firstRegister = when (instruction) {
-                is FiveRegisterInstruction -> instruction.registerC
-                is RegisterRangeInstruction -> instruction.startRegister
-                else -> continue
-            }
-            val target = ImmutableMethodReference(
-                helperDescriptor,
-                "open",
-                listOf(RESOURCES, "I"),
-                RETURN_TYPE,
-            )
+            val argumentCount = if (kind == 2) 3 else 2
+            val types = if (kind == 2) listOf(RESOURCES, "I", TYPED_VALUE) else listOf(RESOURCES, "I")
+            val target = ImmutableMethodReference(helperDescriptor, "open", types, RETURN_TYPE)
             // 参数寄存器未必相邻：真机产物里实测 `invoke-virtual {v0, v2}`（id 在 v2），
             // 按 `first + 1` 拼会改成 {v0, v1}，把 id 换成无关寄存器 —— 运行期直接
-            // Resources.NotFoundException。35c 必须照抄 registerC/registerD。
+            // Resources.NotFoundException。35c 必须照抄原始实参寄存器。
             val replacement: BuilderInstruction = when (instruction) {
                 is FiveRegisterInstruction -> BuilderInstruction35c(
                     Opcode.INVOKE_STATIC,
-                    2,
+                    argumentCount,
                     instruction.registerC,
                     instruction.registerD,
-                    0,
+                    if (kind == 2) instruction.registerE else 0,
                     0,
                     0,
                     target,
                 )
                 else -> BuilderInstruction3rc(
                     Opcode.INVOKE_STATIC_RANGE,
-                    firstRegister,
-                    2,
+                    (instruction as RegisterRangeInstruction).startRegister,
+                    argumentCount,
                     target,
                 )
             }
             mmi.replaceInstruction(index, replacement)
             changed = true
-            onRewritten()
+            onRewritten(kind == 2)
         }
         return if (changed) {
             ImmutableMethod(

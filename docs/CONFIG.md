@@ -112,8 +112,13 @@ Compile-time resource overlay (image rewrite, XML injection, etc.).
 > dex for `Resources.getIdentifier("...")` call sites and keeps the matching resource names
 > (resolved against `resources.arsc` for APKs, `base/resources.pb` for AABs, so the type is known).
 > Without this, such lookups return 0 after renaming and the caller crashes with
-> `Resources$NotFoundException` (see releases/1.6.0.md). Scope: only **compile-time constant** arguments
-> are detectable, and a scan failure degrades to a warning rather than failing the build.
+> `Resources$NotFoundException` (see releases/1.6.0.md). The scanner records name, defType,
+> defPackage and caller, and resolves the documented `package:type/name` form when the package is
+> in the app resource table. Unresolved names are never kept blindly: explicit `android` package
+> lookups are logged as platform/framework, ordinary lookups from third-party classes as
+> third-party, and unresolved lookups from app classes are warning candidates for `keep.xml`.
+> Scope: only **compile-time constant** arguments are detectable, and a scan failure degrades to a
+> warning rather than failing the build.
 >
 > **Note (runtime name lookups):** resource-name obfuscation renames entries in the final `resources.arsc`.
 > Libraries that resolve resources **by name at runtime** (`Resources.getIdentifier("...")`, e.g. the DoKit tool panel)
@@ -346,7 +351,7 @@ Encrypts `assets/` entries matched by the declared manifest at transform time: m
 |--------|------|---------|-------------|------------------|
 | `enabled` | `Boolean` | `false` | Assets encryption switch | ✓ |
 | `filePatterns` | `List<String>` | empty | Declared manifest (file-name globs, e.g. `*.json`); matched assets entries are encrypted and decrypted via FogAssets | — |
-| `includeRawResources` | `Boolean` | `false` | Also encrypt `res/raw/` entries matched by `filePatterns` (APK and AAB); decrypted at runtime by the generated `RawAssets.open(res,id)` via a file-header probe. `openRawResource(int, TypedValue)` and `openRawResourceFd(int)` are not rewritten; the build scans for fd call sites targeting encrypted entries and warns | — |
+| `includeRawResources` | `Boolean` | `false` | Also encrypt `res/raw/` entries matched by `filePatterns` (APK and AAB); decrypted at runtime by the generated `RawAssets.open(res,id)` via a file-header probe. Both `openRawResource(int)` and `openRawResource(int, TypedValue)` are rewritten to `RawAssets` overloads; the TypedValue overload lets the framework fill the value, then returns the decrypted stream. `openRawResourceFd(int)` is not rewritten; the build scans fd call sites targeting encrypted entries and warns | — |
 
 ## `viewRename { }`
 

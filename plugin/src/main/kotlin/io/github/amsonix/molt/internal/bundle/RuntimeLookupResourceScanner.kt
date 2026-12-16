@@ -12,44 +12,66 @@ import java.io.File
 import java.util.zip.ZipFile
 
 /**
- * 找出**运行时按名字查找**的资源名，避免被资源名混淆改坏。
+ * Finds resource names looked up by name at runtime so resource-name obfuscation does not
+ * rename them away. `Resources.getIdentifier("dk_category_platform", ...)` must keep returning
+ * an id after `resources.arsc` names are rewritten.
  *
- * 为什么需要：资源名混淆重写 `resources.arsc` 的条目名之后，任何
- * `Resources.getIdentifier("dk_category_platform", ...)` 都会返回 0，
- * 接着 `getString(0)` 抛 `Resources$NotFoundException`。1.5.0 的真实工程
- * 就是这样让调试面板崩掉的（详见 docs/releases/1.6.0.md）。
- *
- * 做法：扫描 dex 里 `getIdentifier` 调用的**常量参数**，再与 arsc 里的资源名求交，
- * 命中即生成 ResChiper 白名单规则（不改名）。
- *
- * 边界（诚实说明）：
- *  - 只认得出参数是**编译期常量**的调用点；运行时拼出来的名字无法静态推断；
- *  - 名字与类型都要能从 arsc 里反查到；查不到的只在日志里报告，不改名策略不变。
+ * The scanner records the whole call shape (name / defType / defPackage / caller) because an
+ * unresolved name still has to be classified: a caller inside the app is much more valuable
+ * evidence of an app-owned (or dynamic) lookup than a caller in a third-party SDK. Names are
+ * never kept merely because they exist, though: only names found in the app resource table are
+ * added to the keep set.
  */
 internal object RuntimeLookupResourceScanner {
 
     private const val RESOURCES = "Landroid/content/res/Resources;"
     private const val GET_IDENTIFIER = "getIdentifier"
+    private const val ANDROID_PACKAGE = "android"
 
-    data class Result(
-        /** dex 里出现的常量资源名。 */
-        val names: Set<String> = emptySet(),
-        /** 能在 arsc 里反查到类型的 (type -> names)。 */
-        val resolved: Map<String, Set<String>> = emptyMap(),
-        /** 反查不到的名字（可能是自定义 type 或动态字符串）。 */
-        val unresolved: Set<String> = emptySet(),
-        val dexCount: Int = 0,
+    data class CallSite(
+        val name: String,
+        val defType: String?,
+        val defPackage: String?,
+        val callerClass: String,
+        val callerMethod: String,
+    )
+
+    data class ScanResult(
+        val calls: List<CallSite>,
+        val dexCount: Int,
     ) {
-        /** ResChiper 白名单规则：`*.R.{type}.{name}`。 */
-        fun whiteListRules(): Set<String> =
-            resolved.flatMap { (type, names) -> names.map { "*.$type.$it" } }.toSet()
-
-        val isEmpty: Boolean get() = names.isEmpty()
+        val names: Set<String> = calls.mapTo(linkedSetOf()) { it.name }
     }
 
-    /** 从 APK 里读出所有 dex，扫描 `getIdentifier` 的常量参数。 */
-    fun scanApk(apk: File): Pair<Set<String>, Int> {
-        val names = linkedSetOf<String>()
+    enum class UnresolvedKind { PLATFORM, THIRD_PARTY, APP_OWNED }
+
+    data class Classification(
+        val platform: Set<String> = emptySet(),
+        val thirdParty: Set<String> = emptySet(),
+        val appOwned: Set<String> = emptySet(),
+    ) {
+        val unresolved: Set<String> get() = platform + thirdParty + appOwned
+
+        fun summary(): String = buildString {
+            append("平台/框架=").append(platform.size)
+            if (platform.isNotEmpty()) append('[').append(platform.sorted().joinToString(",")).append(']')
+            append("；三方/外部=").append(thirdParty.size)
+            if (thirdParty.isNotEmpty()) append('[').append(thirdParty.sorted().joinToString(",")).append(']')
+            append("；应用自有/动态=").append(appOwned.size)
+            if (appOwned.isNotEmpty()) append('[').append(appOwned.sorted().joinToString(",")).append(']')
+        }
+    }
+
+    /** `name` may be a bare resource name or the documented `package:type/name` form. */
+    private data class ParsedName(
+        val packageName: String?,
+        val type: String?,
+        val name: String,
+    )
+
+    /** Scan every dex in an APK. */
+    fun scanApkCalls(apk: File): ScanResult {
+        val calls = ArrayList<CallSite>()
         var dexCount = 0
         ZipFile(apk).use { zip ->
             zip.entries().asSequence()
@@ -57,17 +79,15 @@ internal object RuntimeLookupResourceScanner {
                 .forEach { entry ->
                     val bytes = zip.getInputStream(entry).use { it.readBytes() }
                     dexCount++
-                    names += scanDex(DexBackedDexFile.fromInputStream(null, bytes.inputStream()))
+                    calls += scanDexCalls(DexBackedDexFile.fromInputStream(null, bytes.inputStream()))
                 }
         }
-        return names to dexCount
+        return ScanResult(calls, dexCount)
     }
 
-    /**
-     * 从 AAB 里读出 dex 并扫描。AAB 的 dex 在 `base/dex/classes*.dex`，不是 APK 的根目录。
-     */
-    fun scanAab(aab: File): Pair<Set<String>, Int> {
-        val names = linkedSetOf<String>()
+    /** Scan every dex in an AAB (`base/dex/classes*.dex`). */
+    fun scanAabCalls(aab: File): ScanResult {
+        val calls = ArrayList<CallSite>()
         var dexCount = 0
         ZipFile(aab).use { zip ->
             zip.entries().asSequence()
@@ -75,30 +95,53 @@ internal object RuntimeLookupResourceScanner {
                 .forEach { entry ->
                     val bytes = zip.getInputStream(entry).use { it.readBytes() }
                     dexCount++
-                    names += scanDex(DexBackedDexFile.fromInputStream(null, bytes.inputStream()))
+                    calls += scanDexCalls(DexBackedDexFile.fromInputStream(null, bytes.inputStream()))
                 }
         }
-        return names to dexCount
+        return ScanResult(calls, dexCount)
     }
 
-    fun scanDex(dexFile: DexBackedDexFile): Set<String> {
-        val names = linkedSetOf<String>()
+    /** Compatibility wrapper for callers that only need names. */
+    fun scanApk(apk: File): Pair<Set<String>, Int> {
+        val result = scanApkCalls(apk)
+        return result.names to result.dexCount
+    }
+
+    /** Compatibility wrapper for callers that only need names. */
+    fun scanAab(aab: File): Pair<Set<String>, Int> {
+        val result = scanAabCalls(aab)
+        return result.names to result.dexCount
+    }
+
+    fun scanDex(dexFile: DexBackedDexFile): Set<String> =
+        scanDexCalls(dexFile).mapTo(linkedSetOf()) { it.name }
+
+    fun scanDexCalls(dexFile: DexBackedDexFile): List<CallSite> {
+        val calls = ArrayList<CallSite>()
         for (classDef in dexFile.classes) {
             for (method in classDef.directMethods + classDef.virtualMethods) {
                 val instructions = method.implementation?.instructions?.toList() ?: continue
                 for (index in instructions.indices) {
                     val registers = callRegisters(instructions[index]) ?: continue
-                    // getIdentifier 是 Resources 的**实例方法**：registerC 是 receiver(this)，
-                    // 资源名从第二个实参开始。取第一个会把 this 当成名字（写测试时踩到过）。
+                    // getIdentifier is an instance method: registerC is receiver(this), so the
+                    // resource name is the second argument, not the first.
                     val nameRegister = registers.getOrNull(1) ?: continue
-                    findConstStringBefore(instructions, index, nameRegister)?.let { names.add(it) }
+                    val name = findConstStringBefore(instructions, index, nameRegister) ?: continue
+                    calls += CallSite(
+                        name = name,
+                        defType = registers.getOrNull(2)
+                            ?.let { findConstStringBefore(instructions, index, it) },
+                        defPackage = registers.getOrNull(3)
+                            ?.let { findConstStringBefore(instructions, index, it) },
+                        callerClass = classDef.type,
+                        callerMethod = method.name,
+                    )
                 }
             }
         }
-        return names
+        return calls
     }
 
-    /** 命中 `Resources.getIdentifier` 时返回实参寄存器表；否则 null。 */
     private fun callRegisters(instruction: Instruction): IntArray? {
         val reference = (instruction as? ReferenceInstruction)?.reference as? MethodReference ?: return null
         if (reference.definingClass != RESOURCES || reference.name != GET_IDENTIFIER) return null
@@ -113,8 +156,9 @@ internal object RuntimeLookupResourceScanner {
     }
 
     /**
-     * 向前找写入 [register] 的 const-string。
-     * 允许跳过 const 系与 move 系指令（参数准备），遇到其他写入该寄存器的指令即停止。
+     * Walk backwards for a constant written to [register]. Parameter setup may contain
+     * const/move/nop instructions; anything else stops the scan because the value could have
+     * come from an arbitrary computation.
      */
     private fun findConstStringBefore(
         instructions: List<Instruction>,
@@ -130,7 +174,6 @@ internal object RuntimeLookupResourceScanner {
                     return stringRef.string
                 }
             }
-            // 数据流上越过无关指令不安全；只允许名字准备阶段常见的安全跳转。
             if (!isSafeToSkip(instruction)) return null
             index--
         }
@@ -152,17 +195,17 @@ internal object RuntimeLookupResourceScanner {
     }
 
     /**
-     * 把 dex 里的候选名与 arsc 求交。
-     *
-     * 资源表来自 `aapt2 convert --output-format proto`（已有 [ApkResourceKeepVerifier] 在用），
-     * 因此这里只需要按 name 归集 type。
+     * Resolve candidate names (including `package:type/name`) against the app's resource table.
+     * `resolved` values are unqualified resource names suitable for keep rules; `unresolved`
+     * preserves the original spelling for classification and logging.
      */
     fun resolveTypes(table: Resources.ResourceTable, names: Set<String>): Pair<Map<String, Set<String>>, Set<String>> {
         if (names.isEmpty()) return emptyMap<String, Set<String>>() to emptySet()
 
-        // name -> types
         val byName = HashMap<String, MutableSet<String>>()
+        val packageNames = HashSet<String>()
         table.packageList.forEach { pkg ->
+            packageNames += pkg.packageName
             pkg.typeList.forEach { type ->
                 val typeName = type.name
                 type.entryList.forEach { entry ->
@@ -176,16 +219,88 @@ internal object RuntimeLookupResourceScanner {
 
         val resolved = linkedMapOf<String, MutableSet<String>>()
         val unresolved = linkedSetOf<String>()
-        names.forEach { name ->
-            val types = byName[name]
-            if (types.isNullOrEmpty()) {
-                unresolved += name
+        names.forEach { original ->
+            val parsed = parseName(original)
+            if (parsed.packageName == ANDROID_PACKAGE) {
+                unresolved += original
+                return@forEach
+            }
+            if (parsed.packageName != null && parsed.packageName !in packageNames) {
+                unresolved += original
+                return@forEach
+            }
+            val types = byName[parsed.name]
+            if (types.isNullOrEmpty() || (parsed.type != null && parsed.type !in types)) {
+                unresolved += original
             } else {
-                types.forEach { type ->
-                    resolved.getOrPut(type) { linkedSetOf() }.add(name)
+                val keepTypes = if (parsed.type != null) setOf(parsed.type) else types
+                keepTypes.forEach { type ->
+                    resolved.getOrPut(type) { linkedSetOf() } += parsed.name
                 }
             }
         }
-        return resolved.mapValues { it.value.toSet() } to unresolved.toSet()
+        return resolved.mapValues { it.value.toSet() } to unresolved
+    }
+
+    private fun parseName(raw: String): ParsedName {
+        val qualified = Regex("""^([^:]+):([^/]+)/(.+)$""").matchEntire(raw)
+        if (qualified != null) {
+            return ParsedName(qualified.groupValues[1], qualified.groupValues[2], qualified.groupValues[3])
+        }
+        val typed = Regex("""^([^/]+)/(.+)$""").matchEntire(raw)
+        if (typed != null) {
+            return ParsedName(null, typed.groupValues[1], typed.groupValues[2])
+        }
+        return ParsedName(null, null, raw)
+    }
+
+    /**
+     * Classify names that could not be resolved. Explicit `android` package/prefix wins; then a
+     * caller whose final class maps back into the project is treated as app-owned; everything
+     * else is evidence of a third-party/optional lookup.
+     */
+    fun classifyUnresolved(
+        calls: List<CallSite>,
+        unresolved: Set<String>,
+        projectPackagePrefixes: List<String>,
+        projectScope: ProjectScope? = null,
+    ): Classification {
+        val platform = linkedSetOf<String>()
+        val thirdParty = linkedSetOf<String>()
+        val appOwned = linkedSetOf<String>()
+        val byName = calls.groupBy { it.name }
+        for (name in unresolved) {
+            val sites = byName[name].orEmpty()
+            val explicitPackages = sites.mapNotNull { site ->
+                parseName(site.name).packageName ?: site.defPackage
+            }.filter { it.isNotEmpty() }
+            val isPlatform = explicitPackages.any { it == ANDROID_PACKAGE }
+            val isAppPackage = explicitPackages.any { matchesProjectPackage(it, projectPackagePrefixes) }
+            val hasAppCaller = sites.any { site ->
+                projectScope?.contains(site.callerClass) ?: matchesProjectClass(site.callerClass, projectPackagePrefixes)
+            }
+            when {
+                isPlatform -> platform += name
+                isAppPackage || hasAppCaller -> appOwned += name
+                else -> thirdParty += name
+            }
+        }
+        return Classification(platform, thirdParty, appOwned)
+    }
+
+    private fun matchesProjectPackage(packageName: String, prefixes: List<String>): Boolean =
+        prefixes.any { prefix ->
+            if (prefix.isEmpty()) return@any false
+            val normalized = if (prefix.endsWith(".")) prefix else "$prefix."
+            packageName == prefix.trimEnd('.') || packageName.startsWith(normalized)
+        }
+
+    private fun matchesProjectClass(classDescriptor: String, prefixes: List<String>): Boolean {
+        val dotted = classDescriptor.removePrefix("L").removeSuffix(";").replace('/', '.')
+        return prefixes.any { prefix ->
+            if (prefix.isEmpty()) return@any false
+            val normalized = if (prefix.endsWith(".")) prefix else "$prefix."
+            dotted.startsWith(normalized)
+        }
     }
 }
