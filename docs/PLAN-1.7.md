@@ -218,7 +218,7 @@
 
 - 1.6.0 已明确标为 legacy；1.7.0 已移除实现代码/注入链路，只保留 deprecated 的 `dexPerturb` 开关（`enabled` 和 `intensity`）；启用时输出无效果告警，不改变产物。
 - 这是 1.7.0 的 breaking change（行为不再存在），已写入 CHANGELOG。
-- 验证：删除 DexPerturber 及其 DEX/AAR class 注入路径与单测；兼容开关保留。单测 490 通过；sample 构建输出兼容告警，flatprobe/flatsem 仍通过。
+- 验证：删除 DexPerturber 及其 DEX/AAR class 注入路径与单测；兼容开关保留。单测 490 通过；sample 构建输出兼容告警，flatprobe/flatsem 仍通过；F21-dex-perturb feature probe 断言告警并通过。
 
 ## 5. P2 / 明确不做
 
