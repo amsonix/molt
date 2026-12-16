@@ -436,8 +436,23 @@ read-conflict 5,505、too-many-blocks 4,062 和 no-dispatch-target 4,696；下�
   verify 通过。另在 API 37.1 / arm64 / 16KB 页大小模拟器上安装同一 D2R universal APK，
   启动并完成全类 ART verify，无 FATAL/ANR。D2O 曾以 guest 状态 smoke 访问首页、Shorts、
   会员付费墙、AI Stories、My List、Profile，以及 Popular/New/Ranking/Anime/Categories 页；
-  D2R 本轮未重复整套页面遍历。仍未完成：第二台物理真机、登录/付费/播放的完整业务路径、
-  stress corpus；AAB split APK 未单独验证。
+  D2R 本轮未重复整套页面遍历。AAB split APK 也已验证：从 D2R AAB 用 bundletool 生成默认
+  split 集合并安装到 Pixel 4 与 API 37.1 模拟器，实际安装集合含 base、arm64_v8a 和 xxhdpi；
+  Pixel 4 冷启动到首页 feed，API 37.1 启动到通知权限提示；两者全类 ART verify 通过，无
+  FATAL/ANR。仍未完成：第二台物理真机、登录/付费/播放的完整业务路径、stress corpus。
+
+- **未采纳的后续覆盖试验（D2S/D2T）**：
+  - D2S 把分区回退从 `type-conflict:type-analysis*` 扩到所有 `type-conflict*`。真实工程
+    83,118→83,120（+2 成功，均为分区派发），分区派发 37,511→37,513；register-shape 141→139。
+    constant-precision、read-conflict、family-mix、reference-mix 等 bucket 均无变化。收益不足以
+    扩大较弱的局部 dispatcher 形态，已回退。
+  - D2T 把普通方法块预算从 24 提到 48（switch-only 降级仍 64）。成功 83,118→83,275（+157），
+    too-many-blocks 4,062→590，但 type-conflict 增加 3,146（constant-precision +910、
+    read-conflict +1,930、family-mix +209、base-conflict +48、reference-mix +10、
+    register-shape +33、read-type-int +2、read-type-ref +4），type-analysis-failed 990→1,159
+    （+169），分区派发 37,511→37,661。绝大多数预算放开后的方法仍被类型验证挡住；仅 +157
+    的收益不足以承担额外的复杂方法分析成本，已回退。当前默认仍为 24（switch-only 降级 64），
+    分区回退仍仅用于 `type-conflict:type-analysis*`。
 
 中间构建的教训：在加入保守准入前，D1 曾成功平坦化 24,068 和 39,697 个方法；但真机启动出现
 VerifyError，后续全类 ART verify 又找出更多。这些数字不是交付口径。即使后来某次构建通过了
@@ -586,8 +601,8 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
    候选也贡献了一部分 constant-precision/read-conflict。
 2. **框架类层次的 API 版本边界**：层次来自 compileSdk 的 boot classpath；除 Pixel 4
    (API 33) 外，D2R 已在 API 37.1 / arm64 / 16KB 页大小模拟器上完成安装、启动和全类 ART
-   验证，AAB universal 也已完成安装/启动。第二台物理真机、低 API（24–28）和登录/付费/
-   播放等业务路径仍需验证。
+   验证，AAB universal 和 split 集合也都已完成安装/启动。第二台物理真机、低 API（24–28）
+   和登录/付费/播放等业务路径仍需验证。
 3. 活跃性分析、真正的死寄存器识别、寄存器分裂，以及 dispatcher 的 packed/sparse switch
    尚未实现；当前仍为 if 链。分区派发回退使 37,511 个方法使用局部 group dispatcher（弱于全局
    共享），另有 1,301 个方法保留直接 switch 边；需要评估是否接受这种强度/覆盖/构建时间折中。
