@@ -43,7 +43,9 @@ import org.jf.dexlib2.builder.instruction.BuilderInstruction22t
  * 形态：每块前面有 `const state, k`，块尾 `goto dispatch`；当前 dispatch 是状态比较链
  * （外层计划改为 packed/sparse switch，见 docs/design/DEX-FLATTEN.md）。条件跳转拆成
  * taken / fall 两条 state 赋值；dispatcher 只为真实分支目标块生成检查，避免入口块
- * 通过 state 0 成为回边。
+ * 通过 state 0 成为回边。若共享 dispatcher 被类型验证拒绝，则按源块的后继块集合分组
+ * 重试：同组源块都原本指向组内所有目标，因此分组不会新增前驱类型合并，但会牺牲全局
+ * 共享 dispatcher 的强度。
  *
  * **寄存器**：`MutableMethodImplementation.getRegisterCount()` 只读。优先用未被任何指令
  * 引用且不在方法参数区的本地寄存器（wide 高半也按引用处理）；不足时由
@@ -51,6 +53,8 @@ import org.jf.dexlib2.builder.instruction.BuilderInstruction22t
  *
  * **安全**：候选必须由 [DexFlattenTypeVerifier] 验证；没有类型分析上下文时不回退旧粗
  * 守卫，而是按 `type-analysis-failed` 跳过。验证器之外还有保守准入守卫（见其 KDoc）。
+ * 分组回退同样以候选通过验证为条件，失败则返回原方法；`Ok.partitioned` 区分弱化形态，
+ * 统计计入 `partitionedFlattened`。
  *
  * **跳过**：构造器、monitor、switch、fill-array-data、过大/块过多，以及
  * 任何无法证明安全的形态（普通 throw 已作为终端指令支持；try/catch 保留异常表并
@@ -62,6 +66,8 @@ internal object DexControlFlowFlattener {
         val maxBlocks: Int = 24,
         val maxInstructions: Int = 400,
         val skipLoops: Boolean = false,
+        /** Retry type-conflict methods with successor-set dispatcher groups. */
+        val partitionedFallback: Boolean = true,
     )
 
     sealed interface SafeFlattenResult {
@@ -70,6 +76,8 @@ internal object DexControlFlowFlattener {
             val implementation: MutableMethodImplementation,
             val blocks: Int,
             val skipReason: String? = null,
+            /** True when the candidate uses successor-set dispatcher groups (fallback). */
+            val partitioned: Boolean = false,
         ) : SafeFlattenResult
         data class Failed(val reason: String) : SafeFlattenResult
     }
@@ -78,6 +86,7 @@ internal object DexControlFlowFlattener {
     class FlattenStats {
         var attempted: Int = 0
         var flattened: Int = 0
+        var partitionedFlattened: Int = 0
         val skipped: MutableMap<String, Int> = linkedMapOf()
         val failed: MutableMap<String, Int> = linkedMapOf()
 
@@ -105,8 +114,12 @@ internal object DexControlFlowFlattener {
         val result = flattenInternal(method, config, verifier)
         when (result) {
             is SafeFlattenResult.Ok -> {
-                if (result.blocks > 0) stats.flattened++
-                else stats.skip(result.skipReason ?: "not-applicable")
+                if (result.blocks > 0) {
+                    stats.flattened++
+                    if (result.partitioned) stats.partitionedFlattened++
+                } else {
+                    stats.skip(result.skipReason ?: "not-applicable")
+                }
             }
             is SafeFlattenResult.Failed -> stats.fail(result.reason)
         }
@@ -152,8 +165,8 @@ internal object DexControlFlowFlattener {
 
         }
 
-        // 共享 dispatcher 让**所有块**都成为**所有块**的前驱，ART 在每个 label 处合并
-        // 所有路径的寄存器类型。同一个寄存器在不同块里类型不同（例如 int 与 long 的低半）
+        // 共享 dispatcher（主路径）让**所有块**都成为**所有块**的前驱，ART 在每个 label 处合并
+        // 所有路径的寄存器类型；分组回退只缓解此问题，不改变这个保守准入问题。同一个寄存器在不同块里类型不同（例如 int 与 long 的低半）
         // 合并后就是 Conflict，再当 int 用就 VerifyError。真机实测：Fog.ks0 的 v11 既是
         // `or-int/2addr v10, v11` 的 int，又是 `const-wide/16 v11` 的低半。
         // 保守做法：一个寄存器在整个方法里只允许一种"种类"（narrow / wide / ref）。
@@ -164,36 +177,82 @@ internal object DexControlFlowFlattener {
         }
 
         return try {
-            // 先按现状找空闲寄存器；不够就扩两个再试（DexRegisterRemapper 会把所有
-            // 既有索引整体上移，参数随之自动前移）。第二次仍不够才算失败。
-            var originalIndexMap: IntArray? = null
-            flattenCore(impl, config, forcedRegisters = null, parameterRegisterCount = parameterRegisterCount) { originalIndexMap = it }?.let { result ->
-                return verifyCandidate(method, impl, result, originalIndexMap, verifier, registerOffset = 0)
-            }
-            val widened = DexRegisterRemapper.widen(impl, 2)
-            if (widened != null) {
-                // DexRegisterRemapper shifts registers only; instruction widths stay the
-                // same, so the original try-block code addresses remain valid. Keep the
-                // exception table when flattening a widened method.
-                val widenedInput: MethodImplementation = if (impl.tryBlocks.isEmpty()) {
-                    widened
-                } else {
-                    if (!sameInstructionLayout(impl, widened)) {
-                        return safeNoOp(impl, "try-catch-layout")
-                    }
-                    TryBlockPreservingImplementation(widened, impl.tryBlocks)
-                }
-                var widenedIndexMap: IntArray? = null
-                val registerOffset = widened.registerCount - impl.registerCount
-                flattenCore(widenedInput, config, forcedRegisters = 0 to 1, parameterRegisterCount = parameterRegisterCount) { widenedIndexMap = it }?.let { result ->
-                    return verifyCandidate(method, impl, result, widenedIndexMap, verifier, registerOffset)
+            val shared = attemptFlatten(
+                method, impl, config, parameterRegisterCount, verifier, partitioned = false,
+            )
+            // The monolithic dispatcher merges every block into every target. If type
+            // verification rejects that CFG, retry with successor-set dispatcher groups.
+            // Each group contains only sources that originally target all of its targets,
+            // so it adds no verifier predecessor while still routing every branch through
+            // state dispatch. This is a weaker, partitioned form of flattening.
+            if (config.partitionedFallback &&
+                shared is SafeFlattenResult.Ok &&
+                shared.blocks == 0 &&
+                shared.skipReason?.startsWith("type-conflict:type-analysis") == true
+            ) {
+                val partitionedResult = attemptFlatten(
+                    method, impl, config, parameterRegisterCount, verifier, partitioned = true,
+                )
+                if (partitionedResult is SafeFlattenResult.Ok && partitionedResult.blocks > 0) {
+                    return partitionedResult
                 }
             }
-            SafeFlattenResult.Failed("no-free-register")
+            shared
         } catch (t: Throwable) {
             // 逐方法回退：任何异常都不把半成品交给 R8/ART。
             SafeFlattenResult.Failed("exception:${t.javaClass.simpleName}:${t.message}")
         }
+    }
+
+    /**
+     * Run both register-allocation attempts for one dispatcher strategy. Existing
+     * strategies stop at the first non-null candidate (including verified skips), same
+     * as the original pipeline; only "no free register" (null) escalates to widening.
+     */
+    private fun attemptFlatten(
+        method: Method,
+        impl: MethodImplementation,
+        config: Config,
+        parameterRegisterCount: Int,
+        verifier: DexFlattenTypeVerifier?,
+        partitioned: Boolean,
+    ): SafeFlattenResult {
+        var originalIndexMap: IntArray? = null
+        flattenCore(
+            impl,
+            config,
+            forcedRegisters = null,
+            parameterRegisterCount = parameterRegisterCount,
+            partitioned = partitioned,
+        ) { originalIndexMap = it }?.let { result ->
+            return verifyCandidate(method, impl, result, originalIndexMap, verifier, registerOffset = 0)
+        }
+        val widened = DexRegisterRemapper.widen(impl, 2)
+        if (widened != null) {
+            // DexRegisterRemapper shifts registers only; instruction widths stay the
+            // same, so the original try-block code addresses remain valid. Keep the
+            // exception table when flattening a widened method.
+            val widenedInput: MethodImplementation = if (impl.tryBlocks.isEmpty()) {
+                widened
+            } else {
+                if (!sameInstructionLayout(impl, widened)) {
+                    return safeNoOp(impl, "try-catch-layout")
+                }
+                TryBlockPreservingImplementation(widened, impl.tryBlocks)
+            }
+            var widenedIndexMap: IntArray? = null
+            val registerOffset = widened.registerCount - impl.registerCount
+            flattenCore(
+                widenedInput,
+                config,
+                forcedRegisters = 0 to 1,
+                parameterRegisterCount = parameterRegisterCount,
+                partitioned = partitioned,
+            ) { widenedIndexMap = it }?.let { result ->
+                return verifyCandidate(method, impl, result, widenedIndexMap, verifier, registerOffset)
+            }
+        }
+        return SafeFlattenResult.Failed("no-free-register")
     }
 
     /**
@@ -270,6 +329,7 @@ internal object DexControlFlowFlattener {
         config: Config,
         forcedRegisters: Pair<Int, Int>?,
         parameterRegisterCount: Int,
+        partitioned: Boolean,
         onCandidate: ((IntArray) -> Unit)? = null,
     ): SafeFlattenResult? {
         val instructions = impl.instructions.toList()
@@ -328,7 +388,6 @@ internal object DexControlFlowFlattener {
         // goto 改为"设 state + goto dispatch"；条件跳转在下面展开为 fall/taken
         // 两条 state 赋值再 goto dispatch。每条改写都经过结构验证和类型验证，
         // 验证不通过则整方法原样回退，绝不产出半成品。
-        val dispatchStart = impl.instructions.count()
         val mmi = MutableMethodImplementation(impl)
         val instructionMap = IntArray(instructions.size) { it }
         fun addTracked(position: Int, instruction: BuilderInstruction) {
@@ -338,85 +397,116 @@ internal object DexControlFlowFlattener {
             }
         }
 
-        // 1) 先给每个块的原首条指令建 label，用于占位和稍后重绑定。
-        val blockLabels = blocks.map { (start, _) -> mmi.newLabelForIndex(start) }
-
-        // Only blocks that are targets of rewritten branches need a dispatcher entry.
-        // Dispatching blocks that are not branch targets adds verifier-only edges from
-        // the entry block (state 0) back into arbitrary code, which makes ART merge
-        // parameter/wide types across unrelated points. Entry block 0 is included only
-        // when an original branch actually targets it.
+        // Precompute every supported branch and its successor block IDs. Shared mode uses
+        // one dispatcher for all targets. Partitioned mode groups branches by their exact
+        // successor set: every source in a group originally targets *all* targets of that
+        // group, so dispatch adds no new predecessor to any target. This preserves the ART
+        // type joins while still routing every branch through state dispatch.
         val blockIdByStart = blocks.withIndex().associate { (id, range) -> range.first to id }
         fun blockIdOfAddress(address: Int): Int? =
             addressToIndex[address]?.let { blockIdByStart[it] }
-        val dispatchTargets = linkedSetOf<Int>()
-        instructions.forEachIndexed { index, instruction ->
-            if (instruction is OffsetInstruction) {
-                val targetAddress = indexToAddress[index] + instruction.codeOffset
-                if (instruction.opcode in GOTO_OPCODES) {
-                    blockIdOfAddress(targetAddress)?.let { dispatchTargets += it }
-                } else if (instruction.isConditionalBranch()) {
-                    blockIdOfAddress(targetAddress)?.let { dispatchTargets += it }
-                    if (index + 1 < instructions.size) {
-                        val fallAddress = indexToAddress[index + 1]
-                        blockIdOfAddress(fallAddress)?.let { dispatchTargets += it }
-                    }
-                }
-            }
-        }
-        if (dispatchTargets.isEmpty()) return safeNoOp(impl, "no-dispatch-target")
 
-        // 2) 追加 dispatch：if 链把 state 分派到块 label。
-        //    先把指令加进去，再回头把 if 的跳转目标修正为"下一个检查"。
-        val dispatchIds = blocks.indices.filter { it in dispatchTargets }
-        val checkIndices = mutableListOf<Int>()
-        val dispatchGotoLocations = HashMap<Int, MethodLocation>()
-        dispatchIds.forEach { id ->
-            checkIndices += mmi.instructions.size
-            mmi.addInstruction(BuilderInstruction21s(Opcode.CONST_16, secondRegister, id))
-            // 占位目标：稍后替换成真正的下一个检查 label。
-            mmi.addInstruction(BuilderInstruction22t(Opcode.IF_NE, stateRegister, secondRegister, blockLabels[0]))
-            val dispatchGoto = BuilderInstruction10t(Opcode.GOTO, blockLabels[id])
-            mmi.addInstruction(dispatchGoto)
-            // Store the location, not the instruction object: dexlib2 may widen/replace a
-            // branch instruction when fixInstructions() runs, leaving the old object detached.
-            dispatchGotoLocations[id] = dispatchGoto.location
-        }
-        val dispatchLabel = mmi.newLabelForIndex(dispatchStart)
-        checkIndices.forEachIndexed { i, checkIndex ->
-            val next = if (i + 1 < checkIndices.size) checkIndices[i + 1] else checkIndices[i]
-            mmi.replaceInstruction(
-                checkIndex + 1,
-                BuilderInstruction22t(Opcode.IF_NE, stateRegister, secondRegister, mmi.newLabelForIndex(next)),
-            )
-        }
-
-        // 3) 从后往前改写跳转。倒序是为了让"插入"不影响尚未处理的更早索引。
-        val blockIdOfIndex = blocks.withIndex().associate { (id, range) -> range.first to id }
-        fun blockOf(address: Int): Int? =
-            addressToIndex[address]?.let { blockIdOfIndex[it] }
-
-        var rewritten = 0
-        val gotoEntryLocations = HashMap<Int, MethodLocation>()
-        for (index in instructions.indices.reversed()) {
+        val branchTargets = LinkedHashMap<Int, BranchTargets>()
+        for (index in instructions.indices) {
             val instruction = instructions[index]
             if (instruction !is OffsetInstruction) continue
             val targetAddress = indexToAddress[index] + instruction.codeOffset
             when {
                 instruction.opcode in GOTO_OPCODES -> {
-                    val target = blockOf(targetAddress) ?: return safeNoOp(impl, "goto-to-non-block")
+                    val target = blockIdOfAddress(targetAddress)
+                        ?: return safeNoOp(impl, "goto-to-non-block")
+                    branchTargets[index] = BranchTargets(target, null)
+                }
+                instruction.isConditionalBranch() -> {
+                    val taken = blockIdOfAddress(targetAddress)
+                        ?: return safeNoOp(impl, "if-taken-to-non-block")
+                    if (index + 1 >= instructions.size) return safeNoOp(impl, "if-fall-to-non-block")
+                    val fall = blockIdOfAddress(indexToAddress[index + 1])
+                        ?: return safeNoOp(impl, "if-fall-to-non-block")
+                    branchTargets[index] = BranchTargets(taken, fall)
+                }
+                else -> return safeNoOp(impl, "unsupported-jump:${instruction.opcode}")
+            }
+        }
+        if (branchTargets.isEmpty()) return safeNoOp(impl, "no-dispatch-target")
+
+        val groupTargets = mutableListOf<List<Int>>()
+        val groupIndexByBranch = HashMap<Int, Int>()
+        if (partitioned) {
+            val groupIndexByTargets = LinkedHashMap<List<Int>, Int>()
+            for ((branchIndex, targets) in branchTargets) {
+                val key = listOfNotNull(targets.taken, targets.fall).distinct().sorted()
+                val groupIndex = groupIndexByTargets.getOrPut(key) {
+                    groupTargets += key
+                    groupTargets.size - 1
+                }
+                groupIndexByBranch[branchIndex] = groupIndex
+            }
+        } else {
+            val allTargets = branchTargets.values
+                .flatMap { listOf(it.taken) + listOfNotNull(it.fall) }
+                .distinct()
+                .sorted()
+            groupTargets += allTargets
+            branchTargets.keys.forEach { groupIndexByBranch[it] = 0 }
+        }
+
+        // 2) 追加 dispatch：每个 group 一组 if 链，把 state 分派到目标块。
+        //    先把指令加进去，再回头把 if 的跳转目标修正为"下一个检查"。
+        val placeholderLabel = mmi.newLabelForIndex(0)
+        val groupStartIndices = mutableListOf<Int>()
+        val groupCheckIndices = mutableListOf<List<Int>>()
+        val groupTargetGotos = mutableListOf<List<Pair<Int, MethodLocation>>>()
+        groupTargets.forEach { targets ->
+            groupStartIndices += mmi.instructions.size
+            val checkIndices = mutableListOf<Int>()
+            val targetGotos = mutableListOf<Pair<Int, MethodLocation>>()
+            for (id in targets) {
+                checkIndices += mmi.instructions.size
+                mmi.addInstruction(BuilderInstruction21s(Opcode.CONST_16, secondRegister, id))
+                // 占位目标：稍后替换成真正的下一个检查 label。
+                mmi.addInstruction(BuilderInstruction22t(Opcode.IF_NE, stateRegister, secondRegister, placeholderLabel))
+                val dispatchGoto = BuilderInstruction10t(Opcode.GOTO, placeholderLabel)
+                mmi.addInstruction(dispatchGoto)
+                // Store the location, not the instruction object: dexlib2 may widen/replace a
+                // branch instruction when fixInstructions() runs, leaving the old object detached.
+                targetGotos += id to dispatchGoto.location
+            }
+            groupCheckIndices += checkIndices
+            groupTargetGotos += targetGotos
+        }
+        val groupEntryLabels = groupStartIndices.map { mmi.newLabelForIndex(it) }
+        groupCheckIndices.forEach { checkIndices ->
+            checkIndices.forEachIndexed { i, checkIndex ->
+                val next = if (i + 1 < checkIndices.size) checkIndices[i + 1] else checkIndex
+                mmi.replaceInstruction(
+                    checkIndex + 1,
+                    BuilderInstruction22t(Opcode.IF_NE, stateRegister, secondRegister, mmi.newLabelForIndex(next)),
+                )
+            }
+        }
+
+        // 3) 从后往前改写跳转。倒序是为了让"插入"不影响尚未处理的更早索引。
+        var rewritten = 0
+        val gotoEntryLocations = HashMap<Int, MethodLocation>()
+        for (index in instructions.indices.reversed()) {
+            val instruction = instructions[index]
+            if (instruction !is OffsetInstruction) continue
+            val targets = branchTargets[index] ?: continue
+            val groupIndex = groupIndexByBranch[index] ?: return safeNoOp(impl, "missing-branch-group")
+            val dispatchLabel = groupEntryLabels[groupIndex]
+            when {
+                instruction.opcode in GOTO_OPCODES -> {
                     // 先插 state 赋值，再改 goto 目标（插入会让 goto 后移一位）。
-                    val stateEntry = BuilderInstruction21s(Opcode.CONST_16, stateRegister, target)
+                    val stateEntry = BuilderInstruction21s(Opcode.CONST_16, stateRegister, targets.taken)
                     addTracked(index, stateEntry)
                     gotoEntryLocations[index] = stateEntry.location
                     mmi.replaceInstruction(index + 1, BuilderInstruction10t(Opcode.GOTO, dispatchLabel))
                     rewritten++
                 }
                 instruction.isConditionalBranch() -> {
-                    val taken = blockOf(targetAddress) ?: return safeNoOp(impl, "if-taken-to-non-block")
-                    val fallAddress = if (index + 1 < instructions.size) indexToAddress[index + 1] else null
-                    val fall = fallAddress?.let(::blockOf)
-                        ?: return safeNoOp(impl, "if-fall-to-non-block")
+                    val taken = targets.taken
+                    val fall = targets.fall ?: return safeNoOp(impl, "if-fall-to-non-block")
                     // 展开：if 的 taken 分支改成"先设 state 再进 dispatch"，
                     // 顺序按 fall 在前、taken 在后（fall 是条件不成立时的路径）。
                     val insertAt = index + 1
@@ -434,35 +524,33 @@ internal object DexControlFlowFlattener {
         }
         if (rewritten == 0) return safeNoOp(impl, "no-branch")
 
-        // Labels were created before rewrites and stay attached to the original instruction.
-        // When a block starts with a GOTO, that GOTO now has an inserted state assignment
-        // before it; dispatching to the old label would land on the rewritten goto and loop
-        // without setting state. Re-point every dispatcher goto to the final block entry
-        // (the inserted state assignment for GOTO-start blocks, the original instruction
-        // otherwise).
-        for (id in dispatchIds) {
-            val start = blocks[id].first
+        // When a block starts with a GOTO, its GOTO now has an inserted state assignment
+        // before it. Point every dispatch GOTO at the final block entry, never at the
+        // rewritten GOTO itself.
+        fun finalBlockEntryIndex(blockId: Int): Int? {
+            val start = blocks[blockId].first
             val first = instructions[start]
-            val entryIndex = if (first is OffsetInstruction && first.opcode in GOTO_OPCODES) {
+            return if (first is OffsetInstruction && first.opcode in GOTO_OPCODES) {
                 gotoEntryLocations[start]?.index
-                    ?: return safeNoOp(impl, "missing-goto-entry")
             } else {
                 instructionMap[start]
             }
-            if (entryIndex !in 0 until mmi.instructions.size) {
-                return safeNoOp(impl, "invalid-block-entry")
+        }
+        groupTargetGotos.forEach { targetGotos ->
+            for ((id, oldDispatchGoto) in targetGotos) {
+                val entryIndex = finalBlockEntryIndex(id) ?: return safeNoOp(impl, "missing-goto-entry")
+                if (entryIndex !in 0 until mmi.instructions.size) {
+                    return safeNoOp(impl, "invalid-block-entry")
+                }
+                mmi.replaceInstruction(
+                    oldDispatchGoto.index,
+                    BuilderInstruction10t(Opcode.GOTO, mmi.newLabelForIndex(entryIndex)),
+                )
             }
-            val oldDispatchGoto = dispatchGotoLocations[id]
-                ?: return safeNoOp(impl, "missing-dispatch-goto")
-            val oldIndex = oldDispatchGoto.index
-            mmi.replaceInstruction(
-                oldIndex,
-                BuilderInstruction10t(Opcode.GOTO, mmi.newLabelForIndex(entryIndex)),
-            )
         }
 
         onCandidate?.invoke(instructionMap)
-        return SafeFlattenResult.Ok(mmi, blocks.size)
+        return SafeFlattenResult.Ok(mmi, blocks.size, partitioned = partitioned)
     }
 
 
@@ -477,6 +565,8 @@ internal object DexControlFlowFlattener {
         }
         return !a.hasNext() && !b.hasNext()
     }
+
+    private data class BranchTargets(val taken: Int, val fall: Int?)
 
     private val GOTO_OPCODES = setOf(Opcode.GOTO, Opcode.GOTO_16, Opcode.GOTO_32)
 

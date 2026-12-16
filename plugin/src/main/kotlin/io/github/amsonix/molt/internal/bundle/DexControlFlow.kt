@@ -110,6 +110,8 @@ internal object DexControlFlow {
         val l2Sites: Int,
         /** 被平坦化的方法数（与 L1/L2 互斥执行，见 [rewriteMethod]）。 */
         val flattenedMethods: Int = 0,
+        /** Among [flattenedMethods], those using successor-set dispatcher groups. */
+        val flattenPartitioned: Int = 0,
         /** flatten 尝试的方法总数（过滤生成的包/构造器/显式 exclude 之后）。 */
         val flattenAttempted: Int = 0,
         val flattenSkipped: Map<String, Int> = emptyMap(),
@@ -166,6 +168,7 @@ internal object DexControlFlow {
             l1Sites = l1,
             l2Sites = l2,
             flattenedMethods = flattened,
+            flattenPartitioned = flattenStats.partitionedFlattened,
             flattenAttempted = flattenStats.attempted,
             flattenSkipped = flattenStats.skipped.toMap(),
             flattenFailed = flattenStats.failed.toMap(),

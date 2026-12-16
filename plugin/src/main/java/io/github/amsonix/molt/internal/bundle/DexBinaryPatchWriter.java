@@ -129,6 +129,7 @@ final class DexBinaryPatchWriter {
         int controlFlowL1 = 0;
         int controlFlowL2 = 0;
         int controlFlowFlatten = 0;
+        int controlFlowFlattenPartitioned = 0;
         int flattenAttempted = 0;
         Map<String, Integer> flattenSkipped = new TreeMap<>();
         Map<String, Integer> flattenFailed = new TreeMap<>();
@@ -172,6 +173,7 @@ final class DexBinaryPatchWriter {
                 controlFlowL1 += controlFlowOutcome.getL1Sites();
                 controlFlowL2 += controlFlowOutcome.getL2Sites();
                 controlFlowFlatten += controlFlowOutcome.getFlattenedMethods();
+                controlFlowFlattenPartitioned += controlFlowOutcome.getFlattenPartitioned();
                 flattenAttempted += controlFlowOutcome.getFlattenAttempted();
                 mergeCounts(flattenSkipped, controlFlowOutcome.getFlattenSkipped());
                 mergeCounts(flattenFailed, controlFlowOutcome.getFlattenFailed());
@@ -209,6 +211,7 @@ final class DexBinaryPatchWriter {
             }
             if (flattenAttempted > 0) {
                 log.info("molt: DEX flatten 尝试=" + flattenAttempted + " 成功=" + controlFlowFlatten
+                        + " 分区派发=" + controlFlowFlattenPartitioned
                         + " 跳过=" + flattenSkipped + " 失败=" + flattenFailed);
             }
             if (metadataRewritten > 0) {

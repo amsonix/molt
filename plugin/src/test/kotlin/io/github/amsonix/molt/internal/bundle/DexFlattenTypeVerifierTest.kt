@@ -8,8 +8,12 @@ import org.jf.dexlib2.analysis.DexClassProvider
 import org.jf.dexlib2.analysis.RegisterType
 import org.jf.dexlib2.dexbacked.DexBackedDexFile
 import org.jf.dexlib2.iface.Method
+import org.jf.dexlib2.iface.MethodImplementation
 import org.jf.dexlib2.iface.instruction.Instruction
 import org.jf.dexlib2.iface.instruction.NarrowLiteralInstruction
+import org.jf.dexlib2.iface.instruction.OffsetInstruction
+import org.jf.dexlib2.iface.instruction.OneRegisterInstruction
+import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction
 import org.jf.dexlib2.immutable.ImmutableClassDef
 import org.jf.dexlib2.immutable.ImmutableExceptionHandler
 import org.jf.dexlib2.immutable.ImmutableMethod
@@ -205,7 +209,43 @@ class DexFlattenTypeVerifierTest {
     }
 
     @Test
-    fun mixedTypesMergedIntoReadAreRejected() {
+    fun partitionedDispatcherAvoidsUninitializedRegisterMerge() {
+        val m = method(
+            registerCount = 2,
+            instructions = listOf(
+                ImmutableInstruction21t(Opcode.IF_EQZ, 1, 4),
+                ImmutableInstruction11n(Opcode.CONST_4, 0, 1),
+                ImmutableInstruction10t(Opcode.GOTO, 3),
+                ImmutableInstruction12x(Opcode.MOVE, 0, 1),
+                ImmutableInstruction10t(Opcode.GOTO, 2),
+                ImmutableInstruction11x(Opcode.RETURN, 0),
+                ImmutableInstruction11x(Opcode.RETURN, 0),
+            ),
+        )
+        val verifier = DexFlattenTypeVerifier(classPathFor(m))
+        val shared = DexControlFlowFlattener.flatten(
+            m,
+            DexControlFlowFlattener.Config(partitionedFallback = false),
+            verifier = verifier,
+        )
+        assertTrue("unexpected result: $shared", shared is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertEquals("unexpected result: $shared", 0, (shared as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
+        assertTrue("unexpected result: $shared", shared.skipReason?.startsWith("type-conflict") == true)
+
+        val stats = DexControlFlowFlattener.FlattenStats()
+        val partitioned = DexControlFlowFlattener.flatten(m, config, stats, verifier)
+        assertTrue("unexpected result: $partitioned", partitioned is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = partitioned as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue("partitioned dispatcher should flatten: $partitioned", ok.blocks > 0)
+        assertTrue("expected partitioned dispatcher", ok.partitioned)
+        assertEquals(1, stats.flattened)
+        assertEquals(1, stats.partitionedFlattened)
+        assertEquals(0, executeGroupedInt(m, ok.implementation, 0))
+        assertEquals(1, executeGroupedInt(m, ok.implementation, 1))
+    }
+
+    @Test
+    fun mixedTypesMergedIntoReadNeedsPartitionedDispatcher() {
         val m = method(
             registerCount = 3,
             instructions = listOf(
@@ -220,11 +260,20 @@ class DexFlattenTypeVerifierTest {
             ),
         )
         val verifier = DexFlattenTypeVerifier(classPathFor(m))
-        val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+        val shared = DexControlFlowFlattener.flatten(
+            m,
+            DexControlFlowFlattener.Config(partitionedFallback = false),
+            verifier = verifier,
+        )
+        assertTrue("unexpected result: $shared", shared is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertEquals("unexpected result: $shared", 0, (shared as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
+        assertTrue("unexpected result: $shared", shared.skipReason?.startsWith("type-conflict") == true)
 
-        assertTrue("unexpected result: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
-        assertEquals("unexpected result: $result", 0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
-        assertTrue("unexpected result: $result", result.skipReason?.startsWith("type-conflict") == true)
+        val partitioned = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+        assertTrue("unexpected result: $partitioned", partitioned is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = partitioned as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue("partitioned dispatcher should flatten: $partitioned", ok.blocks > 0)
+        assertTrue("expected partitioned dispatcher", ok.partitioned)
     }
 
     /**
@@ -507,7 +556,7 @@ class DexFlattenTypeVerifierTest {
      * 覆盖，共享 dispatcher 把它们合并。dexlib2 默认把 Float+Byte 合并成 Float，会漏报。
      */
     @Test
-    fun floatCompareResultMergingWithFloatIsRejected() {
+    fun floatCompareResultMergingWithFloatNeedsPartitionedDispatcher() {
         val m = ImmutableMethod(
             "Lfixture/TypeProbe;",
             "probe",
@@ -536,11 +585,20 @@ class DexFlattenTypeVerifierTest {
             ),
         )
         val verifier = DexFlattenTypeVerifier(classPathFor(m))
-        val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+        val shared = DexControlFlowFlattener.flatten(
+            m,
+            DexControlFlowFlattener.Config(partitionedFallback = false),
+            verifier = verifier,
+        )
+        assertTrue("float compare conflict must be rejected: $shared", shared is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertEquals(0, (shared as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
+        assertTrue(shared.skipReason?.startsWith("type-conflict") == true)
 
-        assertTrue("float compare conflict must be rejected: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
-        assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
-        assertTrue(result.skipReason?.startsWith("type-conflict") == true)
+        val partitioned = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+        assertTrue("unexpected result: $partitioned", partitioned is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = partitioned as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue("partitioned dispatcher should flatten: $partitioned", ok.blocks > 0)
+        assertTrue("expected partitioned dispatcher", ok.partitioned)
     }
 
 
@@ -581,4 +639,69 @@ class DexFlattenTypeVerifierTest {
         )
     }
 
+
+    /** Minimal interpreter for the int-only partitioned-dispatcher semantics fixtures. */
+    private fun executeGroupedInt(
+        method: Method,
+        implementation: MethodImplementation,
+        argument: Int,
+    ): Int? {
+        val instructions = implementation.instructions.toList()
+        val addressOf = IntArray(instructions.size + 1)
+        val indexOfAddress = HashMap<Int, Int>()
+        var address = 0
+        instructions.forEachIndexed { index, instruction ->
+            addressOf[index] = address
+            indexOfAddress[address] = index
+            address += instruction.codeUnits
+        }
+        addressOf[instructions.size] = address
+        val registers = IntArray(implementation.registerCount)
+        registers[implementation.registerCount - 1] = argument
+        var index = 0
+        var steps = 0
+        while (steps++ < 10_000) {
+            val instruction = instructions[index]
+            val next = when (instruction.opcode) {
+                Opcode.CONST_4, Opcode.CONST_16, Opcode.CONST -> {
+                    val destination = (instruction as OneRegisterInstruction).registerA
+                    registers[destination] = (instruction as NarrowLiteralInstruction).narrowLiteral
+                    index + 1
+                }
+                Opcode.MOVE -> {
+                    val pair = instruction as TwoRegisterInstruction
+                    registers[pair.registerA] = registers[pair.registerB]
+                    index + 1
+                }
+                Opcode.IF_EQZ, Opcode.IF_NEZ -> {
+                    val register = (instruction as OneRegisterInstruction).registerA
+                    val offset = (instruction as OffsetInstruction).codeOffset
+                    val taken = if (instruction.opcode == Opcode.IF_EQZ) {
+                        registers[register] == 0
+                    } else {
+                        registers[register] != 0
+                    }
+                    if (taken) indexOfAddress.getValue(addressOf[index] + offset) else index + 1
+                }
+                Opcode.IF_EQ, Opcode.IF_NE -> {
+                    val pair = instruction as TwoRegisterInstruction
+                    val offset = (instruction as OffsetInstruction).codeOffset
+                    val taken = if (instruction.opcode == Opcode.IF_EQ) {
+                        registers[pair.registerA] == registers[pair.registerB]
+                    } else {
+                        registers[pair.registerA] != registers[pair.registerB]
+                    }
+                    if (taken) indexOfAddress.getValue(addressOf[index] + offset) else index + 1
+                }
+                Opcode.GOTO -> {
+                    val offset = (instruction as OffsetInstruction).codeOffset
+                    indexOfAddress.getValue(addressOf[index] + offset)
+                }
+                Opcode.RETURN -> return registers[(instruction as OneRegisterInstruction).registerA]
+                else -> error("unsupported opcode in test fixture: ${instruction.opcode}")
+            }
+            index = next
+        }
+        return null
+    }
 }
