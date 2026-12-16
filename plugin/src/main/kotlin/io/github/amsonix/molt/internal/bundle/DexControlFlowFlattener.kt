@@ -77,6 +77,8 @@ internal object DexControlFlowFlattener {
         val skipLoops: Boolean = false,
         /** Retry type-conflict methods with successor-set dispatcher groups. */
         val partitionedFallback: Boolean = true,
+        /** Deterministic seed for regular state IDs; mixed with method identity per method. */
+        val seed: Int = 0,
     )
 
     sealed interface SafeFlattenResult {
@@ -401,6 +403,7 @@ internal object DexControlFlowFlattener {
         verifier: DexFlattenTypeVerifier?,
         partitioned: Boolean,
     ): SafeFlattenResult {
+        val stateEncodingSeed = stateEncodingSeedFor(method, config.seed)
         fun run(kind: DispatcherKind, input: MethodImplementation, forced: Pair<Int, Int>?, registerOffset: Int): SafeFlattenResult? {
             var originalIndexMap: IntArray? = null
             val result = flattenCore(
@@ -410,6 +413,7 @@ internal object DexControlFlowFlattener {
                 parameterRegisterCount = parameterRegisterCount,
                 partitioned = partitioned,
                 dispatcherKind = kind,
+                stateEncodingSeed = stateEncodingSeed,
             ) { originalIndexMap = it } ?: return null
             return verifyCandidate(method, impl, result, originalIndexMap, verifier, registerOffset)
         }
@@ -436,6 +440,39 @@ internal object DexControlFlowFlattener {
             runWithFallback(widenedInput, 0 to 1, registerOffset)?.let { return it }
         }
         return SafeFlattenResult.Failed("no-free-register")
+    }
+
+    /**
+     * Deterministic, method-specific state encoding. It is a permutation of block ids, so no
+     * new values are introduced and packed/sparse payload size stays unchanged; a decompiler
+     * can no longer read the original block order directly from state constants.
+     */
+    private fun stateEncodingSeedFor(method: Method, seed: Int): Int {
+        var result = seed
+        fun mix(value: String) {
+            result = 31 * result + value.hashCode()
+        }
+        mix(method.definingClass)
+        mix(method.name)
+        mix(method.returnType)
+        method.parameterTypes.forEach { mix(it.toString()) }
+        return result
+    }
+
+    /**
+     * Seeded Fisher-Yates permutation of `0 until blockCount`. Kept internal so the unit tests
+     * can assert determinism/bijection without relying on a particular method layout.
+     */
+    internal fun stateValuesFor(blockCount: Int, seed: Int): IntArray {
+        val values = IntArray(blockCount) { it }
+        val random = java.util.Random(seed.toLong())
+        for (i in blockCount - 1 downTo 1) {
+            val j = random.nextInt(i + 1)
+            val tmp = values[i]
+            values[i] = values[j]
+            values[j] = tmp
+        }
+        return values
     }
 
     /**
@@ -525,6 +562,7 @@ internal object DexControlFlowFlattener {
         parameterRegisterCount: Int,
         partitioned: Boolean,
         dispatcherKind: DispatcherKind,
+        stateEncodingSeed: Int,
         onCandidate: ((IntArray) -> Unit)? = null,
     ): SafeFlattenResult? {
         val instructions = impl.instructions.toList()
@@ -588,6 +626,10 @@ internal object DexControlFlowFlattener {
         }
         if (blocks.size > config.maxBlocks) return SafeFlattenResult.Failed("too-many-blocks")
         if (blocks.size < 2) return safeNoOp(impl, "single-block")
+        // State values are a seeded permutation of block ids. Branch targets persist as
+        // block ids for CFG reconstruction/type joins; only the encoded value goes into the
+        // state register and switch payload.
+        val stateValues = stateValuesFor(blocks.size, stateEncodingSeed)
 
         // goto 改为"设 state + goto dispatch"；条件跳转在下面展开为 fall/taken
         // 两条 state 赋值再 goto dispatch。每条改写都经过结构验证和类型验证，
@@ -673,7 +715,7 @@ internal object DexControlFlowFlattener {
                 val targetGotos = mutableListOf<Pair<Int, MethodLocation>>()
                 for (id in targets) {
                     checkIndices += mmi.instructions.size
-                    mmi.addInstruction(BuilderInstruction21s(Opcode.CONST_16, secondRegister, id))
+                    mmi.addInstruction(BuilderInstruction21s(Opcode.CONST_16, secondRegister, stateValues[id]))
                     mmi.addInstruction(BuilderInstruction22t(Opcode.IF_NE, stateRegister, secondRegister, placeholderLabel))
                     val dispatchGoto = BuilderInstruction10t(Opcode.GOTO, placeholderLabel)
                     mmi.addInstruction(dispatchGoto)
@@ -718,19 +760,24 @@ internal object DexControlFlowFlattener {
                 val payloadIndex = payloadPlaceholder.location.index
                 val payloadLabel = mmi.newLabelForIndex(payloadIndex)
 
-                val first = targets.first()
-                val range = targets.last() - first + 1
+                val targetKeys = targetLabels.map { (id, label) -> stateValues[id] to label }
+                val firstKey = targetKeys.minOf { it.first }
+                val lastKey = targetKeys.maxOf { it.first }
+                val range = lastKey - firstKey + 1
                 // Budget-neutral choice: compare final payload code units. Packed is denser when
-                // target ids are dense; sparse avoids emitting a huge hole table for one-far-target groups.
-                val usePacked = 4 + 2 * range <= 2 + 4 * targets.size
+                // encoded state keys are dense; sparse avoids a huge hole table otherwise.
+                val usePacked = 4 + 2 * range <= 2 + 4 * targetKeys.size
                 if (usePacked) {
                     val labels = MutableList<Label>(range) { defaultLabel }
-                    targetLabels.forEach { (id, label) -> labels[id - first] = label }
-                    mmi.replaceInstruction(payloadIndex, BuilderPackedSwitchPayload(first, labels))
+                    targetKeys.forEach { (key, label) -> labels[key - firstKey] = label }
+                    mmi.replaceInstruction(payloadIndex, BuilderPackedSwitchPayload(firstKey, labels))
                 } else {
                     mmi.replaceInstruction(
                         payloadIndex,
-                        BuilderSparseSwitchPayload(targetLabels.map { (id, label) -> SwitchLabelElement(id, label) }),
+                        BuilderSparseSwitchPayload(
+                            targetKeys.sortedBy { it.first }
+                                .map { (key, label) -> SwitchLabelElement(key, label) },
+                        ),
                     )
                 }
                 val switch = BuilderInstruction31t(
@@ -762,7 +809,7 @@ internal object DexControlFlowFlattener {
             when {
                 instruction.opcode in GOTO_OPCODES -> {
                     // 先插 state 赋值，再改 goto 目标（插入会让 goto 后移一位）。
-                    val stateEntry = BuilderInstruction21s(Opcode.CONST_16, stateRegister, targets.taken)
+                    val stateEntry = BuilderInstruction21s(Opcode.CONST_16, stateRegister, stateValues[targets.taken])
                     addTracked(index, stateEntry)
                     gotoEntryLocations[index] = stateEntry.location
                     mmi.replaceInstruction(index + 1, BuilderInstruction10t(Opcode.GOTO, dispatchLabel))
@@ -775,10 +822,10 @@ internal object DexControlFlowFlattener {
                     // 顺序按 fall 在前、taken 在后（fall 是条件不成立时的路径）。
                     val insertAt = index + 1
                     // fall 路径：设 state 后进 dispatch。
-                    addTracked(insertAt, BuilderInstruction21s(Opcode.CONST_16, stateRegister, fall))
+                    addTracked(insertAt, BuilderInstruction21s(Opcode.CONST_16, stateRegister, stateValues[fall]))
                     addTracked(insertAt + 1, BuilderInstruction10t(Opcode.GOTO, dispatchLabel))
                     // taken 路径：同样必须先进 dispatch，否则会顺着往下执行 fall 的代码。
-                    addTracked(insertAt + 2, BuilderInstruction21s(Opcode.CONST_16, stateRegister, taken))
+                    addTracked(insertAt + 2, BuilderInstruction21s(Opcode.CONST_16, stateRegister, stateValues[taken]))
                     addTracked(insertAt + 3, BuilderInstruction10t(Opcode.GOTO, dispatchLabel))
                     val takenLabel = mmi.newLabelForIndex(insertAt + 2)
                     mmi.replaceInstruction(index, retarget(instruction, takenLabel))

@@ -6,6 +6,12 @@ import org.jf.dexlib2.Opcodes
 import org.jf.dexlib2.immutable.ImmutableClassDef
 import org.jf.dexlib2.immutable.ImmutableMethod
 import org.jf.dexlib2.immutable.ImmutableMethodImplementation
+import org.jf.dexlib2.immutable.debug.ImmutableEndLocal
+import org.jf.dexlib2.immutable.debug.ImmutableLineNumber
+import org.jf.dexlib2.immutable.debug.ImmutableStartLocal
+import org.jf.dexlib2.iface.debug.EndLocal
+import org.jf.dexlib2.iface.debug.LineNumber
+import org.jf.dexlib2.iface.debug.StartLocal
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11n
@@ -314,6 +320,27 @@ class DexRegisterRemapperTest {
         val payload = widened.instructions.last() as org.jf.dexlib2.iface.instruction.formats.ArrayPayload
         assertEquals(4, payload.elementWidth)
         assertEquals(listOf<Number>(1, 2, 3), payload.arrayElements)
+    }
+
+    /** Widening must carry line numbers and shift local-variable debug registers too. */
+    @Test
+    fun copiesDebugItemsAndShiftsLocalRegisters() {
+        val original = ImmutableMethodImplementation(
+            2,
+            listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)),
+            emptyList(),
+            listOf(
+                ImmutableLineNumber(0, 100),
+                ImmutableStartLocal(0, 1, null, null, null),
+                ImmutableEndLocal(0, 1),
+            ),
+        )
+
+        val widened = DexRegisterRemapper.widen(original, 4)!!
+
+        assertEquals(listOf(100), widened.debugItems.filterIsInstance<LineNumber>().map { it.lineNumber })
+        assertEquals(listOf(5), widened.debugItems.filterIsInstance<StartLocal>().map { it.register })
+        assertEquals(listOf(5), widened.debugItems.filterIsInstance<EndLocal>().map { it.register })
     }
 
     /** extra 非法时拒绝，不产出半成品。 */

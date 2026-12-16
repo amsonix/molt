@@ -8,6 +8,13 @@ import org.jf.dexlib2.builder.MutableMethodImplementation
 import org.jf.dexlib2.builder.SwitchLabelElement
 import org.jf.dexlib2.builder.instruction.*
 import org.jf.dexlib2.iface.MethodImplementation
+import org.jf.dexlib2.iface.debug.EndLocal
+import org.jf.dexlib2.iface.debug.EpilogueBegin
+import org.jf.dexlib2.iface.debug.LineNumber
+import org.jf.dexlib2.iface.debug.PrologueEnd
+import org.jf.dexlib2.iface.debug.RestartLocal
+import org.jf.dexlib2.iface.debug.SetSourceFile
+import org.jf.dexlib2.iface.debug.StartLocal
 import org.jf.dexlib2.iface.instruction.FiveRegisterInstruction
 import org.jf.dexlib2.iface.instruction.Instruction
 import org.jf.dexlib2.iface.instruction.OffsetInstruction
@@ -25,7 +32,8 @@ import org.jf.dexlib2.iface.instruction.formats.*
  * （`registers_size - paramCount` 起）。要腾出空闲寄存器只有一条正路——增大
  * registers_size 并把所有既有索引 +extra，参数随之自动前移，语义不变。
  *
- * 只改寄存器、不改指令顺序，因此代码地址不变，try/catch 的地址区间仍然有效。
+ * 只改寄存器、不改指令顺序，因此代码地址不变，try/catch 的地址区间仍然有效；
+ * line-number/local 等 debug item 按原代码地址复制到扩容后的方法。
  * 跳转目标按**索引**重新绑定（两遍法：先占位再加 label），避免依赖旧 label 对象。
  *
  * 支持普通 goto/条件跳转（10t/20t/21t/22t/30t/31t）、packed/sparse switch 及其 payload，
@@ -244,6 +252,24 @@ internal object DexRegisterRemapper {
         // original instructions by index, so require a strict one-to-one layout.
         val fixedCount = out.instructions.size
         if (fixedCount != instructions.size) return null
+        // The shifted method has the same instruction sizes and order, so debug
+        // addresses remain valid. Copy line numbers and local-variable debug items to
+        // the corresponding new locations; otherwise widening silently loses retrace data.
+        for (item in impl.debugItems) {
+            val index = addressToIndex[item.codeAddress] ?: continue
+            val location = out.instructions.getOrNull(index)?.location ?: continue
+            when (item) {
+                is LineNumber -> location.addLineNumber(item.lineNumber)
+                is StartLocal -> location.addStartLocal(
+                    item.register + extra, item.nameReference, item.typeReference, item.signatureReference,
+                )
+                is EndLocal -> location.addEndLocal(item.register + extra)
+                is RestartLocal -> location.addRestartLocal(item.register + extra)
+                is PrologueEnd -> location.addPrologue()
+                is EpilogueBegin -> location.addEpilogue()
+                is SetSourceFile -> location.addSetSourceFile(item.sourceFileReference)
+            }
+        }
         return out
     }
 

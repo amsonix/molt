@@ -22,6 +22,10 @@
   rejected by the ART type verifier is retried with the legacy if-chain shape before the whole
   method falls back. On the real project this keeps shared coverage unchanged and lifts
   partitioned coverage to 37,642 (83,249 total), while the sample and ART/runtime checks stay green.
+- **DEX flatten state IDs and debug info.** Block states are a per-method seeded permutation
+  used by branch state assignments and switch payloads; `DexRegisterRemapper.widen` now copies
+  line numbers and local-variable debug items and shifts local registers by the widening delta.
+  A missing debug copy previously caused widened methods to lose line numbers.
 
 ## 1.6.0
 

@@ -214,6 +214,7 @@ internal object DexControlFlow {
                 val flattenerConfig = DexControlFlowFlattener.Config(
                     maxBlocks = config.flattenMaxBlocks,
                     maxInstructions = config.flattenMaxInstructions,
+                    seed = config.seed,
                 )
                 val result = DexControlFlowFlattener.flatten(method, flattenerConfig, flattenStats, typeVerifier)
                 if (result is DexControlFlowFlattener.SafeFlattenResult.Ok && result.blocks > 0) {

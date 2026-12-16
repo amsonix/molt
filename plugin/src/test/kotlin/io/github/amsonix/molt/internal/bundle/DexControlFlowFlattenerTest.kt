@@ -5,6 +5,8 @@ import org.jf.dexlib2.Opcode
 import org.jf.dexlib2.iface.Method
 import org.jf.dexlib2.iface.instruction.Instruction
 import org.jf.dexlib2.iface.instruction.SwitchPayload
+import org.jf.dexlib2.iface.debug.DebugItem
+import org.jf.dexlib2.iface.debug.LineNumber
 import org.jf.dexlib2.iface.instruction.NarrowLiteralInstruction
 import org.jf.dexlib2.iface.instruction.OffsetInstruction
 import org.jf.dexlib2.iface.instruction.OneRegisterInstruction
@@ -14,6 +16,7 @@ import org.jf.dexlib2.immutable.ImmutableMethod
 import org.jf.dexlib2.immutable.ImmutableMethodImplementation
 import org.jf.dexlib2.immutable.ImmutableMethodParameter
 import org.jf.dexlib2.immutable.ImmutableTryBlock
+import org.jf.dexlib2.immutable.debug.ImmutableLineNumber
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11n
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11x
@@ -45,6 +48,7 @@ class DexControlFlowFlattenerTest {
         registerCount: Int = 4,
         instructions: List<org.jf.dexlib2.iface.instruction.Instruction>,
         tryBlocks: List<ImmutableTryBlock> = emptyList(),
+        debugItems: List<DebugItem> = emptyList(),
     ): Method = ImmutableMethod(
         "Lfixture/Probe;",
         name,
@@ -53,7 +57,7 @@ class DexControlFlowFlattenerTest {
         AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
         null,
         null,
-        ImmutableMethodImplementation(registerCount, instructions, tryBlocks, emptyList()),
+        ImmutableMethodImplementation(registerCount, instructions, tryBlocks, debugItems),
     )
 
     private fun intMethod(instructions: List<Instruction>): Method = ImmutableMethod(
@@ -528,6 +532,59 @@ class DexControlFlowFlattenerTest {
         assertTrue("switch dispatcher candidate must serialize", serialize(m, ok.implementation) > 0)
         assertEquals(0, executeInt(m, ok.implementation, 0))
         assertEquals(1, executeInt(m, ok.implementation, 1))
+    }
+
+    @Test
+    fun dispatcherStateIdsAreSeededPermutations() {
+        val first = DexControlFlowFlattener.stateValuesFor(12, 7)
+        val again = DexControlFlowFlattener.stateValuesFor(12, 7)
+        val other = DexControlFlowFlattener.stateValuesFor(12, 8)
+
+        assertTrue("same seed must be deterministic", first.contentEquals(again))
+        assertEquals("state ids must be a bijection over block ids", (0 until 12).toList(), first.toList().sorted())
+        assertTrue("different seeds should change the encoding", !first.contentEquals(other))
+    }
+
+    @Test
+    fun lineNumbersSurviveStateInsertionAndDispatcher() {
+        val instructions = listOf<Instruction>(
+            ImmutableInstruction11n(Opcode.CONST_4, 0, 0),
+            ImmutableInstruction21t(Opcode.IF_EQZ, 1, 4),
+            ImmutableInstruction11n(Opcode.CONST_4, 0, 1),
+            ImmutableInstruction10t(Opcode.GOTO, 2),
+            ImmutableInstruction10t(Opcode.GOTO, 1),
+            ImmutableInstruction11x(Opcode.RETURN, 0),
+        )
+        val lineAddrs = intArrayOf(0, 1, 3, 4, 5, 6)
+        val m = method(
+            instructions = instructions,
+            debugItems = lineAddrs.mapIndexed { i, addr -> ImmutableLineNumber(addr, 10 + i) },
+        )
+
+        val result = flatten(m)
+
+        assertTrue("should flatten: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        val lineNumbers = ok.implementation.debugItems.filterIsInstance<LineNumber>()
+        assertEquals("all original line numbers must survive", (10 until 16).toSet(), lineNumbers.map { it.lineNumber }.toSet())
+        assertEquals("line numbers must not be duplicated", 6, lineNumbers.size)
+
+        var address = 0
+        var switchAddress = -1
+        val instructionStarts = mutableSetOf<Int>()
+        for (instruction in ok.implementation.instructions) {
+            instructionStarts += address
+            if (instruction.opcode == Opcode.PACKED_SWITCH || instruction.opcode == Opcode.SPARSE_SWITCH) {
+                switchAddress = address
+            }
+            address += instruction.codeUnits
+        }
+        assertTrue("line numbers must point at instruction starts", lineNumbers.all { it.codeAddress in instructionStarts })
+        assertTrue("dispatcher must use a switch", switchAddress >= 0)
+        assertTrue(
+            "new dispatcher instructions must not inherit source line numbers",
+            lineNumbers.all { it.codeAddress < switchAddress },
+        )
     }
 
     private fun serialize(method: Method, implementation: org.jf.dexlib2.iface.MethodImplementation): Int {
