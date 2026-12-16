@@ -67,9 +67,14 @@ public class MainActivity extends Activity {
         int fl4 = FlattenProbe.classify(0);
         int fl5 = FlattenProbe.tryCatch("41");
         int fl6 = FlattenProbe.tryCatch("not-a-number");
+        Object monitorLock = new Object();
+        int fl7 = FlattenProbe.monitorCatch(monitorLock, "41");
+        int fl8 = FlattenProbe.monitorCatch(monitorLock, "not-a-number");
+        boolean fl9 = Thread.holdsLock(monitorLock);
         android.util.Log.i(TAG, "flatprobe=" + (fl1 == 2 && fl2 == 1 && fl3 == -1 && fl4 == 0
-                && fl5 == 41 && fl6 == -7
-                ? "ok" : "bad:" + fl1 + "," + fl2 + "," + fl3 + "," + fl4 + "," + fl5 + "," + fl6));
+                && fl5 == 41 && fl6 == -7 && fl7 == 41 && fl8 == -9 && !fl9
+                ? "ok" : "bad:" + fl1 + "," + fl2 + "," + fl3 + "," + fl4 + "," + fl5 + "," + fl6
+                        + "," + fl7 + "," + fl8 + ",holdsLock=" + fl9));
 
         // flatten 语义等价性：固定输入 → 固定期望（CffProbe 这几个方法会被 dex 层平坦化）。
         int f1 = CffProbe.compute(3);      // 2*3 = 6

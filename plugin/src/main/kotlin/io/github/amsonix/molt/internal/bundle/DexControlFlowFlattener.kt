@@ -56,9 +56,10 @@ import org.jf.dexlib2.builder.instruction.BuilderInstruction22t
  * 分组回退同样以候选通过验证为条件，失败则返回原方法；`Ok.partitioned` 区分弱化形态，
  * 统计计入 `partitionedFlattened`。
  *
- * **跳过**：构造器、monitor、switch、fill-array-data、过大/块过多，以及
- * 任何无法证明安全的形态（普通 throw 已作为终端指令支持；try/catch 保留异常表并
- * 把 handler 作为额外入口块）。任何一步异常都回退到原方法，绝不产出半成品。
+ * **跳过**：构造器、switch、fill-array-data、过大/块过多，以及任何无法证明安全的形态
+ * （普通 throw 已作为终端指令支持；try/catch 保留异常表并把 handler 作为额外入口块；
+ * monitor 视为普通可抛错指令，由保留的异常表维持配对与异常释放路径）。任何一步异常
+ * 都回退到原方法，绝不产出半成品。
  */
 internal object DexControlFlowFlattener {
 
@@ -143,7 +144,6 @@ internal object DexControlFlowFlattener {
 
         for (instruction in instructions) {
             when (instruction.opcode) {
-                Opcode.MONITOR_ENTER, Opcode.MONITOR_EXIT -> return safeNoOp(impl, "monitor")
                 Opcode.PACKED_SWITCH, Opcode.SPARSE_SWITCH -> return safeNoOp(impl, "switch")
                 Opcode.FILL_ARRAY_DATA -> return safeNoOp(impl, "fill-array-data")
                 // Throw is a terminal instruction, like return. It has no normal

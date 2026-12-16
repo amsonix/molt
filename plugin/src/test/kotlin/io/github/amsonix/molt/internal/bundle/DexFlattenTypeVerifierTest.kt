@@ -209,6 +209,44 @@ class DexFlattenTypeVerifierTest {
     }
 
     @Test
+    fun monitorMethodsAreFlattened() {
+        val m = ImmutableMethod(
+            "Lfixture/TypeProbe;",
+            "probe",
+            listOf(
+                ImmutableMethodParameter("Ljava/lang/Object;", null, null),
+                ImmutableMethodParameter("I", null, null),
+            ),
+            "I",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            ImmutableMethodImplementation(
+                3,
+                listOf(
+                    ImmutableInstruction11x(Opcode.MONITOR_ENTER, 1),
+                    ImmutableInstruction21t(Opcode.IF_EQZ, 2, 5),
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 1),
+                    ImmutableInstruction11x(Opcode.MONITOR_EXIT, 1),
+                    ImmutableInstruction11x(Opcode.RETURN, 0),
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 0),
+                    ImmutableInstruction11x(Opcode.MONITOR_EXIT, 1),
+                    ImmutableInstruction11x(Opcode.RETURN, 0),
+                ),
+                emptyList(),
+                emptyList(),
+            ),
+        )
+        val verifier = DexFlattenTypeVerifier(classPathFor(m))
+
+        val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+
+        assertTrue("monitor method should flatten: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue("monitor method should have blocks", ok.blocks > 0)
+    }
+
+    @Test
     fun partitionedDispatcherAvoidsUninitializedRegisterMerge() {
         val m = method(
             registerCount = 2,

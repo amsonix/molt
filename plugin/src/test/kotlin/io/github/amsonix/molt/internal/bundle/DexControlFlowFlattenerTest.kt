@@ -98,20 +98,6 @@ class DexControlFlowFlattenerTest {
         assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
     }
 
-    @Test
-    fun monitorMethodsAreSkipped() {
-        val m = method(
-            instructions = listOf(
-                ImmutableInstruction11x(Opcode.MONITOR_ENTER, 0),
-                ImmutableInstruction10x(Opcode.RETURN_VOID),
-            ),
-        )
-
-        val result = flatten(m)
-        assertTrue(result is DexControlFlowFlattener.SafeFlattenResult.Ok)
-        assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
-    }
-
     /** 单块方法（无跳转）没有可平坦化的控制流。 */
     @Test
     fun singleBlockIsNotApplicable() {
@@ -165,11 +151,8 @@ class DexControlFlowFlattenerTest {
             ),
         )
         val skipMethod = method(
-            registerCount = 2,
-            instructions = listOf(
-                ImmutableInstruction11x(Opcode.MONITOR_ENTER, 0),
-                ImmutableInstruction10x(Opcode.RETURN_VOID),
-            ),
+            name = "<init>",
+            instructions = listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)),
         )
         val stats = DexControlFlowFlattener.FlattenStats()
         val first = DexControlFlowFlattener.flatten(okMethod, config, stats)
@@ -185,7 +168,7 @@ class DexControlFlowFlattenerTest {
         assertTrue(singleBlock is DexControlFlowFlattener.SafeFlattenResult.Ok)
         assertEquals(3, stats.attempted)
         assertEquals(1, stats.flattened)
-        assertEquals(1, stats.skipped["monitor"])
+        assertEquals(1, stats.skipped["constructor"])
         assertEquals(1, stats.skipped["single-block"])
         assertTrue(stats.failed.isEmpty())
     }
