@@ -196,9 +196,10 @@ R8 完成后对 DEX 做控制流混淆（与 `dexPerturb` 的 nop 注入不同�
 > 只在 post-R8 阶段生效，`minifyEnabled=false` 时意义有限。sample 全开档实测：L1 896 处 / L2 298 处，`classes.dex` +16%。
 
 > **dex 层基本块平坦化（`flatten`）是实验性、未暴露的。** 内部 Gradle 属性
-> `-Pmolt.dexControlFlow.flatten=true` 可打开（默认关、无 DSL）；12-15 真机验收发现
-> ART 会在共享 dispatcher 的跨块类型合并上报 VerifyError，目前只有 narrow/wide/ref
-> 的保守守卫（引用类型合并未覆盖）。详见 `RESEARCH.zh-CN.md` §12.2。
+> `-Pmolt.dexControlFlow.flatten=true` 可打开（默认关、无 DSL）。D1 安全切片已通过真实工程
+> full-feature APK 冷启动和全类 ART 验证；但 dexlib2 不能完整复刻 ART 精确常量与框架引用
+> 层次，保守准入把当前真实工程覆盖限制在 282,591 attempted / 4,576 flattened。
+> 详见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md) §10。
 
 ## `stringEncrypt { }`
 

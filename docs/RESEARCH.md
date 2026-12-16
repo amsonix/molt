@@ -507,7 +507,7 @@ gate three states + report + evidence reuse (`leakGate`), retrace task, per-site
 - **alias/trampoline equivalent paths** replacing dead branches (L1 against DSE) — §9.2; not done.
 - **switch key randomization + padding** — §9.2; not done.
 - **FLT default-on** — implemented, opt-in; needs register quota / liveness analysis.
-- **DEX-level flatten restart** — needs verifier-level type/lifetime analysis (§8.1); paused.
+- **DEX-level flatten** — D1 safety slice exists (shared dispatcher + conservative ART type admission; a full-feature real-project APK passed cold-start and all-class ART verification); precise constant/framework hierarchy and coverage recovery remain. See [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md).
 
 **Pending / low priority**
 - per-replica (3–10 copies, D1, needs R4 data), 3SAT opaque constants (judged likely not chosen).
@@ -610,7 +610,7 @@ per-site is only worth it for a few high-value strings); (3) native only when th
 | 3 | L1 predicate → a DSE-resistant form | **Implemented, opt-in**: `predicateTier=flt` (needs 4–6 free registers; default remains `xorShare`) |
 | 4 | state → dual XOR share | **Implemented** (D2) |
 | 5 | Multi-region dispatcher | not done (option C of D2, benefit unverified) |
-| 6 | Support flattening try/catch methods | not done (class-level CFF skips; DEX-level flatten paused) |
+| 6 | Support flattening try/catch methods | not done (class-level CFF skips; DEX-level D1 safety slice also skips try/catch) |
 | 7 | Payload relocation (fill-array-data / switch) | not done (flatten skips switch methods) |
 
 ### 9.2 Items not yet absorbed by other sections

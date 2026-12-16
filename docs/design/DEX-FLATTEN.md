@@ -109,12 +109,19 @@ DEX method
 
 实现建议：先写独立 `DexVerifierAnalyzer`，用合成 dex 增量和 ART 真机验证；不直接把分析逻辑塞进 flattener。分析器必须能返回每个失败点的寄存器、块、前驱类型，便于定位。
 
-**D1 第一切片实现状态（2026-12-16）**：没有从零写类型格，而是复用 dexlib2 2.5.2 的
-`MethodAnalyzer` + `ClassPath` 做前后两次类型推导：对平坦化候选，逐条比较每个**原始指令**
-在平坦化前后的读取寄存器类型；任何读取寄存器变成 Conflicted/类型改变，或新插入的
-dispatcher 读取了非 narrow-integer 类型，整方法 skip。类型表由所有 dex 的 class 懒加载构建
-（`DexMappedClassProvider`，跨 dex superclass/interface 可解析）；仍没有活跃性/寄存器分裂，
-因此这是保守的第一切片，不是完备的 ART verifier 等价物。实现与 sample 数据见 §10。
+**D1 安全切片实现状态（2026-12-16）**：没有从零写类型格，而是复用 dexlib2 2.5.2 的
+`MethodAnalyzer` + `ClassPath` 做类型比较：对平坦化候选，以原始方法（含扩容前寄存器编号 + 平移量）
+为基准，逐条比较每个原始指令的读写寄存器集合与类型；任何读写集合错位、类型改变，或新插入的
+dispatcher 读取非 narrow-integer / Conflicted 类型，整方法 skip。类型表由所有 dex 的 class 懒加载
+构建（`DexMappedClassProvider`，跨 dex superclass/interface 可解析）。
+
+真机与全类 ART verify 证明 dexlib2 对 ART 的**精确常量**和**框架引用类型层次**不等价，因此当前
+生产路径还叠加了一层保守准入：同一寄存器不得跨 int/float/long-lo/long-hi/double-lo/double-hi/ref
+类型族、不得出现多个不同引用类型，且“有数值常量定义 + 有非恒定定义/参数”的寄存器在 float/wide
+使用点必须避免。它还要求 state 寄存器避开方法参数和 wide 高半；dispatcher 只检查确实被原始分支
+引用的块（入口块 0 仅在原始分支指向它时加入）。这些规则把覆盖率压得较低（真实工程安全口径为
+4,576 个方法），但当前离线可用的 ART-safe 第一切片就是这个保守集合；下一阶段应优先恢复精确
+常量/框架类层次分析，而不是放宽这些守卫。实现与真机数据见 §10。
 
 ### 4.3 覆盖率工程
 
@@ -205,7 +212,7 @@ dispatcher 读取了非 narrow-integer 类型，整方法 skip。类型表由所
 | 阶段 | 目标 | 退出条件 |
 |---|---|---|
 | D0 基线（已完成） | 打开内部 flatten；sample + 真实工程统计候选/跳过/耗时 | 2026-12-16 得到独立于 class CFF 的基线，见 §9 |
-| D1 类型引擎（第一切片） | verifier 类型/活跃性分析、冲突定位、替换粗守卫 | dexlib2 MethodAnalyzer 前后类型比较 + 跨 dex ClassPath + 粗守卫的验证器路径；真实工程复测与活跃性仍待补 |
+| D1 类型引擎（安全第一切片） | verifier 类型/活跃性分析、冲突定位、替换粗守卫 | dexlib2 前后读写类型比较 + 跨 dex ClassPath + 保守准入守卫；真实工程 APK 启动与全类 ART verify 通过，安全口径 4,576 方法；精确常量/框架类层次、活跃性、AAB/第二设备仍待补 |
 | D2 覆盖 | 按真实跳过分布支持 try/catch/switch/throw 等 | 覆盖率提升有数据；失败回退无半成品 |
 | D3 dispatcher | packed/sparse switch、state 编码、行号/异常表规则 | 真机全绿；构建/运行基线可接受 |
 | D4 验收 | stress corpus、两台真机、真实工程 full-feature、性能/强度指标 | 1.7.0 发布门槛通过 |
@@ -279,47 +286,96 @@ dispatcher 读取了非 narrow-integer 类型，整方法 skip。类型表由所
 5. 本轮真实工程 **构建通过但未做真机验证**；不得把它理解为“已证明可运行”。
 
 
-## 10. D1 第一切片（2026-12-16）
+## 10. D1 安全切片（2026-12-16）
+
+> 本轮结论：D1 已从“只靠 sample/单测”推进到真实工程 full-feature APK 的真机启动和全类 ART 验证通过。
+> 但这个安全结果以严格准入为代价；中间构建曾达到约 2.4 万–4 万成功，均被 ART 找出新的 VerifyError。
+> 最终安全口径下真实工程成功 4,576 个方法，仍保持 opt-in。
 
 ### 实现
 
-- 新增 `DexFlattenTypeVerifier`：复用 dexlib2 2.5.2 的 `MethodAnalyzer`/`ClassPath`，对原方法与
-  平坦化候选各做一次类型分析；按原始指令顺序映射，比较每条原始指令的 opcode、
-  读取寄存器集合和读取寄存器类型。读取类型改变、读取到 `Conflict`、或新插入的 dispatcher
-  读取非 narrow-integer 类型，均返回 skip。
-- 生产路径在 `DexBinaryPatchWriter` 中从本 dex 的 post-rename 类型表构建局部 `ClassPath`；
-  `ZipPostR8RenameProcessor` 在 flatten 开启时另建跨全部 dex 的 `DexMappedClassProvider`，
-  按统一 mapping/publicize 懒加载类型，传入每个 DEX 的 rewrite。只有存在类型验证器时
-  才绕过旧的 `mixed-register-kinds`；没有 `ClassPath` 时仍走旧粗守卫；验证器要求无法满足时
-  按 skip 计数，不产出半成品。
-- `single-block` 从 failed 改成 skip；不再把不适用方法算进失败率。
-- 修复 `DexRegisterRemapper` 对普通 `goto`（10t/20t/30t）的丢失问题；此前这些形态会让含 goto
-  的方法在扩容分支直接退化为 `no-free-register`。
-- 修复 `ZipPostR8RenameProcessor` 的 DEX 工作判定未包含 controlFlow 的问题；否则只开
-  `dexControlFlow.flatten` 时不会进入 DEX 改写。
+- **类型验证器**：复用 dexlib2 2.5.2 的 `MethodAnalyzer` / `ClassPath`。以原始方法（未扩容）为基准，
+  用 register offset 对齐到扩容后候选，逐条比较每个原始指令的 opcode、读写寄存器集合与
+  pre/post 类型；任何读写集合错位、类型改变、读取 Conflicted，或新插入的 dispatcher 读取
+  非 narrow-integer，整方法 skip。
+- **ART merge table 补丁**：dexlib2 的 primitive merge 与 ART 不一致（float 与运行时整数、
+  long/double 两半的合并）。构建期用反射装载 ART 兼容矩阵；装不上则 fail-closed 为
+  `art-merge-table`，不产出未验证候选。
+- **跨 dex ClassPath**：`ZipPostR8RenameProcessor` 在 flatten 开启时从全部输入 dex 建全局
+  `DexMappedClassProvider`，各 DEX 共享；无全局表时 `DexBinaryPatchWriter` 仍建局部表。
+  外部框架类仍不在 dex 中，只能按 unknown 处理；这是最终保守准入的原因之一。
+- **保守准入守卫**：因为 dexlib2 对 ART 精确常量和框架引用层级不等价，验证器在类型比较前
+  拒绝以下方法：同一寄存器跨 int/float/long-lo/long-hi/double-lo/double-hi/ref 类型族；
+  同一寄存器出现多个不同引用类型；寄存器同时有数值常量定义与非恒定定义/参数，且用于
+  float/wide 操作。守卫不够精确时宁可跳过，数量记入 `type-conflict`。
+- **寄存器扩容**：补齐 `const/high16`(21ih)、`const-wide/high16`(21lh)、`move/from16`(22x)、
+  `invoke-polymorphic`(45cc/4rcc)、10x 等格式；任何仍带寄存器但未支持的 builder 指令
+  让扩容失败，而不是静默保留旧编号。新增格式测试。
+- **空闲寄存器**：修正旧 `usedRegisters` 漏掉 ThreeRegisterInstruction、方法参数和 wide 高半
+  的问题；否则 state/temp 会覆盖参数或 long/double 高半。方法入口块不作为 free register
+  来源。参数全量保留，宽值低半显式出现时高半也保留。
+- **dispatcher 目标**：只给确实被原始 goto/条件跳转引用的块生成 state 检查；入口块 0 只在
+  被原始分支指向时加入，避免通过 state 0 形成入口回边。GOTO_16/GOTO_32 一并纳入改写。
+- **无类型上下文 fail-closed**：如果全局和局部 ClassPath 都构建失败，flatten 直接按
+  `type-analysis-failed` 跳过并继续走 L1/L2，不再退回旧的 narrow/wide/ref 粗守卫。
+- `single-block` 等不适用原因归 skip；只开 `dexControlFlow.flatten` 也会进入 DEX 改写。
 
-### sample 数据（2026-12-16）
+### 真实工程 full-feature APK（9 个 DEX，最终安全版本）
 
-条件：D1 插件 `1.7.0-SNAPSHOT`，sample `-Pmolt.dexControlFlow.flatten=true`，Google release APK。
+条件：真实工程全功能开关 + 内部 `flatten=true`，Google release APK，Pixel 4 / Android 13。
 
-- `L1=538`、`L2=425`、`flattened=3`。
-- `DEX flatten尝试=18 成功=3 跳过={single-block=12, try-catch=2, type-conflict=1} 失败={}`。
-- 旧粗守卫 sample 为成功 1、mixed-register-kinds=5、no-free-register=1；D1 在两个旧跳过
-  形态上得到了 2 个额外成功方法，并新增 1 个 type-conflict 拒绝。
+- attempted 282,591，成功 **4,576**；
+- skip：single-block 160,953、type-conflict 69,337、try-catch 28,167、throw 8,114、switch 4,573、
+  fill-array-data 1,280、too-large 542、monitor 56、type-analysis-failed 2；
+- failed：invalid-register 3,260、too-many-blocks 1,731；
+- 控制流汇总：L1 56,328 处、L2 19,579 处。
+- **真机验证**：APK 安装、冷启动成功；设备上强制 ART 全类 verify 无 `VerifyError` 记录，
+  启动/进程检查无 FATAL。本轮尚未做 AAB、第二台真机、真实业务页面遍历和 stress corpus。
+
+中间构建的教训：在加入保守准入前，D1 曾成功平坦化 24,068（D1I）和 39,697（D1K）个方法；
+但真机启动出现 VerifyError，后续全类 ART verify 又找出更多。因此这些中间数字不是 D1 交付口径。
+最终版本把覆盖主动压到 4,576，优先换取 ART 验证通过。
+
+### 真机/全类 ART 验证发现并修复的问题
+
+1. float 与运行时整数合并：dexlib2 把 `FLOAT+BYTE` 合成 Float，ART 需要 Conflict。通过 ART
+   merge table 补丁修复；首个真机崩溃就是该类形态。
+2. 寄存器扩容遗漏 `const/high16`：builder 指令被静默透传，float 常量留在旧寄存器，真机崩溃。
+   现补齐格式并改为 fail-closed；同时验证器改为对原始方法 + register offset 比较，扩容错位
+   会被直接拒绝。
+3. state/temp 寄存器复用参数和 wide 高半：旧 free-generation 只看了部分显式操作数，导致 long
+   参数被 state 覆盖。现保留全部参数、宽值高半，并覆盖 ThreeRegisterInstruction。
+4. dispatcher 人为制造入口回边：所有块都进入 if 链时，入口块通过 state 0 成为可回跳目标，ART
+   在入口合并参数/宽类型。现只派发真实分支目标块。
+5. 上述修复后仍有 ART 与 dexlib2 的常量精度/引用层级差异（例如 int 常量参与 float 操作、
+   宽寄存器低/高半在汇合点被重新归类、框架类层次未解析）。最终以保守准入拒绝，而不是继续
+   放宽到“大部分方法能过”。
 
 ### 单元测试
 
-- 新增安全例：同一寄存器在互斥分支分别定义 int/ref、每个 block 先写后读，旧粗守卫会跳过，
-  新验证器允许平坦化。
-- 新增危险例：String 引用沿 dispatcher 合并到 `return v0`，验证器以 `type-conflict` 拒绝。
-- 无验证器路径仍保留旧 `mixed-register-kinds` 行为；`single-block` 统计归 skip。
-- 完整单元测试：469 通过 / 0 失败 / 14 skipped；新增用例覆盖 goto 扩容、类型安全/不安全形态、
-  统计语义以及跨 dex superclass 映射解析。
-- 本轮设备不可用，未做 ART 真机复验。
+- 最终：**475 通过 / 0 失败 / 14 skipped**。
+- 覆盖：ART merge table 安装与补丁；原方法↔候选的寄存器平移/读写类型比较；
+  `const/high16` 扩容；21lh/22x/45cc/4rcc；空寄存器/参数/宽高半安全；dispatcher 目标过滤；
+  跨 dex superclass 映射；混合类型族、常量精度和引用类型保守守卫。
+- 临时跟踪真机失败方法的调试测试未纳入版本库。
+
+### sample 数据（D1 最终安全版本）
+
+条件：sample `-Pmolt.dexControlFlow.flatten=true`，Google release APK。
+
+- L1=539、L2=425、flattened=2；
+- `DEX flatten 尝试=18 成功=2 跳过={single-block=12, try-catch=2, type-conflict=2} 失败={}`；
+- `flatprobe=ok`、`flatsem=ok`、无 FATAL、进程存活。
 
 ### 尚缺
 
-1. 活跃性分析、真正的死寄存器识别和寄存器分裂；
-2. 外部框架类（不在 dex 中）的类型层次；当前仍按 unknown 类型保守处理；
-3. 真实工程 full-feature D1 复测与两台真机 ART 验证；
-4. type-conflict 的可审计详情（目前统计只保留类别，明细未进入日志）。
+1. **覆盖率恢复是下一瓶颈**：final 安全口径只有 4,576 个方法，type-conflict 69,337；
+   核心是实现能分辨 ART 精确常量（整数常量可参与 float/wide 操作、合并后仍保持常量性）
+   与框架类层次的分析，再把保守准入收窄到真正不安全的方法。
+2. 活跃性分析、真正的死寄存器识别、寄存器分裂，以及 dispatcher 的 packed/sparse switch
+   尚未实现；当前仍为 if 链。
+3. try/catch、switch、throw、fill-array-data 仍是显式 skip（D2）。
+4. 真实工程还缺 AAB、第二台真机、业务页面遍历、stress corpus；`invalid-register` 3,260 与
+   `too-many-blocks` 1,731 仍是可解释的失败但损失覆盖。
+5. type-conflict 的细分原因尚未进入构建日志；全类 ART verify 目前是手工验证步骤，需要 CI
+   或可复现脚本。

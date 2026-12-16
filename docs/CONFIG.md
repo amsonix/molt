@@ -226,9 +226,11 @@ Post-R8 control-flow obfuscation (unlike `dexPerturb`'s nop injection, this actu
 
 > **DEX-level basic-block flattening (`flatten`) is experimental and not exposed.** It can be
 > enabled only through the internal Gradle property `-Pmolt.dexControlFlow.flatten=true`
-> (default off, no DSL). Device verification on 12-15 found ART rejects the shared dispatcher
-> with VerifyError on cross-block register type merges; the conservative narrow/wide/ref guard
-> does not cover reference-type merges yet. See `RESEARCH.md` §12.2.
+> (default off, no DSL). The D1 safety slice passed a full-feature real-project APK's cold
+> start and all-class ART verification; because dexlib2 cannot fully model ART precise
+> constants and framework reference hierarchy, a conservative admission guard limits coverage
+> (282,591 attempted / 4,576 flattened on the current real project). See
+> [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md) §10.
 
 ## `stringEncrypt { }`
 

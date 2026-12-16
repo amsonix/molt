@@ -29,7 +29,7 @@
 | 资源名 / arsc / styleable / style 混淆 | 同级 | 部分 | 同级 | **同级（其核心）** | 不做 | molt 覆盖 APK/AAB；`getIdentifier` 常量自动保留（1.6）；attr 默认保留（opt-in） |
 | 字符串加密 | 略弱 | 不做 | 同级 | 不做 | 同级 | 密钥在 DEX、每类/站点 key + ChaCha20 + ConstantValue；仍无白盒、抗动态有限 |
 | assets / res/raw 加密 | 略弱 | 不做 | 同级 | 不做 | 部分 | 同上；molt 按资源 id 定位，覆盖 AGP 扁平化 |
-| 控制流平坦化（CFF） | 略弱 | 不做 | **同级（全量）** | 不做 | 部分 | molt class 阶段 opt-in（循环默认处理 `skipLoops=false`；上限 1000/100）；DEX 层 flatten 暂停 |
+| 控制流平坦化（CFF） | 略弱 | 不做 | **同级（全量）** | 不做 | 部分 | molt class 阶段 opt-in（循环默认处理 `skipLoops=false`；上限 1000/100）；DEX 层 flatten D1 安全切片已过真实工程 APK ART 验证，但覆盖保守、仍未暴露 |
 | 不透明谓词 / DEX 扰动 | 同级 | 不做 | 同级 | 不做 | 部分 | L1/L2 语义严格等价、单测+真机验证 |
 | 垃圾代码注入 | 同级 | 不做 | 同级 | 不做 | 部分 | seed 确定性 |
 | AAB / APK / AAR / JAR 四通道 | **领先** | 部分 | 同级 | APK 或 AAB 单通道 | APK only | molt 共用 DSL 按项目类型分流；AAR 支持 single+merge，JAR 通道 1.5.0 新增 |
@@ -48,7 +48,7 @@
 分维度归类（沿用此前核实的口径）：
 
 - **接近同级**：标识符 / 组件 / View / Kotlin Metadata 改名；资源 arsc / 名字 / styleable / style
-- **略弱**：字符串与资产加密（主密钥不在 dex，但每类 key 与解密器仍在 dex；per-site 默认关；类内同明文仍同密文）；CFF 深度（class 文件层 CFF 已生产化；DEX 层平坦化暂停、未暴露）
+- **略弱**：字符串与资产加密（主密钥不在 dex，但每类 key 与解密器仍在 dex；per-site 默认关；类内同明文仍同密文）；CFF 深度（class 文件层 CFF 已生产化；DEX 层 flatten 有内部 D1 安全切片，真实工程 APK ART 验证通过但保守准入、覆盖仍低且未发布）
 - **明显弱于 DexGuard**：全量 CFF、类加密、VMP、native、RASP
 - **molt 明确领先**：可验证性、AGP 版本矩阵、四通道（AAB/APK/AAR/JAR）、Kotlin Metadata 改名
 - **不做（定位外）**：VMP / code virtualization / 反调试 / RASP / `.so` 运行时解密
@@ -72,7 +72,8 @@
 - 字符串加密现在**与开源同赛道持平**（per-class key + ChaCha20 + ConstantValue + 可选 per-site），
   仍**明显弱于 DexGuard 的白盒方案**；per-site 默认关，抗动态分析仍有限。
 - 控制流的差距主要来自**旧默认值**，不是缺能力。把三个默认值修掉之后，class 层 CFF
-  的覆盖面已经接近"能用了"；DEX 层 flatten 已暂停，不计入当前能力。
+  的覆盖面已经接近"能用了"；DEX 层 flatten 的 D1 安全切片已在真实工程 APK 上通过全类 ART
+  验证，但保守准入覆盖仍低，不计入已发布能力。
 - 与商业 L3（DexGuard / 国内加固）的本质差距**没变**：VMP、native、RASP 仍然不做。
 
 ### 为什么"可验证性"是真正的差异化
@@ -156,7 +157,7 @@ DoKit 用 `getIdentifier(名字)` 找工具面板条目，资源名被改名后 
 | `static final String` | ConstantValue 通道在 class 层落地，真机验过 | `4ec5fc4` / `bad1787` |
 | 字符串自检 | 清单 `sv:`/`cv:` 标记 + `leakGate` 三态 + 报告/evidence 复用（APK/AAB/AAR/JAR）；真实泄漏/空清单夹具 | 同上 / ACCEPTANCE §1.3.1 |
 | 启动开销 | 实测：`d()` 1.3–2.6µs/次（不同真机）；4 个 ConstantValue 的 `<clinit>` ≈10µs | `fogbench` 日志 / RESEARCH §6.7 |
-| CFF | class 层是生产路径；dex 层 flatten 暂停（需要 verifier 级类型/生命周期分析） | `docs/RESEARCH.zh-CN.md` §8 |
+| CFF | class 层是生产路径；dex 层 flatten 有内部 D1 安全切片（真实工程 APK ART 验证通过、覆盖保守、未发布） | [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md) |
 | 真机验收 | 进 push/PR CI（api 36）；tag / nightly 仍 30+36 | `.github/workflows/feature-probe.yml` |
 | R4 / D1 | 测量工具就位（清单 `cnt:` 行 + `scripts/dedup-cost.py`），真实工程数据未到 | 工单 R4 / D1 |
 
