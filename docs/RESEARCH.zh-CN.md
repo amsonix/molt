@@ -510,7 +510,7 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 - **alias/trampoline 等价路径**替代死分支（L1 抗 DSE）——§9.2；未做。
 - **switch key 随机化 + padding**——§9.2；未做。
 - **FLT 默认启用**——已实现、opt-in；需寄存器配额/活跃性分析。
-- **DEX 层 flatten**——已有 D1 安全切片与 D2 覆盖（普通 throw + try/catch + Android 框架/基础类层次 + 已解析引用混用；共享 dispatcher + ART 类型准入；真实工程 full-feature APK 通过冷启动与全类 ART 验证，当前安全口径 75,107：共享 dispatcher 42,366 + 后继集合分组回退 32,741，分组保持目标块的前驱类型集合）；精确常量/活跃性、switch/monitor 形态与更多 API 版本验证仍待做。见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)。
+- **DEX 层 flatten**——已有 D1 安全切片与 D2 覆盖（普通 throw + try/catch + monitor + Android 框架/基础类层次 + 已解析引用混用；共享 dispatcher + ART 类型准入；真实工程 full-feature APK 通过冷启动与全类 ART 验证，当前安全口径 79,726：共享 dispatcher 42,984 + 后继集合分组回退 36,742，分组保持目标块的前驱类型集合）；精确常量/活跃性、switch 形态与更多 API 版本验证仍待做。见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)。
 
 **待定 / 低优先**
 - per-replica（3–10 副本，D1，需 R4 数据）、3SAT 不透明常量（判断大概率不选）。
