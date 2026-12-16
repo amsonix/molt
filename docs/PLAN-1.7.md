@@ -28,7 +28,7 @@
 
 ## 2. 1.7.0 主轴：DEX 层 flatten
 
-详细设计见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)；D0 真实工程基线已采集（282,592 attempted / 3,969 flattened / 106,888 mixed-register-kinds 跳过），见设计文档 §9。D1 安全切片与 D2/D2L/D2M/D2N/D2O/D2R 覆盖已完成真实工程 full-feature APK 的冷启动/首屏运行和全类 ART 验证（282,592 attempted / **83,118 flattened**：共享 dispatcher 45,607 + 后继集合分组回退 37,511；D1 时为 4,576，D2A throw 时为 4,695，框架类层次后为 12,747，家族守卫收窄后为 27,191，放开已解析未初始化引用后为 28,897，基础类层次修复后为 38,482，try/catch 首版为 41,140，try/catch handler 修复后为 42,366，D2L 后为 75,107，D2M 后为 79,726，D2N 后为 81,027，D2O 后为 81,189），见设计文档 §10。D2 已支持普通 `throw`、try/catch（保留异常表，handler 可省略未使用的 `move-exception`）、monitor、packed/sparse switch（保留直接 case 边，case 目标为 GOTO 的 15 个方法跳过；switch-only 方法降级为 if-eq 链）、fill-array-data、细分 `type-conflict`，从 Android boot classpath 补入完整框架类层次（6,230 个类头，基础类也改用 Android 类头），类型族守卫仅对引用 float 字段/数组的方法保留；已解析的普通/未初始化引用混用交由逐指令比较。D2K 把 type-analysis 拆成 read-conflict/read-type 等子桶；D2L 在共享 dispatcher 被类型验证以 `type-conflict:type-analysis*` 拒绝后，按源块后继集合分组重试，保持目标块的前驱类型集合；D2M 放开 monitor，依赖保留的异常表维持进出/异常释放；D2N 保留 switch 与 payload，寄存器扩容时重建 selector 与元素目标；D2O 保留 fill-array-data/ArrayPayload；D2R 对 switch-only 方法降级并复用 dispatcher。当前 type-conflict 18,906：constant-precision 10,540 / read-conflict 5,505 / family-mix 1,841 / reference-mix 530 / base-conflict 239 / register-shape 141 / read-type-ref 92 / read-type-int 16 / read-type-other 2。中间构建曾达到 2.4–4 万但被 ART 判定不安全，且有一次通过 ART verify 的构建因 dispatcher 入口标签错误在启动时 ANR（已修复）。D2J 的类型精度放宽（42,999 候选）被 ART 精确常量规则拒绝并已回退。精确常量/活跃性、登录/支付成功状态（需外网与完整 Play，2026-12-18 后复验）仍待补；stress corpus 已补；用户已手工访问登录、付费、播放路径；第二台 OnePlus Play 不完整，不能购买或三方登录；AAB universal/split APK、Pixel 4、OnePlus Android 16 真机与 API 37.1 / 16KB 模拟器均已完成。
+详细设计见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)；D0 真实工程基线已采集（282,592 attempted / 3,969 flattened / 106,888 mixed-register-kinds 跳过），见设计文档 §9。D1 安全切片与 D2/D2L/D2M/D2N/D2O/D2R 覆盖已完成真实工程 full-feature APK 的冷启动/首屏运行和全类 ART 验证（282,591 attempted / **83,249 flattened**：共享 dispatcher 45,607 + 后继集合分组回退 37,642；D1 时为 4,576，D2A throw 时为 4,695，框架类层次后为 12,747，家族守卫收窄后为 27,191，放开已解析未初始化引用后为 28,897，基础类层次修复后为 38,482，try/catch 首版为 41,140，try/catch handler 修复后为 42,366，D2L 后为 75,107，D2M 后为 79,726，D2N 后为 81,027，D2O 后为 81,189），见设计文档 §10。D2 已支持普通 `throw`、try/catch（保留异常表，handler 可省略未使用的 `move-exception`）、monitor、packed/sparse switch（保留直接 case 边，case 目标为 GOTO 的 15 个方法跳过；switch-only 方法降级为 if-eq 链）、fill-array-data、细分 `type-conflict`，从 Android boot classpath 补入完整框架类层次（6,230 个类头，基础类也改用 Android 类头），类型族守卫仅对引用 float 字段/数组的方法保留；已解析的普通/未初始化引用混用交由逐指令比较。D2K 把 type-analysis 拆成 read-conflict/read-type 等子桶；D2L 在共享 dispatcher 被类型验证以 `type-conflict:type-analysis*` 拒绝后，按源块后继集合分组重试，保持目标块的前驱类型集合；D2M 放开 monitor，依赖保留的异常表维持进出/异常释放；D2N 保留 switch 与 payload，寄存器扩容时重建 selector 与元素目标；D2O 保留 fill-array-data/ArrayPayload；D2R 对 switch-only 方法降级并复用 dispatcher；D3F 把 dispatcher 改为 packed/sparse switch（类型验证拒绝时 if 链 fallback），共享 45,607 不变、分区 37,511→37,642。当前 type-conflict 18,818：constant-precision 10,548 / read-conflict 5,408 / family-mix 1,845 / reference-mix 530 / base-conflict 240 / register-shape 137 / read-type-ref 91 / read-type-int 17 / read-type-other 2。中间构建曾达到 2.4–4 万但被 ART 判定不安全，且有一次通过 ART verify 的构建因 dispatcher 入口标签错误在启动时 ANR（已修复）。D2J 的类型精度放宽（42,999 候选）被 ART 精确常量规则拒绝并已回退。精确常量/活跃性、dispatcher state 编码、登录/支付成功状态（需外网与完整 Play，2026-12-18 后复验）仍待补；stress corpus 已补；用户已手工访问登录、付费、播放路径；第二台 OnePlus Play 不完整，不能购买或三方登录；D2R 的 AAB universal/split、Pixel 4、OnePlus Android 16 真机与 API 37.1 / 16KB 模拟器均已完成；D3F 本轮在 Pixel 4 完成 AAB universal 安装、全类 ART verify 与首页启动，split/OnePlus/API37 未重跑。
 
 ### 2.1 当前状态
 
@@ -40,7 +40,7 @@
   - dexlib2 不能完全复刻 ART 精确常量与 32 位 float 字段/数组读取；不可解析引用与常量/非恒定混用保留保守准入，类型族守卫仅对 float 字段/数组方法保留；框架/基础类层次已由 boot classpath 补齐，已解析的未初始化引用也交给逐指令比较；
   - 普通 `throw` 支持；try/catch 保留异常表、handler 作为额外入口块，允许 R8 省略未使用的 `move-exception`；handler 首指令为无条件 GOTO 的 1 个真实方法仍保守跳过；monitor 已按普通可抛错指令支持；packed/sparse switch 保留原指令与 payload、case 边为直接边，case 目标为 GOTO/共享 payload 时跳过；fill-array-data/ArrayPayload 作为普通直线指令保留；失败则回退；`type-conflict` 细分进入构建日志；
   - 从 AGP boot classpath 建框架类层次（含基础类），完整可解析的引用类型混用交由逐指令验证；
-  - 已解析的未初始化引用不再整方法跳过；类型族守卫仅对引用 float 字段/数组的方法保留，其余类型族混用交给逐指令比较（当前 83,118 个方法，其中 37,511 为分区派发回退）；
+  - 已解析的未初始化引用不再整方法跳过；类型族守卫仅对引用 float 字段/数组的方法保留，其余类型族混用交给逐指令比较（当前 83,249 个方法，其中 37,642 为分区派发回退）；
   - 真实工程 APK 冷启动/首屏与全类 ART verify 通过；AAB universal 和 split APK 在 Pixel 4 安装/启动/全类 verify 通过，在 OnePlus / Android 16 真机完成 split 覆盖安装、启动、guest 底部页面 smoke 和全类 ART verify，并在 API 37.1 / arm64 / 16KB 模拟器完成安装、启动和全类 ART verify；
   - 2026-12-16 类型精度首次尝试（D2J）把整数常量类别按整数族放宽，候选成功数 42,366→42,999，
     但真实启动被 ART 精确常量/Boolean 规则拒绝（Imprecise Constant: 127 vs boolean return）；
@@ -59,6 +59,7 @@
     正式 dispatcher/类型验证；2,009 个原 no-dispatch 方法进入该路径，1,929 个成功。安全口径
     达到 83,118（共享 45,607 + 分区派发 37,511）；sample 的 16-case switch-only 夹具通过。
   - `dexPerturb` 实现已移除；deprecated `enabled`/`intensity` 保留为 no-op 并告警，sample 构建已验证；P1-4 完成。
+  - D3 dispatcher 已改为 packed/sparse switch（按 payload code-unit 成本选择），默认路径显式自环；switch 候选被类型验证拒绝时用同 group if 链重试。D3 无 fallback 时真实工程 282,592 attempted / 80,406 success / 34,799 partitioned（共享 45,607 不变，仅分区损失 2,712）；D3F 加 fallback 后 282,591 / **83,249** / 37,642（比 D2R +131），type-conflict 18,818。sample D3F：45 attempts / 17 success / 4 partitioned；DEX 中 flatten-on 26 packed + 13 sparse switch（off 3 packed + 0 sparse）；24 项 StressProbe 差分在 Pixel 4 一致。真实工程 AAB 构建 6m19s；Pixel 4 安装 D3F universal APK 后全类 ART verify 通过、冷启动 955ms 到首页 feed、无 FATAL/VerifyError/ANR。D3F 未重跑 split/OnePlus/API37；D3 的真实工程 DEX 中 packed/sparse switch 指令从 D2R 的 4,054/672 增至 149,973/28,006（counts 含原方法自带 switch）。
   - `StressProbe` stress corpus 已加入 sample：24 个结果标签，`scripts/flatten-stress.sh` 做关闭/开启 flatten 的差分；Pixel 4 与 API 37.1/16KB 模拟器均为 24 项一致（SHA-256 `5b4753b6…8c63`），stress-on 全类 ART verify 通过；sample flatten-on 45 attempts / 17 success / 4 partitioned。新增 too-large、too-many-blocks、invalid-register 拒绝单测。第二台 OnePlus 在 stress 运行时未连接；fixture 源码已放到公开目录 `fixtures/dex-flatten-stress/`，sample 作为 host。
   - DEX flatten 产品化：已暴露 `dexControlFlow.flatten`（默认 false，必须 `enabled=true`；内部属性
     `molt.dexControlFlow.flatten` 保留为覆盖）。sample 分别用 `-PflattenDsl` 和内部属性构建，
@@ -71,8 +72,8 @@
 - 但它仍是原型：
   - DEX flatten 已通过 `dexControlFlow.flatten` DSL 暴露但默认关闭；需 `enabled=true`，失败逐方法回退；
   - 跳过 no-dispatch-target 4,696、构造器，以及 switch-goto-target 15 等边界；try/catch、monitor、switch、fill-array-data 已支持常规形态；switch-only 方法多数已降级成功，剩余 76 个不满足预处理；无分支 fill-array 方法仍落在 single-block；
-  - 保守准入仍产生 type-conflict 18,906（constant-precision 10,540、read-conflict 5,505、family-mix 1,841、reference-mix 530 等）；精确常量/活跃性与剩余 read-conflict 是下一批覆盖恢复项；
-  - dispatch 是 if 链而不是 packed-sparse switch；
+  - 保守准入仍产生 type-conflict 18,818（constant-precision 10,548、read-conflict 5,408、family-mix 1,845、reference-mix 530 等）；精确常量/活跃性与剩余 read-conflict 是下一批覆盖恢复项；
+  - dispatcher 主路径已改为 packed/sparse switch，类型验证拒绝时回退 if 链；state 随机化/编码、行号规则仍待补；
   - 自动化未执行登录/付费/播放；用户手工访问了两台真机的相关路径。播放有媒体日志和观看历史证据；登录/支付未看到成功状态（两台仍是 Guest，Pixel 4 Billing 查询返回 12/6）。当前网络无法访问登录/购买所需外网，第二台 OnePlus Play 不完整，无法购买或三方登录；成功验证需 2026-12-18 在完整 Play + 外网环境复验。验证期间清过 logcat，更早记录可能丢失。D2O 的 guest 状态已 smoke 访问首页/Shorts/会员付费墙/AI Stories/My List/Profile 与顶部分类页，D2R 在 OnePlus / Android 16 真机上验证了启动到首页、AAB universal/split、底部页面 smoke 与全类 ART；
   - `DexControlFlowFlattenerTest` 更多是“不能乱动”的安全网，语义/形态覆盖不足。
 - 已知根因：共享 dispatcher 使所有块互为可能前驱，ART verifier 会在 label 处合并寄存器类型；narrow/wide/ref 甚至不同引用类型合并成 Conflict 后即 `VerifyError`。首次真机失败就是生成的 ChaCha helper 上这个形态。
@@ -219,7 +220,7 @@
 
 - 1.6.0 已明确标为 legacy；1.7.0 已移除实现代码/注入链路，只保留 deprecated 的 `dexPerturb` 开关（`enabled` 和 `intensity`）；启用时输出无效果告警，不改变产物。
 - 这是 1.7.0 的 breaking change（行为不再存在），已写入 CHANGELOG。
-- 验证：删除 DexPerturber 及其 DEX/AAR class 注入路径与单测；兼容开关保留。单测 493 通过；sample 构建输出兼容告警，flatprobe/flatsem 仍通过；F21-dex-perturb feature probe 断言告警并通过。
+- 验证：删除 DexPerturber 及其 DEX/AAR class 注入路径与单测；兼容开关保留。单测 494 通过；sample 构建输出兼容告警，flatprobe/flatsem 仍通过；F21-dex-perturb feature probe 断言告警并通过。
 
 ## 5. P2 / 明确不做
 

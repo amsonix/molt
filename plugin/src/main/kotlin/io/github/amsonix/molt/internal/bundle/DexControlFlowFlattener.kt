@@ -3,6 +3,7 @@ package io.github.amsonix.molt.internal.bundle
 import org.jf.dexlib2.Opcode
 import org.jf.dexlib2.builder.Label
 import org.jf.dexlib2.builder.MethodLocation
+import org.jf.dexlib2.builder.SwitchLabelElement
 import org.jf.dexlib2.builder.MutableMethodImplementation
 import org.jf.dexlib2.builder.BuilderInstruction
 import org.jf.dexlib2.builder.instruction.BuilderInstruction10t
@@ -10,6 +11,8 @@ import org.jf.dexlib2.builder.instruction.BuilderInstruction10x
 import org.jf.dexlib2.builder.instruction.BuilderInstruction11x
 import org.jf.dexlib2.builder.instruction.BuilderInstruction21t
 import org.jf.dexlib2.builder.instruction.BuilderInstruction31t
+import org.jf.dexlib2.builder.instruction.BuilderPackedSwitchPayload
+import org.jf.dexlib2.builder.instruction.BuilderSparseSwitchPayload
 import org.jf.dexlib2.iface.ExceptionHandler
 import org.jf.dexlib2.iface.Method
 import org.jf.dexlib2.iface.MethodImplementation
@@ -40,12 +43,12 @@ import org.jf.dexlib2.builder.instruction.BuilderInstruction22t
  * 与 class 层的 [io.github.amsonix.molt.internal.cff.CffClassTransformer] 目标相同，但作用在
  * **R8 之后**才成型的指令上：class 阶段已经看不见的形态（内联展开、合成方法）只能在这里处理。
  *
- * 形态：每块前面有 `const state, k`，块尾 `goto dispatch`；当前 dispatch 是状态比较链
- * （外层计划改为 packed/sparse switch，见 docs/design/DEX-FLATTEN.md）。条件跳转拆成
- * taken / fall 两条 state 赋值；dispatcher 只为真实分支目标块生成检查，避免入口块
- * 通过 state 0 成为回边。若共享 dispatcher 被类型验证拒绝，则按源块的后继块集合分组
- * 重试：同组源块都原本指向组内所有目标，因此分组不会新增前驱类型合并，但会牺牲全局
- * 共享 dispatcher 的强度。
+ * 形态：每块前面有 `const state, k`，块尾 `goto dispatch`；dispatch 使用 packed/sparse
+ * switch 按状态分派，switch 默认路径进入一个自环，避免非法 state 误入目标块。条件跳转拆成
+ * taken / fall 两条 state 赋值；dispatcher 只为真实分支目标块生成条目，避免入口块通过
+ * state 0 成为回边。若 switch 候选被类型验证拒绝，则先用同一 group 的 if 链重试；若共享
+ * dispatcher 被拒绝，再按源块的后继块集合分组重试：同组源块都原本指向组内所有目标，
+ * 因此分组不会新增前驱类型合并，但会牺牲全局共享 dispatcher 的强度。
  *
  * **寄存器**：`MutableMethodImplementation.getRegisterCount()` 只读。优先用未被任何指令
  * 引用且不在方法参数区的本地寄存器（wide 高半也按引用处理）；不足时由
@@ -398,16 +401,24 @@ internal object DexControlFlowFlattener {
         verifier: DexFlattenTypeVerifier?,
         partitioned: Boolean,
     ): SafeFlattenResult {
-        var originalIndexMap: IntArray? = null
-        flattenCore(
-            impl,
-            config,
-            forcedRegisters = null,
-            parameterRegisterCount = parameterRegisterCount,
-            partitioned = partitioned,
-        ) { originalIndexMap = it }?.let { result ->
-            return verifyCandidate(method, impl, result, originalIndexMap, verifier, registerOffset = 0)
+        fun run(kind: DispatcherKind, input: MethodImplementation, forced: Pair<Int, Int>?, registerOffset: Int): SafeFlattenResult? {
+            var originalIndexMap: IntArray? = null
+            val result = flattenCore(
+                input,
+                config,
+                forcedRegisters = forced,
+                parameterRegisterCount = parameterRegisterCount,
+                partitioned = partitioned,
+                dispatcherKind = kind,
+            ) { originalIndexMap = it } ?: return null
+            return verifyCandidate(method, impl, result, originalIndexMap, verifier, registerOffset)
         }
+        fun runWithFallback(input: MethodImplementation, forced: Pair<Int, Int>?, registerOffset: Int): SafeFlattenResult? {
+            val switched = run(DispatcherKind.SWITCH, input, forced, registerOffset) ?: return null
+            if (!shouldRetryWithIfChain(switched)) return switched
+            return run(DispatcherKind.IF_CHAIN, input, forced, registerOffset) ?: switched
+        }
+        runWithFallback(impl, null, 0)?.let { return it }
         val widened = DexRegisterRemapper.widen(impl, 2)
         if (widened != null) {
             // DexRegisterRemapper shifts registers only; instruction widths stay the
@@ -421,19 +432,21 @@ internal object DexControlFlowFlattener {
                 }
                 TryBlockPreservingImplementation(widened, impl.tryBlocks)
             }
-            var widenedIndexMap: IntArray? = null
             val registerOffset = widened.registerCount - impl.registerCount
-            flattenCore(
-                widenedInput,
-                config,
-                forcedRegisters = 0 to 1,
-                parameterRegisterCount = parameterRegisterCount,
-                partitioned = partitioned,
-            ) { widenedIndexMap = it }?.let { result ->
-                return verifyCandidate(method, impl, result, widenedIndexMap, verifier, registerOffset)
-            }
+            runWithFallback(widenedInput, 0 to 1, registerOffset)?.let { return it }
         }
         return SafeFlattenResult.Failed("no-free-register")
+    }
+
+    /**
+     * Switch is the primary dispatcher. If the type verifier rejects only the switch-shaped
+     * candidate, retry the same method with the legacy if-chain dispatcher so switch does not
+     * reduce coverage. Non-type-verification skips/failures are not retried.
+     */
+    private fun shouldRetryWithIfChain(result: SafeFlattenResult): Boolean {
+        if (result !is SafeFlattenResult.Ok || result.blocks != 0) return false
+        val reason = result.skipReason ?: return false
+        return reason.startsWith("type-conflict:") || reason == "type-analysis-failed"
     }
 
     /**
@@ -511,6 +524,7 @@ internal object DexControlFlowFlattener {
         forcedRegisters: Pair<Int, Int>?,
         parameterRegisterCount: Int,
         partitioned: Boolean,
+        dispatcherKind: DispatcherKind,
         onCandidate: ((IntArray) -> Unit)? = null,
     ): SafeFlattenResult? {
         val instructions = impl.instructions.toList()
@@ -643,38 +657,96 @@ internal object DexControlFlowFlattener {
             branchTargets.keys.forEach { groupIndexByBranch[it] = 0 }
         }
 
-        // 2) 追加 dispatch：每个 group 一组 if 链，把 state 分派到目标块。
-        //    先把指令加进去，再回头把 if 的跳转目标修正为"下一个检查"。
+        // 2) 追加 dispatch。主路径用 packed/sparse switch；类型验证拒绝时由 attemptFlatten
+        //    用同一 group 的 if 链重试（type-conflict fallback）。switch 的默认路径进入自环，
+        //    目标先指向临时 goto，完成分支改写后再修到最终块入口。
         val placeholderLabel = mmi.newLabelForIndex(0)
-        val groupStartIndices = mutableListOf<Int>()
-        val groupCheckIndices = mutableListOf<List<Int>>()
+        val groupEntryLabels = mutableListOf<Label>()
         val groupTargetGotos = mutableListOf<List<Pair<Int, MethodLocation>>>()
-        groupTargets.forEach { targets ->
-            groupStartIndices += mmi.instructions.size
-            val checkIndices = mutableListOf<Int>()
-            val targetGotos = mutableListOf<Pair<Int, MethodLocation>>()
-            for (id in targets) {
-                checkIndices += mmi.instructions.size
-                mmi.addInstruction(BuilderInstruction21s(Opcode.CONST_16, secondRegister, id))
-                // 占位目标：稍后替换成真正的下一个检查 label。
-                mmi.addInstruction(BuilderInstruction22t(Opcode.IF_NE, stateRegister, secondRegister, placeholderLabel))
-                val dispatchGoto = BuilderInstruction10t(Opcode.GOTO, placeholderLabel)
-                mmi.addInstruction(dispatchGoto)
-                // Store the location, not the instruction object: dexlib2 may widen/replace a
-                // branch instruction when fixInstructions() runs, leaving the old object detached.
-                targetGotos += id to dispatchGoto.location
+        if (dispatcherKind == DispatcherKind.IF_CHAIN) {
+            // Legacy safety path: one state-comparison chain per group.
+            val groupStartIndices = mutableListOf<Int>()
+            val groupCheckIndices = mutableListOf<List<Int>>()
+            groupTargets.forEach { targets ->
+                groupStartIndices += mmi.instructions.size
+                val checkIndices = mutableListOf<Int>()
+                val targetGotos = mutableListOf<Pair<Int, MethodLocation>>()
+                for (id in targets) {
+                    checkIndices += mmi.instructions.size
+                    mmi.addInstruction(BuilderInstruction21s(Opcode.CONST_16, secondRegister, id))
+                    mmi.addInstruction(BuilderInstruction22t(Opcode.IF_NE, stateRegister, secondRegister, placeholderLabel))
+                    val dispatchGoto = BuilderInstruction10t(Opcode.GOTO, placeholderLabel)
+                    mmi.addInstruction(dispatchGoto)
+                    targetGotos += id to dispatchGoto.location
+                }
+                groupCheckIndices += checkIndices
+                groupTargetGotos += targetGotos
             }
-            groupCheckIndices += checkIndices
-            groupTargetGotos += targetGotos
-        }
-        val groupEntryLabels = groupStartIndices.map { mmi.newLabelForIndex(it) }
-        groupCheckIndices.forEach { checkIndices ->
-            checkIndices.forEachIndexed { i, checkIndex ->
-                val next = if (i + 1 < checkIndices.size) checkIndices[i + 1] else checkIndex
-                mmi.replaceInstruction(
-                    checkIndex + 1,
-                    BuilderInstruction22t(Opcode.IF_NE, stateRegister, secondRegister, mmi.newLabelForIndex(next)),
+            groupEntryLabels += groupStartIndices.map { mmi.newLabelForIndex(it) }
+            groupCheckIndices.forEach { checkIndices ->
+                checkIndices.forEachIndexed { i, checkIndex ->
+                    val next = if (i + 1 < checkIndices.size) checkIndices[i + 1] else checkIndex
+                    mmi.replaceInstruction(
+                        checkIndex + 1,
+                        BuilderInstruction22t(Opcode.IF_NE, stateRegister, secondRegister, mmi.newLabelForIndex(next)),
+                    )
+                }
+            }
+        } else {
+            groupTargets.forEach { targets ->
+                // 先按插入 switch 后的最终布局计算 payload 对齐；switch 3 code units，
+                // 默认路径 1，随后是每个目标的临时 goto。
+                val startAddress = mmi.instructions.sumOf { it.codeUnits }
+                val groupStartIndex = mmi.instructions.size
+                val basePayloadAddress = startAddress + 3 + 1 + targets.size
+                val defaultPlaceholder = BuilderInstruction10x(Opcode.NOP)
+                mmi.addInstruction(defaultPlaceholder)
+                val defaultLabel = mmi.newLabelForIndex(defaultPlaceholder.location.index)
+                val targetGotos = mutableListOf<Pair<Int, MethodLocation>>()
+                val targetLabels = mutableListOf<Pair<Int, Label>>()
+                for (id in targets) {
+                    val goto = BuilderInstruction10t(Opcode.GOTO, placeholderLabel)
+                    mmi.addInstruction(goto)
+                    targetGotos += id to goto.location
+                    targetLabels += id to mmi.newLabelForIndex(goto.location.index)
+                }
+                if (basePayloadAddress % 2 != 0) {
+                    mmi.addInstruction(BuilderInstruction10x(Opcode.NOP))
+                }
+                val payloadPlaceholder = BuilderInstruction10x(Opcode.NOP)
+                mmi.addInstruction(payloadPlaceholder)
+                val payloadIndex = payloadPlaceholder.location.index
+                val payloadLabel = mmi.newLabelForIndex(payloadIndex)
+
+                val first = targets.first()
+                val range = targets.last() - first + 1
+                // Budget-neutral choice: compare final payload code units. Packed is denser when
+                // target ids are dense; sparse avoids emitting a huge hole table for one-far-target groups.
+                val usePacked = 4 + 2 * range <= 2 + 4 * targets.size
+                if (usePacked) {
+                    val labels = MutableList<Label>(range) { defaultLabel }
+                    targetLabels.forEach { (id, label) -> labels[id - first] = label }
+                    mmi.replaceInstruction(payloadIndex, BuilderPackedSwitchPayload(first, labels))
+                } else {
+                    mmi.replaceInstruction(
+                        payloadIndex,
+                        BuilderSparseSwitchPayload(targetLabels.map { (id, label) -> SwitchLabelElement(id, label) }),
+                    )
+                }
+                val switch = BuilderInstruction31t(
+                    if (usePacked) Opcode.PACKED_SWITCH else Opcode.SPARSE_SWITCH,
+                    stateRegister,
+                    payloadLabel,
                 )
+                mmi.addInstruction(groupStartIndex, switch)
+                val groupLabel = mmi.newLabelForIndex(groupStartIndex)
+                // 不匹配的 state 回到本 group 的 switch，形成显式自环而不是误入目标块。
+                mmi.replaceInstruction(
+                    defaultPlaceholder.location.index,
+                    BuilderInstruction10t(Opcode.GOTO, groupLabel),
+                )
+                groupEntryLabels += groupLabel
+                groupTargetGotos += targetGotos
             }
         }
 
@@ -759,6 +831,8 @@ internal object DexControlFlowFlattener {
     }
 
     private data class BranchTargets(val taken: Int, val fall: Int?)
+
+    private enum class DispatcherKind { SWITCH, IF_CHAIN }
 
     private val GOTO_OPCODES = setOf(Opcode.GOTO, Opcode.GOTO_16, Opcode.GOTO_32)
     private val SWITCH_OPCODES = setOf(Opcode.PACKED_SWITCH, Opcode.SPARSE_SWITCH)

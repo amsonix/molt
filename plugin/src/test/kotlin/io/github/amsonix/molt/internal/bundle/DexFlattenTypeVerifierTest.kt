@@ -10,6 +10,7 @@ import org.jf.dexlib2.dexbacked.DexBackedDexFile
 import org.jf.dexlib2.iface.Method
 import org.jf.dexlib2.iface.MethodImplementation
 import org.jf.dexlib2.iface.instruction.Instruction
+import org.jf.dexlib2.iface.instruction.SwitchPayload
 import org.jf.dexlib2.iface.instruction.NarrowLiteralInstruction
 import org.jf.dexlib2.iface.instruction.OffsetInstruction
 import org.jf.dexlib2.iface.instruction.OneRegisterInstruction
@@ -244,11 +245,13 @@ class DexFlattenTypeVerifierTest {
         assertTrue("switch-only method should flatten: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
         val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
         assertTrue("switch-only method should have blocks", ok.blocks > 0)
+        val switches = ok.implementation.instructions.filter {
+            it.opcode == Opcode.PACKED_SWITCH || it.opcode == Opcode.SPARSE_SWITCH
+        }
+        assertTrue("flattened method should have a switch dispatcher", switches.isNotEmpty())
         assertTrue(
-            "switch should be lowered to if-eq chains",
-            ok.implementation.instructions.none {
-                it.opcode == Opcode.PACKED_SWITCH || it.opcode == Opcode.SPARSE_SWITCH
-            },
+            "the original switch selector (v1) must be lowered, not kept as a dispatcher input",
+            switches.none { (it as OneRegisterInstruction).registerA == 1 },
         )
     }
 
@@ -884,6 +887,16 @@ class DexFlattenTypeVerifierTest {
                 Opcode.GOTO -> {
                     val offset = (instruction as OffsetInstruction).codeOffset
                     indexOfAddress.getValue(addressOf[index] + offset)
+                }
+                Opcode.PACKED_SWITCH, Opcode.SPARSE_SWITCH -> {
+                    val register = (instruction as OneRegisterInstruction).registerA
+                    val payload = instructions[indexOfAddress.getValue(addressOf[index] + (instruction as OffsetInstruction).codeOffset)] as SwitchPayload
+                    val element = payload.switchElements.firstOrNull { it.key == registers[register] }
+                    if (element != null) {
+                        indexOfAddress.getValue(addressOf[index] + element.offset)
+                    } else {
+                        index + 1
+                    }
                 }
                 Opcode.RETURN -> return registers[(instruction as OneRegisterInstruction).registerA]
                 else -> error("unsupported opcode in test fixture: ${instruction.opcode}")

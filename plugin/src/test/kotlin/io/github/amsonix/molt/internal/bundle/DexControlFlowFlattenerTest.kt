@@ -4,6 +4,7 @@ import org.jf.dexlib2.AccessFlags
 import org.jf.dexlib2.Opcode
 import org.jf.dexlib2.iface.Method
 import org.jf.dexlib2.iface.instruction.Instruction
+import org.jf.dexlib2.iface.instruction.SwitchPayload
 import org.jf.dexlib2.iface.instruction.NarrowLiteralInstruction
 import org.jf.dexlib2.iface.instruction.OffsetInstruction
 import org.jf.dexlib2.iface.instruction.OneRegisterInstruction
@@ -389,6 +390,16 @@ class DexControlFlowFlattenerTest {
                     val offset = (instruction as OffsetInstruction).codeOffset
                     indexOfAddress.getValue(addressOf[index] + offset)
                 }
+                Opcode.PACKED_SWITCH, Opcode.SPARSE_SWITCH -> {
+                    val register = (instruction as OneRegisterInstruction).registerA
+                    val payload = instructions[indexOfAddress.getValue(addressOf[index] + (instruction as OffsetInstruction).codeOffset)] as SwitchPayload
+                    val element = payload.switchElements.firstOrNull { it.key == registers[register] }
+                    if (element != null) {
+                        indexOfAddress.getValue(addressOf[index] + element.offset)
+                    } else {
+                        index + 1
+                    }
+                }
                 Opcode.RETURN -> return registers[(instruction as OneRegisterInstruction).registerA]
                 else -> error("unsupported opcode in test fixture: ${instruction.opcode}")
             }
@@ -484,6 +495,39 @@ class DexControlFlowFlattenerTest {
             "expected Invalid register failure, got $result",
             (result as DexControlFlowFlattener.SafeFlattenResult.Failed).reason.contains("Invalid register"),
         )
+    }
+
+    @Test
+    fun dispatcherUsesSwitchPayload() {
+        val m = intMethod(
+            listOf(
+                ImmutableInstruction11n(Opcode.CONST_4, 0, 0),
+                ImmutableInstruction21t(Opcode.IF_EQZ, 1, 4),
+                ImmutableInstruction11n(Opcode.CONST_4, 0, 1),
+                ImmutableInstruction10t(Opcode.GOTO, 2),
+                ImmutableInstruction10t(Opcode.GOTO, 1),
+                ImmutableInstruction11x(Opcode.RETURN, 0),
+            ),
+        )
+
+        val result = flatten(m)
+
+        assertTrue("should flatten: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        val instructions = ok.implementation.instructions.toList()
+        assertTrue(
+            "dispatcher should use packed/sparse switch",
+            instructions.any { it.opcode == Opcode.PACKED_SWITCH || it.opcode == Opcode.SPARSE_SWITCH },
+        )
+        assertTrue(
+            "switch dispatcher must have a payload",
+            instructions.any {
+                it.opcode == Opcode.PACKED_SWITCH_PAYLOAD || it.opcode == Opcode.SPARSE_SWITCH_PAYLOAD
+            },
+        )
+        assertTrue("switch dispatcher candidate must serialize", serialize(m, ok.implementation) > 0)
+        assertEquals(0, executeInt(m, ok.implementation, 0))
+        assertEquals(1, executeInt(m, ok.implementation, 1))
     }
 
     private fun serialize(method: Method, implementation: org.jf.dexlib2.iface.MethodImplementation): Int {

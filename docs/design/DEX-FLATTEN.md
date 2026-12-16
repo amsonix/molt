@@ -123,8 +123,8 @@ float 字段/数组读取**不等价，因此当前生产路径仍叠加准入�
 寄存器避开方法参数和 wide 高半；dispatcher 只检查确实被原始分支引用的块（入口块 0 仅在原始分支
 指向它时加入）。改写完成后还必须把 dispatcher 的入口标签重绑定到最终块入口（GOTO 起始块要指向
 新插入的 state 赋值），并用 `MethodLocation` 而不是旧指令对象追踪被 dexlib2 自动加宽的分支。
-当前构建在真实工程上同时通过了全类 ART verify 和冷启动/首屏运行，安全口径为 83,118 个方法
-（共享 dispatcher 45,607 + 后继集合分组回退 37,511；D1 为 4,576，D2A 为 4,695，框架类层次
+当前构建在真实工程上同时通过了全类 ART verify 和冷启动/首屏运行，安全口径为 83,249 个方法
+（共享 dispatcher 45,607 + 后继集合分组回退 37,642；D1 为 4,576，D2A 为 4,695，框架类层次
 后为 12,747，try/catch 首版为 41,140）。D2R 将没有其他分支的 switch-only 方法降为 if-eq 链，
 复用正式 dispatcher/类型校验；该类方法在正常路径下使用专门放宽到 64 的块预算（普通方法仍为
 24），并保留 v0/v1 做 selector 副本和 key 临时寄存器。try/catch 保留异常表并把 handler 作为额外入口块；
@@ -151,12 +151,17 @@ read-conflict 5,505、too-many-blocks 4,062 和 no-dispatch-target 4,696；下�
 
 ### 4.4 Dispatcher 设计
 
-短期（1.7.0 最先）：
+已实现（2026-12-17）：
 
-- 用 **packed/sparse switch** 替换 if 链；状态编号连续时用 packed，离散时用 sparse；
-- 状态编号可由 seed 确定性生成；是否加 XOR share/随机化放到正确性和覆盖稳定之后；
+- 用 **packed/sparse switch** 替换 if 链；按 payload code-unit 成本选择 packed 或 sparse；
+- switch 候选被类型验证拒绝时，用同一 group 的 if 链重试，避免丢失分区覆盖；
 - 保持标签和行号；对每个 block label 的行号规则单独测试；
 - dispatcher 的 state 寄存器类型固定为 int；state 之外只使用经 verifier 分析证明安全的寄存器。
+
+仍待补：
+
+- 状态编号可由 seed 确定性生成；是否加 XOR share/随机化放到正确性和覆盖稳定之后；
+- 逐 block 行号规则和异常表边界的专门测试。
 
 中期研究：
 
@@ -227,8 +232,8 @@ read-conflict 5,505、too-many-blocks 4,062 和 no-dispatch-target 4,696；下�
 |---|---|---|
 | D0 基线（已完成） | 打开内部 flatten；sample + 真实工程统计候选/跳过/耗时 | 2026-12-16 得到独立于 class CFF 的基线，见 §9 |
 | D1 类型引擎（安全第一切片） | verifier 类型/活跃性分析、冲突定位、替换粗守卫 | dexlib2 前后读写类型比较 + 跨 dex ClassPath + 保守准入守卫；真实工程 APK 冷启动/首屏与全类 ART verify 通过，安全口径 4,576 方法；运行期暴露的 dispatcher 标签循环已修复；精确常量、活跃性、AAB/第二设备仍待补（框架类层次在 D2 补齐） |
-| D2 覆盖（进行中） | 按真实跳过分布支持 try/catch/switch/throw/monitor/fill-array 等 | 已支持普通 throw、try/catch、monitor、packed/sparse switch（保留直接 case 边并支持 switch-only 降级）、fill-array-data、框架/基础类层次、条件化类型族守卫、未初始化引用和后继集合分组 dispatcher 回退；真实工程 4,576→83,118（共享 45,607 + 分区派发 37,511）；剩余 constant-precision 10,540、read-conflict 5,505、too-many-blocks 4,062、no-dispatch-target 4,696 是下一目标 |
-| D3 dispatcher | packed/sparse switch、state 编码、行号/异常表规则 | 真机全绿；构建/运行基线可接受 |
+| D2 覆盖（已完成） | 按真实跳过分布支持 try/catch/switch/throw/monitor/fill-array 等 | 已支持普通 throw、try/catch、monitor、packed/sparse switch（保留直接 case 边并支持 switch-only 降级）、fill-array-data、框架/基础类层次、条件化类型族守卫、未初始化引用和后继集合分组 dispatcher 回退；真实工程 4,576→83,118（共享 45,607 + 分区派发 37,511）；剩余 constant-precision 10,540、read-conflict 5,505、too-many-blocks 4,062、no-dispatch-target 4,696 是下一目标 |
+| D3 dispatcher | packed/sparse switch、state 编码、行号/异常表规则 | packed/sparse switch 已实现（含类型冲突 if-chain fallback）；真实工程覆盖率 83,249，Pixel 4 universal 全类 ART/首页通过；state 编码与行号规则仍待补 |
 | D4 验收 | stress corpus、两台真机、真实工程 full-feature、性能/强度指标 | 1.7.0 发布门槛通过 |
 | D5 发布 | DSL、文档、版本、CI | 1.7.0 可回滚发布 |
 
@@ -315,7 +320,7 @@ read-conflict 5,505、too-many-blocks 4,062 和 no-dispatch-target 4,696；下�
 > 直接边；只有 case 目标为 GOTO、payload 共享/布局异常时跳过。D2O 支持 fill-array-data，
 > 保留指令和 ArrayPayload，作为普通直线指令。D2R 对没有其他分支的 switch-only 方法先降级
 > 为 if-eq 链，再进入正式 dispatcher/类型验证；这类方法单独使用 64 块预算，普通方法仍为
-> 24。当前安全口径 **83,118** 个方法（共享 dispatcher 45,607 + 分区派发 37,511；D1 为
+> 24。D2R 安全口径 **83,118** 个方法（共享 dispatcher 45,607 + 分区派发 37,511；D1 为
 > 4,576，D2A throw 为 4,695，引用层修复后为 12,747，基础类层次修复后为 38,482，try/catch
 > 首版为 41,140，try/catch handler 修复后为 42,366，D2L 后为 75,107，D2M 后为 79,726，
 > D2N 后为 81,027，D2O 后为 81,189），仍保持 opt-in；大部分分支仍经 state dispatch，但
@@ -412,7 +417,7 @@ read-conflict 5,505、too-many-blocks 4,062 和 no-dispatch-target 4,696；下�
   `type-analysis-failed` 跳过并继续走 L1/L2，不再退回旧的 narrow/wide/ref 粗守卫。
 - `single-block` 等不适用原因归 skip；只开 `dexControlFlow.flatten` 也会进入 DEX 改写。
 
-### 真实工程 full-feature APK（9 个 DEX，当前安全版本）
+### 真实工程 full-feature APK（9 个 DEX，D2R 历史安全版本；D3F 见前文 switch 条目）
 
 条件：真实工程全功能开关 + 内部 `flatten=true`，Google release APK，Pixel 4 / Android 13。
 
@@ -472,9 +477,21 @@ read-conflict 5,505、too-many-blocks 4,062 和 no-dispatch-target 4,696；下�
   APK 分别安装运行并按标签比较。Pixel 4（API 33）与 API 37.1/16KB 模拟器上 24 项完全一致
   （排序输出 SHA-256 `5b4753b656d9af60481e010be9abba1b83688c885d1c06d2570a8634adda8c63`），
   stress-on APK 全类 ART verify 通过。sample flatten-on：45 attempts / 17 success / 4 partitioned；
-  新增拒绝形态单测（too-large、too-many-blocks、invalid-register）；单测总数 493。
+  新增拒绝形态单测（too-large、too-many-blocks、invalid-register）；单测总数 494。
   本轮 stress 运行时第二台 OnePlus 未连接；D2R 真机验证仍保留之前的双机记录。fixture 源码
   已拆到公开目录 `fixtures/dex-flatten-stress/`，sample 仅作为 Android host/driver。
+
+- **D3 switch dispatcher（2026-12-17）**：每组 dispatcher 改用 packed/sparse switch（按
+  payload code-unit 成本选择），默认路径进入显式自环；switch 候选被类型验证拒绝时以
+  同一 group 的 if 链重试。D3 无 fallback 的真实工程：282,592 attempted / 80,406 success /
+  34,799 partitioned，共享 dispatcher 仍为 45,607（仅分区回退减少 2,712）；D3F 加入
+  if-chain fallback 后 282,591 / 83,249 / 37,642（比 D2R +131，共享 45,607 不变；
+  type-conflict 18,906→18,818）。sample D3F 仍 45/17/4，DEX 中 flatten-on 26 packed +
+  13 sparse switch（off 3 packed + 0 sparse）；24 项 StressProbe off/on 差分在 Pixel 4
+  通过（SHA-256 同前）。真实工程 AAB 构建 6m19s；Pixel 4 安装 universal APK 后全类 ART
+  verify 通过、冷启动 955ms 到首页 feed、无 FATAL/VerifyError/ANR。D3F 本轮未重复 AAB
+  split、OnePlus 和 API 37.1 模拟器验证（D2R 时的记录仍在）；stress 的 API 37.1 差分也
+  早于本次 switch 改动。
 
 - **未采纳的后续覆盖试验（D2S/D2T）**：
   - D2S 把分区回退从 `type-conflict:type-analysis*` 扩到所有 `type-conflict*`。真实工程
@@ -600,7 +617,7 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
 
 ### 单元测试
 
-- 当前：**493 通过 / 0 失败 / 14 skipped**。
+- 当前：**494 通过 / 0 失败 / 14 skipped**。
 - 覆盖：ART merge table 安装与补丁；原方法↔候选的寄存器平移/读写类型比较；
   `const/high16` 扩容；21lh/22x/45cc/4rcc；空寄存器/参数/宽高半安全；dispatcher 目标过滤；
   GOTO 起始块的语义解释器回归；长 dispatcher 自动加宽回归；普通 throw 形态；try/catch 异常表
@@ -619,8 +636,8 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
 
 条件：sample `-Pmolt.dexControlFlow.flatten=true`，Google release APK；含新增 StressProbe。
 
-- 关闭 flatten 对照：0 flattened（L1=571、L2=481）。
-- flatten-on：L1=550、L2=467、flattened=17（分区派发=4）；
+- 关闭 flatten 对照：0 flattened（L1=571、L2=481）；DEX switch 指令 3 packed、0 sparse。
+- flatten-on：L1=550、L2=467、flattened=17（分区派发=4）；DEX switch 指令 26 packed、13 sparse（含原方法自带 switch）；
 - `DEX flatten 尝试=45 成功=17 分区派发=4 跳过={no-dispatch-target=2, single-block=21, too-large=1, type-conflict:constant-precision=3} 失败={invalid-register=1}`；
 - build log 显示 `Android framework hierarchy classes=5282, jars=2`；
 - `FlattenProbe.tryCatch` 的正常解析路径和异常 catch 路径、`monitorCatch` 的正常/异常返回
@@ -634,9 +651,9 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
 
 ### 尚缺
 
-1. **type-conflict 仍是主要覆盖瓶颈**：当前安全口径 83,118 个方法，type-conflict 18,906；
-   constant-precision 10,540、read-conflict 5,505、family-mix 1,841 是主要部分，read-type-ref
-   92、read-type-int 16。分组回退解决了大部分由全前驱合并导致的 type-analysis，但仍有
+1. **type-conflict 仍是主要覆盖瓶颈**：当前安全口径 83,249 个方法，type-conflict 18,818；
+   constant-precision 10,548、read-conflict 5,408、family-mix 1,845 是主要部分，read-type-ref
+   91、read-type-int 17。分组回退解决了大部分由全前驱合并导致的 type-analysis，但仍有
    5,505 个 read-conflict 尚未解释；D2J 也证明粗粒度整数精度放宽不可行，后续需要精确
    ART 常量/类型合并模型或进一步细化分组。monitor/switch/fill-array/switch-only 降级后新增
    候选也贡献了一部分 constant-precision/read-conflict。
@@ -647,9 +664,10 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
    低 API（24–28）和登录/支付成功状态仍需验证；登录/支付成功复验需要
    外网和完整 Play 环境，第二台 OnePlus 的 Play 不完整，不适合作为购买/三方登录环境。
    StressProbe 已在 Pixel 4 与 API 37.1 模拟器完成 off/on 差分，第二台真机当时未连接。
-3. 活跃性分析、真正的死寄存器识别、寄存器分裂，以及 dispatcher 的 packed/sparse switch
-   尚未实现；当前仍为 if 链。分区派发回退使 37,511 个方法使用局部 group dispatcher（弱于全局
-   共享），另有 1,301 个方法保留直接 switch 边；需要评估是否接受这种强度/覆盖/构建时间折中。
+3. 活跃性分析、真正的死寄存器识别、寄存器分裂仍未实现；dispatcher 已改为 packed/sparse
+   switch（类型验证拒绝时 if-chain fallback）。分区派发回退使 37,642 个方法使用局部
+   group dispatcher（弱于全局共享），另有 1,301 个方法保留直接 switch 边；状态编码、
+   行号/异常表规则与强度指标仍待补，需要评估强度/覆盖/构建时间折中。
 4. try/catch、monitor、switch、fill-array-data 已支持常规方法（真实工程按 `try-catch-layout`
    仅跳过 1 个 handler 首指令为 GOTO 的方法；switch-goto-target 15）。D2R 已将 2,009 个
    switch-only 方法降级并进入 dispatcher，其中 1,929 个成功；no-dispatch-target 4,696 仍是

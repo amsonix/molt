@@ -203,7 +203,7 @@ R8 完成后对 DEX 做控制流混淆（`dexPerturb` 的实现已在 1.7.0 移�
 > 已解析引用混用 + 条件化类型族守卫 + 保留前驱类型的后继集合分组 dispatcher 回退）已通过
 > 真实工程 full-feature APK 冷启动/首屏和全类 ART 验证；但 dexlib2 仍不能完整复刻 ART 精确
 > 常量与 32 位 float 字段/数组读取，保守准入把当前真实工程覆盖限制在
-> 282,592 attempted / 83,118 flattened（共享 45,607 + 分区派发 37,511）。详见
+> 282,591 attempted / 83,249 flattened（共享 45,607 + 分区派发 37,642）。详见
 > [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md) §10。
 
 ## `stringEncrypt { }`

@@ -17,6 +17,11 @@
 - **DEX flatten stress corpus**: the sample now includes `StressProbe` (24 typed/wide/reference/
   switch/throw/try-catch results) and `scripts/flatten-stress.sh` compares off/on builds on a
   device. Refusal tests cover too-large, too-many-blocks and invalid-register paths.
+- **DEX flatten dispatcher switches to packed/sparse switches.** Each dispatcher group picks
+  packed or sparse by payload cost and uses an explicit self-loop default; a switch candidate
+  rejected by the ART type verifier is retried with the legacy if-chain shape before the whole
+  method falls back. On the real project this keeps shared coverage unchanged and lifts
+  partitioned coverage to 37,642 (83,249 total), while the sample and ART/runtime checks stay green.
 
 ## 1.6.0
 
