@@ -14,6 +14,9 @@
   It remains opt-in and defaults to false; the internal `-Pmolt.dexControlFlow.flatten=true`
   switch is retained as an explicit CI override. Sample builds using either path produce the
   same flattening results.
+- **DEX flatten stress corpus**: the sample now includes `StressProbe` (24 typed/wide/reference/
+  switch/throw/try-catch results) and `scripts/flatten-stress.sh` compares off/on builds on a
+  device. Refusal tests cover too-large, too-many-blocks and invalid-register paths.
 
 ## 1.6.0
 

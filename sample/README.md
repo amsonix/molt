@@ -46,6 +46,10 @@
   `-Pmolt.stacktrace` + `sample/retrace-probe.txt` 验证 retrace。
 - DEX flatten：`-PflattenDsl` 走 `dexControlFlow.flatten` DSL；`-Pmolt.dexControlFlow.flatten=true`
   走内部/CI 覆盖路径。两者都需 `dexControlFlow.enabled`。
+- 语义压力夹具：`StressProbe`（tag `molt-stress`，24 个 `name=value` 结果）覆盖 int/float/wide、
+  引用/字段/数组、invoke、switch、throw、多 catch、try/finally、循环、fill-array-data 和寄存器压力。
+  `scripts/flatten-stress.sh <off.apk> <on.apk>` 分别安装运行同一 sample 的未平坦化/平坦化构建
+  并按结果标签做差分；需要设备（可用 `ANDROID_SERIAL` 指定）。
 - 门禁真实场景：`-PleakProbe`（同值明文残留）与 `-PleakGateEmpty`（空清单）配合
   `-PmoltLeakGate=warn|off` 验证 fail/warn/off 三态；见 `scripts/regression.sh`。
 - AAR retrace：`./gradlew -p sample :library:retraceReleaseAarStackTrace -Pmolt.aarStacktrace=sample/library-retrace-probe.txt`

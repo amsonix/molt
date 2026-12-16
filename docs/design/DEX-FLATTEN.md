@@ -184,7 +184,7 @@ read-conflict 5,505、too-many-blocks 4,062 和 no-dispatch-target 4,696；下�
 
 ## 5. 验证计划
 
-### 5.1 方法 corpus
+### 5.1 方法 corpus（已实现 sample `StressProbe` + 拒绝形态单测）
 
 建立独立 DEX/Java fixture，覆盖：
 
@@ -240,7 +240,8 @@ read-conflict 5,505、too-many-blocks 4,062 和 no-dispatch-target 4,696；下�
 2. **支持范围**：try/catch、switch 等能安全支持就尽量支持；不预设只支持某一种。
 3. **覆盖目标**：接受先测真实工程候选/跳过基线，再定数字。
 4. **类型冲突**：采用 §4.6 的专业评估结论；`skip` 作为最终安全兜底，粗守卫必须替换。
-5. **公开 stress fixture**：纳入 1.7.0 验证计划（见 §5.1），不只扩展 sample。
+5. **公开 stress fixture**：纳入 1.7.0 验证计划（见 §5.1），不只扩展 sample；当前已加入公开
+   `StressProbe` 与差分脚本，独立 fixture 目录仍待收敛。
 
 ## 9. D0 基线（2026-12-16）
 
@@ -445,7 +446,7 @@ read-conflict 5,505、too-many-blocks 4,062 和 no-dispatch-target 4,696；下�
   全类 ART verify 通过，无 FATAL/ANR/VerifyError。本轮自动化没有执行登录、购买和播放，
   顶部标签页也未在 D2R 重跑。用户随后在两台设备上手工操作了登录、付费、播放相关页面；
   当前网络无法访问登录/购买所需外网，登录和购买的成功验证计划在 2026-12-18 复验；第二台
-  Play 环境不完整，不能正常购买或进行三方登录。核对见下条。stress corpus 仍未完成。
+  Play 环境不完整，不能正常购买或进行三方登录。核对见下条。stress corpus 已补（见后文 Stress corpus 条目）。
 
 - **用户手工业务路径核对（2026-12-17）**：用户在两台物理真机上手工访问了登录、付费、
   播放相关页面。当前网络无法访问登录/购买所需外网；第二台 OnePlus 的 Google Play 不完整，
@@ -462,6 +463,17 @@ read-conflict 5,505、too-many-blocks 4,062 和 no-dispatch-target 4,696；下�
     到登录成功状态；登录成功验证同样推迟到外网环境。
   - 本阶段验证过程中多次清过 logcat；更早的手工操作记录可能因此丢失，上述结论只覆盖
     残留日志、当前界面和观看历史，后续验证不再清日志。
+
+- **Stress corpus（2026-12-17）**：sample 新增 public `StressProbe` 夹具，覆盖 int/float/wide、
+  引用/字段/数组、new/instanceof/check-cast、invoke/wide 参数、packed/sparse switch、throw、
+  多 catch、try/finally、循环、fill-array-data、较大的局部变量与寄存器压力；24 个结果标签
+  在 `molt-stress` 日志输出。`scripts/flatten-stress.sh` 对同一工程关闭/开启 flatten 的两个
+  APK 分别安装运行并按标签比较。Pixel 4（API 33）与 API 37.1/16KB 模拟器上 24 项完全一致
+  （排序输出 SHA-256 `5b4753b656d9af60481e010be9abba1b83688c885d1c06d2570a8634adda8c63`），
+  stress-on APK 全类 ART verify 通过。sample flatten-on：45 attempts / 17 success / 4 partitioned；
+  新增拒绝形态单测（too-large、too-many-blocks、invalid-register）；单测总数 493。
+  本轮 stress 运行时第二台 OnePlus 未连接；D2R 真机验证仍保留之前的双机记录。公开独立
+  fixture 目录仍需收敛（当前 fixture 随 sample 工程公开）。
 
 - **未采纳的后续覆盖试验（D2S/D2T）**：
   - D2S 把分区回退从 `type-conflict:type-analysis*` 扩到所有 `type-conflict*`。真实工程
@@ -587,7 +599,7 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
 
 ### 单元测试
 
-- 当前：**490 通过 / 0 失败 / 14 skipped**。
+- 当前：**493 通过 / 0 失败 / 14 skipped**。
 - 覆盖：ART merge table 安装与补丁；原方法↔候选的寄存器平移/读写类型比较；
   `const/high16` 扩容；21lh/22x/45cc/4rcc；空寄存器/参数/宽高半安全；dispatcher 目标过滤；
   GOTO 起始块的语义解释器回归；长 dispatcher 自动加宽回归；普通 throw 形态；try/catch 异常表
@@ -598,21 +610,26 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
   通过类型验证和平坦化，以及 16-case 降级路径使用 64 块预算；fill-array-data 的寄存器平移、
   payload 重建与类型验证；Android 框架类头解析；基础类使用 boot 类头；已解析/未解析引用
   混用的保守准入；已解析的未初始化引用可通过；float 数组参数保留家族守卫；跨 dex superclass 映射；
-  常量精度和引用类型保守守卫；type-analysis 诊断分桶。
+  常量精度和引用类型保守守卫；type-analysis 诊断分桶；too-large、too-many-blocks、
+  invalid-register 的拒绝路径。
 - 临时跟踪真机失败方法的调试测试未纳入版本库。
 
 ### sample 数据（当前安全版本）
 
-条件：sample `-Pmolt.dexControlFlow.flatten=true`，Google release APK。
+条件：sample `-Pmolt.dexControlFlow.flatten=true`，Google release APK；含新增 StressProbe。
 
-- L1=536、L2=425、flattened=9（分区派发=1）；
-- `DEX flatten 尝试=23 成功=9 分区派发=1 跳过={no-dispatch-target=1, single-block=12, too-large=1} 失败={}`；
+- 关闭 flatten 对照：0 flattened（L1=571、L2=481）。
+- flatten-on：L1=550、L2=467、flattened=17（分区派发=4）；
+- `DEX flatten 尝试=45 成功=17 分区派发=4 跳过={no-dispatch-target=2, single-block=21, too-large=1, type-conflict:constant-precision=3} 失败={invalid-register=1}`；
 - build log 显示 `Android framework hierarchy classes=5282, jars=2`；
 - `FlattenProbe.tryCatch` 的正常解析路径和异常 catch 路径、`monitorCatch` 的正常/异常返回
   与 monitor 释放路径、`switchProbe` 的 packed-switch 正常/default/负值路径，以及
   `fillProbe` 的 fill-array-data+ArrayPayload 数组初始化与读取路径都在 flattened 方法中验证；
   `switchOnlyProbe` 的 16-case switch-only 方法被降级并平坦化，正常 case 与 default 路径
-  运行正确；`flatprobe=ok`、`flatsem=ok`、无 FATAL、进程存活。
+  运行正确；
+- `StressProbe` 的 24 个结果标签在关闭/开启 flatten 两次运行中完全一致（Pixel 4 与 API 37.1
+  模拟器，排序 SHA-256 同上），`flatprobe=ok`、`flatsem=ok`、`stress run=ok`、无 FATAL、
+  进程存活；sample 新构建全类 ART verify 通过。
 
 ### 尚缺
 
@@ -626,8 +643,9 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
    (API 33) 外，D2R 已在 API 37.1 / arm64 / 16KB 页大小模拟器上完成安装、启动和全类 ART
    验证，AAB universal 和 split 集合也都已完成安装/启动；第二台物理真机（OnePlus /
    Android 16 / API 36）也已完成 D2R split 安装、启动、guest 页面 smoke 和全类 ART。
-   低 API（24–28）、登录/支付成功状态和 stress corpus 仍需验证；登录/支付成功复验需要
+   低 API（24–28）和登录/支付成功状态仍需验证；登录/支付成功复验需要
    外网和完整 Play 环境，第二台 OnePlus 的 Play 不完整，不适合作为购买/三方登录环境。
+   StressProbe 已在 Pixel 4 与 API 37.1 模拟器完成 off/on 差分，第二台真机当时未连接。
 3. 活跃性分析、真正的死寄存器识别、寄存器分裂，以及 dispatcher 的 packed/sparse switch
    尚未实现；当前仍为 if 链。分区派发回退使 37,511 个方法使用局部 group dispatcher（弱于全局
    共享），另有 1,301 个方法保留直接 switch 边；需要评估是否接受这种强度/覆盖/构建时间折中。
@@ -639,7 +657,7 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
 5. 用户已手工访问登录、付费、播放路径；播放有观看历史/媒体日志证据，但登录和支付
    成功状态未确认（两台仍是 Guest；Pixel 4 Billing 产品查询返回 12/6）。当前网络无法连接
    登录/购买所需外网，第二台 OnePlus Play 不完整，无法购买或三方登录；成功验证需 2026-12-18
-   在完整 Play + 外网环境复验，且验证期间清过 logcat，更早记录可能丢失。stress corpus 尚未做；D2O 的 guest 状态已 smoke 访问首页、
+   在完整 Play + 外网环境复验，且验证期间清过 logcat，更早记录可能丢失。StressProbe 已补齐；D2O 的 guest 状态已 smoke 访问首页、
    Shorts、会员付费墙、AI Stories、My List、Profile 和顶部分类页；D2R 在第二台 Android 16
    真机上访问了底部页面，顶部标签页没有重跑。`invalid-register` 5,846 与 `too-many-blocks`
    4,062 仍是可解释的失败。

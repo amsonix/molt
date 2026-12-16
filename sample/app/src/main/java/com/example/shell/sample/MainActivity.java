@@ -126,6 +126,7 @@ public class MainActivity extends Activity {
         System.out.println(marker);
 
         // 反射 + ServiceLoader：实现见 resources 模块的 ProbeRuntime（与 probe 夹具共用）
+        StressProbe.run();
         com.example.shell.res.ProbeRuntime.run(TAG);
         // res/raw 加密验收：这份文件在 APK 里应是密文（MAGIC + KEY + XOR），
         // 必须经 RawAssets 还原后才能读出明文。

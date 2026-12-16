@@ -16,6 +16,7 @@ import org.jf.dexlib2.immutable.ImmutableTryBlock
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11n
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11x
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction12x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21s
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10t
@@ -435,6 +436,56 @@ class DexControlFlowFlattenerTest {
     }
 
     /** 把方法写回一个最小 dex，返回字节数；结构非法会抛异常。 */
+    /** 超出指令预算法：原样返回。 */
+    @Test
+    fun tooLargeMethodsAreSkipped() {
+        val instructions = buildList<Instruction> {
+            repeat(400) { add(ImmutableInstruction10x(Opcode.NOP)) }
+            add(ImmutableInstruction10x(Opcode.RETURN_VOID))
+        }
+        val result = flatten(method(instructions = instructions))
+
+        assertTrue(result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertEquals(0, ok.blocks)
+        assertEquals("too-large", ok.skipReason)
+    }
+
+    /** 超出基本块预算：明确失败，不产出半成品。 */
+    @Test
+    fun tooManyBlocksAreRejected() {
+        val instructions = buildList<Instruction> {
+            repeat(20) {
+                add(ImmutableInstruction21t(Opcode.IF_EQZ, 1, 3))
+                add(ImmutableInstruction11n(Opcode.CONST_4, 0, 1))
+            }
+            add(ImmutableInstruction10x(Opcode.RETURN_VOID))
+        }
+        val result = flatten(voidMethodWithIntParam(instructions))
+
+        assertTrue("expected too-many-blocks, got $result", result is DexControlFlowFlattener.SafeFlattenResult.Failed)
+        assertEquals("too-many-blocks", (result as DexControlFlowFlattener.SafeFlattenResult.Failed).reason)
+    }
+
+    /** 寄存器用满且窄格式无法扩容时必须失败回退，绝不写出非法 DEX。 */
+    @Test
+    fun invalidRegisterWideningFailsClosed() {
+        val instructions = buildList<Instruction> {
+            for (i in 0 until 16 step 2) {
+                add(ImmutableInstruction12x(Opcode.MOVE, i, i + 1))
+            }
+            add(ImmutableInstruction21t(Opcode.IF_EQZ, 15, 2))
+            add(ImmutableInstruction10x(Opcode.RETURN_VOID))
+        }
+        val result = flatten(method(registerCount = 16, instructions = instructions))
+
+        assertTrue("expected invalid-register failure, got $result", result is DexControlFlowFlattener.SafeFlattenResult.Failed)
+        assertTrue(
+            "expected Invalid register failure, got $result",
+            (result as DexControlFlowFlattener.SafeFlattenResult.Failed).reason.contains("Invalid register"),
+        )
+    }
+
     private fun serialize(method: Method, implementation: org.jf.dexlib2.iface.MethodImplementation): Int {
         val rebuilt = ImmutableMethod(
             method.definingClass,
