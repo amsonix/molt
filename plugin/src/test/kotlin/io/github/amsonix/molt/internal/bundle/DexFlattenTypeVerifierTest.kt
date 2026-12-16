@@ -29,6 +29,7 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21ih
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction23x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31t
+import org.jf.dexlib2.immutable.instruction.ImmutableArrayPayload
 import org.jf.dexlib2.immutable.instruction.ImmutablePackedSwitchPayload
 import org.jf.dexlib2.immutable.instruction.ImmutableSwitchElement
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction12x
@@ -209,6 +210,44 @@ class DexFlattenTypeVerifierTest {
         assertTrue("unexpected result: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
         assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
         assertEquals("type-conflict:family-mix", result.skipReason)
+    }
+
+    @Test
+    fun fillArrayMethodsAreFlattened() {
+        val m = ImmutableMethod(
+            "Lfixture/TypeProbe;",
+            "probe",
+            listOf(
+                ImmutableMethodParameter("I", null, null),
+                ImmutableMethodParameter("[I", null, null),
+            ),
+            "I",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            ImmutableMethodImplementation(
+                3,
+                listOf(
+                    ImmutableInstruction31t(Opcode.FILL_ARRAY_DATA, 2, 10),
+                    ImmutableInstruction21t(Opcode.IF_LTZ, 1, 4),
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 1),
+                    ImmutableInstruction11x(Opcode.RETURN, 0),
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 2),
+                    ImmutableInstruction11x(Opcode.RETURN, 0),
+                    ImmutableInstruction10x(Opcode.NOP),
+                    ImmutableArrayPayload(4, listOf(1, 2, 3, 4)),
+                ),
+                emptyList(),
+                emptyList(),
+            ),
+        )
+        val verifier = DexFlattenTypeVerifier(classPathFor(m))
+
+        val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+
+        assertTrue("fill-array method should flatten: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue("fill-array method should have blocks", ok.blocks > 0)
     }
 
     @Test

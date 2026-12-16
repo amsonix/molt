@@ -14,6 +14,7 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction22t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction23x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31t
+import org.jf.dexlib2.immutable.instruction.ImmutableArrayPayload
 import org.jf.dexlib2.immutable.instruction.ImmutablePackedSwitchPayload
 import org.jf.dexlib2.immutable.instruction.ImmutableSparseSwitchPayload
 import org.jf.dexlib2.immutable.instruction.ImmutableSwitchElement
@@ -285,6 +286,34 @@ class DexRegisterRemapperTest {
         val payload = widened.instructions.last() as org.jf.dexlib2.iface.instruction.formats.SparseSwitchPayload
         assertEquals(listOf(1, 10), payload.switchElements.map { it.key })
         assertEquals(listOf(7, 5), payload.switchElements.map { it.offset })
+    }
+
+    /** fill-array-data 的 array 寄存器与 payload 引用必须随扩容重建。 */
+    @Test
+    fun shiftsFillArrayRegisterAndRebuildsPayload() {
+        val original = ImmutableMethodImplementation(
+            2,
+            listOf(
+                ImmutableInstruction31t(Opcode.FILL_ARRAY_DATA, 0, 6),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+                ImmutableInstruction10x(Opcode.NOP),
+                ImmutableInstruction10x(Opcode.NOP),
+                ImmutableArrayPayload(4, listOf(1, 2, 3)),
+            ),
+            emptyList(),
+            emptyList(),
+        )
+
+        val widened = DexRegisterRemapper.widen(original, 2)
+
+        assertNotNull("含 fill-array-data 的方法也应支持", widened)
+        assertEquals(5, widened!!.instructions.size)
+        val fill = widened.instructions.first() as org.jf.dexlib2.iface.instruction.formats.Instruction31t
+        assertEquals(Opcode.FILL_ARRAY_DATA, fill.opcode)
+        assertEquals(2, fill.registerA)
+        val payload = widened.instructions.last() as org.jf.dexlib2.iface.instruction.formats.ArrayPayload
+        assertEquals(4, payload.elementWidth)
+        assertEquals(listOf<Number>(1, 2, 3), payload.arrayElements)
     }
 
     /** extra 非法时拒绝，不产出半成品。 */

@@ -83,4 +83,16 @@ public final class FlattenProbe {
             default: return -1;
         }
     }
+
+    /** 数组字面量应保留 fill-array-data；带一个 if 分支以便进入 flatten。 */
+    public static int fillProbe(int index) {
+        int[] values = {
+            2, 3, 5, 7, 11, 13, 17, 19,
+            23, 29, 31, 37, 41, 43, 47, 53
+        };
+        if (index < 0) {
+            return -1;
+        }
+        return values[index & 15];
+    }
 }

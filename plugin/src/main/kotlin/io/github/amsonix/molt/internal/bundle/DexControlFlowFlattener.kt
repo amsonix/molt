@@ -56,11 +56,12 @@ import org.jf.dexlib2.builder.instruction.BuilderInstruction22t
  * 分组回退同样以候选通过验证为条件，失败则返回原方法；`Ok.partitioned` 区分弱化形态，
  * 统计计入 `partitionedFlattened`。
  *
- * **跳过**：构造器、fill-array-data、过大/块过多，以及任何无法证明安全的形态
- * （普通 throw 已作为终端指令支持；try/catch 保留异常表并把 handler 作为额外入口块；
- * monitor 视为普通可抛错指令，由保留的异常表维持配对与异常释放路径）。packed/sparse
- * switch 保留原指令和 payload，case 边仍是直接边；只有 case 目标是 GOTO、payload 共享/
- * 布局异常时才跳过。任何一步异常都回退到原方法，绝不产出半成品。
+ * **跳过**：构造器、过大/块过多，以及任何无法证明安全的形态（普通 throw 已作为终端指令
+ * 支持；try/catch 保留异常表并把 handler 作为额外入口块；monitor 视为普通可抛错指令，
+ * 由保留的异常表维持配对与异常释放路径）。packed/sparse switch 保留原指令和 payload，
+ * case 边仍是直接边；只有 case 目标是 GOTO、payload 共享/布局异常时才跳过。fill-array-data
+ * 保留指令和 ArrayPayload，作为普通直线指令处理。任何一步异常都回退到原方法，绝不产出
+ * 半成品。
  */
 internal object DexControlFlowFlattener {
 
@@ -169,7 +170,8 @@ internal object DexControlFlowFlattener {
                 val target = instructions[targetIndex]
                 if (target.opcode in GOTO_OPCODES) return "switch-goto-target"
                 if (target is org.jf.dexlib2.iface.instruction.formats.PackedSwitchPayload ||
-                    target is org.jf.dexlib2.iface.instruction.formats.SparseSwitchPayload
+                    target is org.jf.dexlib2.iface.instruction.formats.SparseSwitchPayload ||
+                    target is org.jf.dexlib2.iface.instruction.formats.ArrayPayload
                 ) {
                     return "switch-layout"
                 }
@@ -182,6 +184,44 @@ internal object DexControlFlowFlattener {
                 insn is org.jf.dexlib2.iface.instruction.formats.SparseSwitchPayload
             ) {
                 if (index !in referencedPayloads) return "switch-layout"
+            }
+        }
+        return null
+    }
+
+    /**
+     * FILL_ARRAY_DATA is straight-line code; only its payload reference needs to survive
+     * address shifts. Shared array payloads are fine because they contain no code targets.
+     */
+    private fun fillArrayShapeSkip(instructions: List<Instruction>): String? {
+        if (instructions.none { it.opcode == Opcode.FILL_ARRAY_DATA }) return null
+        val indexToAddress = IntArray(instructions.size)
+        val addressToIndex = HashMap<Int, Int>(instructions.size * 2)
+        var address = 0
+        instructions.forEachIndexed { index, insn ->
+            indexToAddress[index] = address
+            addressToIndex[address] = index
+            address += insn.codeUnits
+        }
+        val referencedPayloads = HashSet<Int>()
+        for ((index, insn) in instructions.withIndex()) {
+            if (insn.opcode != Opcode.FILL_ARRAY_DATA) continue
+            var payloadIndex = addressToIndex[indexToAddress[index] + (insn as OffsetInstruction).codeOffset]
+                ?: return "fill-array-layout"
+            while (payloadIndex < instructions.size && instructions[payloadIndex].opcode == Opcode.NOP) {
+                payloadIndex++
+            }
+            if (payloadIndex >= instructions.size) return "fill-array-layout"
+            if (instructions[payloadIndex] !is org.jf.dexlib2.iface.instruction.formats.ArrayPayload) {
+                return "fill-array-layout"
+            }
+            referencedPayloads += payloadIndex
+        }
+        for ((index, insn) in instructions.withIndex()) {
+            if (insn is org.jf.dexlib2.iface.instruction.formats.ArrayPayload &&
+                index !in referencedPayloads
+            ) {
+                return "fill-array-layout"
             }
         }
         return null
@@ -202,10 +242,10 @@ internal object DexControlFlowFlattener {
         val parameterRegisterCount = MethodUtil.getParameterRegisterCount(method)
         if (instructions.size > config.maxInstructions) return safeNoOp(impl, "too-large")
         switchShapeSkip(instructions)?.let { return safeNoOp(impl, it) }
+        fillArrayShapeSkip(instructions)?.let { return safeNoOp(impl, it) }
 
         for (instruction in instructions) {
             when (instruction.opcode) {
-                Opcode.FILL_ARRAY_DATA -> return safeNoOp(impl, "fill-array-data")
                 // Throw is a terminal instruction, like return. It has no normal
                 // successor; if it is inside a try range, the preserved exception table
                 // still routes it to the handler. The type verifier gates the result.
@@ -218,7 +258,7 @@ internal object DexControlFlowFlattener {
                     Opcode.IF_EQZ, Opcode.IF_NEZ, Opcode.IF_LTZ, Opcode.IF_GEZ,
                     Opcode.IF_GTZ, Opcode.IF_LEZ,
                     Opcode.IF_EQ, Opcode.IF_NE, Opcode.IF_LT, Opcode.IF_GE, Opcode.IF_GT, Opcode.IF_LE,
-                    Opcode.PACKED_SWITCH, Opcode.SPARSE_SWITCH,
+                    Opcode.PACKED_SWITCH, Opcode.SPARSE_SWITCH, Opcode.FILL_ARRAY_DATA,
                 )
             ) {
                 return safeNoOp(impl, "unsupported-jump:${instruction.opcode}")
@@ -419,7 +459,10 @@ internal object DexControlFlowFlattener {
         leaders += 0
         instructions.forEachIndexed { index, instruction ->
             if (instruction is OffsetInstruction) {
-                if (instruction.opcode in SWITCH_OPCODES) {
+                if (instruction.opcode == Opcode.FILL_ARRAY_DATA) {
+                    // Straight-line data instruction: neither the payload nor the next
+                    // instruction starts a new block.
+                } else if (instruction.opcode in SWITCH_OPCODES) {
                     // Switch is preserved with direct edges. Its case targets do not need
                     // dispatch blocks; only the default fallthrough begins a block.
                     if (index + 1 < instructions.size) leaders += index + 1
@@ -478,6 +521,7 @@ internal object DexControlFlowFlattener {
             val instruction = instructions[index]
             if (instruction !is OffsetInstruction) continue
             if (instruction.opcode in SWITCH_OPCODES) continue
+            if (instruction.opcode == Opcode.FILL_ARRAY_DATA) continue
             val targetAddress = indexToAddress[index] + instruction.codeOffset
             when {
                 instruction.opcode in GOTO_OPCODES -> {

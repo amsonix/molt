@@ -28,9 +28,9 @@ import org.jf.dexlib2.iface.instruction.formats.*
  * 只改寄存器、不改指令顺序，因此代码地址不变，try/catch 的地址区间仍然有效。
  * 跳转目标按**索引**重新绑定（两遍法：先占位再加 label），避免依赖旧 label 对象。
  *
- * 支持普通 goto/条件跳转（10t/20t/21t/22t/30t/31t）以及 packed/sparse switch 及其
- * payload 的重建；遇到不认识的指令格式或 fill-array 一律返回 null，调用方跳过该方法——
- * 绝不产出半成品。
+ * 支持普通 goto/条件跳转（10t/20t/21t/22t/30t/31t）、packed/sparse switch 及其 payload，
+ * 以及 fill-array-data/ArrayPayload 的重建；遇到不认识的指令格式一律返回 null，调用方跳过
+ * 该方法——绝不产出半成品。
  */
 internal object DexRegisterRemapper {
 
@@ -42,6 +42,12 @@ internal object DexRegisterRemapper {
         val targetIndices: List<Int>,
         val packed: PackedSwitchPayload?,
         val sparse: SparseSwitchPayload?,
+    )
+
+    private data class FillArrayPlan(
+        val instructionIndex: Int,
+        val shiftedRegister: Int,
+        val payloadIndex: Int,
     )
 
     fun widen(impl: MethodImplementation, extra: Int): MutableMethodImplementation? {
@@ -74,7 +80,7 @@ internal object DexRegisterRemapper {
         // still point at the correct instruction after the register shift. We need the
         // payload instruction at the same index for a one-to-one instruction mapping.
         val switchByIndex = LinkedHashMap<Int, SwitchPlan>()
-        val payloadIndices = HashSet<Int>()
+        val switchPayloadIndices = HashSet<Int>()
         for ((index, insn) in instructions.withIndex()) {
             if (!isSwitch(insn)) continue
             val codeOffset = (insn as Instruction31t).codeOffset
@@ -92,7 +98,7 @@ internal object DexRegisterRemapper {
             ) {
                 return null
             }
-            if (!payloadIndices.add(payloadIndex)) return null
+            if (!switchPayloadIndices.add(payloadIndex)) return null
 
             val elements: List<SwitchElement> = packed?.switchElements ?: sparse!!.switchElements
             if (packed != null && elements.isNotEmpty()) {
@@ -107,7 +113,11 @@ internal object DexRegisterRemapper {
                 val targetIndex = addressToIndex[targetAddress] ?: return null
                 val targetInsn = instructions[targetIndex]
                 // A jump table must not point into data.
-                if (targetInsn is PackedSwitchPayload || targetInsn is SparseSwitchPayload) return null
+                if (targetInsn is PackedSwitchPayload || targetInsn is SparseSwitchPayload ||
+                    targetInsn is ArrayPayload
+                ) {
+                    return null
+                }
                 targetIndices += targetIndex
             }
             switchByIndex[index] = SwitchPlan(
@@ -121,9 +131,35 @@ internal object DexRegisterRemapper {
             )
         }
 
+        // fill-array-data: its payload has no targets, but the array register and the
+        // instruction→payload reference must both be rebuilt after the shift. Multiple
+        // fill-array-data instructions may share one payload.
+        val fillArrayByIndex = LinkedHashMap<Int, FillArrayPlan>()
+        val arrayPayloadsByIndex = LinkedHashMap<Int, ArrayPayload>()
+        for ((index, insn) in instructions.withIndex()) {
+            if (insn.opcode != Opcode.FILL_ARRAY_DATA) continue
+            val codeOffset = (insn as Instruction31t).codeOffset
+            var payloadIndex = addressToIndex[indexToAddress[index] + codeOffset] ?: return null
+            while (payloadIndex < instructions.size && instructions[payloadIndex].opcode == Opcode.NOP) {
+                payloadIndex++
+            }
+            if (payloadIndex >= instructions.size) return null
+            val payload = instructions[payloadIndex] as? ArrayPayload ?: return null
+            arrayPayloadsByIndex[payloadIndex] = payload
+            fillArrayByIndex[index] = FillArrayPlan(
+                instructionIndex = index,
+                shiftedRegister = (insn as Instruction31t).registerA + extra,
+                payloadIndex = payloadIndex,
+            )
+        }
+        for ((index, insn) in instructions.withIndex()) {
+            if (insn is ArrayPayload && index !in arrayPayloadsByIndex) return null
+        }
+
         src.instructions.forEachIndexed { index, insn ->
             when {
-                index in switchByIndex || index in payloadIndices -> {
+                index in switchByIndex || index in fillArrayByIndex ||
+                    index in switchPayloadIndices || index in arrayPayloadsByIndex -> {
                     // Placeholder preserves the one-instruction-per-index mapping; pass 2
                     // replaces both the switch and its payload with final instructions.
                     out.addInstruction(BuilderInstruction10x(Opcode.NOP))
@@ -133,7 +169,8 @@ internal object DexRegisterRemapper {
                     // A stray payload cannot be relocated safely.
                     return null
                 }
-                insn.opcode == Opcode.FILL_ARRAY_DATA || insn is ArrayPayload -> return null
+                insn is ArrayPayload -> return null
+                insn.opcode == Opcode.FILL_ARRAY_DATA -> return null
                 insn is OffsetInstruction -> {
                     if (!isJump(insn)) return null
                     val targetIndex = targetIndexOf(index, insn)
@@ -184,6 +221,22 @@ internal object DexRegisterRemapper {
             out.replaceInstruction(
                 plan.switchIndex,
                 BuilderInstruction31t(plan.opcode, plan.shiftedRegister, payloadLabel),
+            )
+        }
+
+        // Rebuild fill-array payloads and instructions with fresh labels.
+        val arrayPayloadLabels = arrayPayloadsByIndex.keys.associateWith { out.newLabelForIndex(it) }
+        for ((payloadIndex, payload) in arrayPayloadsByIndex) {
+            out.replaceInstruction(
+                payloadIndex,
+                BuilderArrayPayload(payload.elementWidth, payload.arrayElements),
+            )
+        }
+        for (plan in fillArrayByIndex.values) {
+            val payloadLabel = arrayPayloadLabels[plan.payloadIndex] ?: return null
+            out.replaceInstruction(
+                plan.instructionIndex,
+                BuilderInstruction31t(Opcode.FILL_ARRAY_DATA, plan.shiftedRegister, payloadLabel),
             )
         }
 
