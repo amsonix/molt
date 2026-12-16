@@ -2,6 +2,7 @@ package io.github.amsonix.molt.internal.bundle
 
 import org.jf.dexlib2.analysis.ClassPath
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,6 +43,10 @@ class AndroidFrameworkClassProviderTest {
                 )
                 add("sample/Child.class", classBytes("sample/Child", "sample/Base"))
                 add(
+                    "java/lang/String.class",
+                    classBytes("java/lang/String", "java/lang/Object", arrayOf("java/io/Serializable")),
+                )
+                add(
                     "sample/Iface.class",
                     classBytes(
                         "sample/Iface",
@@ -64,6 +69,10 @@ class AndroidFrameworkClassProviderTest {
             assertTrue((iface.accessFlags and Opcodes.ACC_INTERFACE) != 0)
             assertNull("DEX interfaces have no superclass", iface.superclass)
             assertNull(provider.getClassDef("Lsample/Missing;"))
+
+            // Boot classes like String must use the Android jar's hierarchy, not the host
+            // JDK reflection hierarchy (which adds interfaces Android does not have).
+            assertNotNull("basic classes must come from the boot jar", provider.getClassDef("Ljava/lang/String;"))
 
             // The header table is enough to construct a usable dexlib2 ClassPath.
             val classPath = ClassPath(provider)

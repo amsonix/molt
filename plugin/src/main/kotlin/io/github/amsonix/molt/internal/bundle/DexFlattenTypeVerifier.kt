@@ -41,10 +41,10 @@ import org.jf.dexlib2.util.MethodUtil
  * 局限/准入：ClassPath 由所有输入 dex 的类型表构建；调用方可以追加 Android boot
  * classpath 的类层次（见 ZipPostR8RenameProcessor），从而解析框架引用类型。即使有该
  * 类型表，当前离线模型仍不能分辨 ART 的精确常量，也不做活跃性/寄存器分裂；并且 dexlib2
- * 把通用 32 位 IGET/SGET/AGET 读取固定推断为 int。因此验证前仍保守拒绝：未初始化/无法
- * 完整解析跨度的引用变化、常量与非恒定定义混用后用于 float/wide，以及引用 float
- * 字段/数组的方法中的类型族混用。其余完整解析的引用变化和已建模的类型族混用交给逐指令
- * 类型比较判断。真机 ART 仍是最终裁判。
+ * 把通用 32 位 IGET/SGET/AGET 读取固定推断为 int。因此验证前仍保守拒绝：无法完整解析
+ * 跨度的引用变化、常量与非恒定定义混用后用于 float/wide，以及引用 float 字段/数组的
+ * 方法中的类型族混用。已解析引用（含未初始化引用）之间的变化和已建模的类型族混用交给
+ * 逐指令类型比较判断。真机 ART 仍是最终裁判。
  */
 internal class DexFlattenTypeVerifier(
     private val classPath: ClassPath,
@@ -167,11 +167,11 @@ internal class DexFlattenTypeVerifier(
 
     /**
      * ART's verifier models integer/wide constants more precisely than dexlib2, and
-     * resolves reference hierarchies through the Android framework. Until that model is
-     * available here, reject registers whose type family is reused, whose reference
-     * types change, or whose numeric constant may lose constantness before a float/wide
-     * use. This is intentionally conservative: the flatten feature is opt-in and an
-     * unverifiable method must stay untouched.
+     * resolves reference hierarchies through the Android framework. Reject reference
+     * mixes that cannot be fully resolved and numeric constants that may lose
+     * constantness before a float/wide use. Type-family reuse is guarded separately and
+     * only where dexlib2's 32-bit float field/array inference is known to be incomplete.
+     * The flatten feature is opt-in and an unverifiable method must stay untouched.
      */
     private fun conservativeRegisterGuard(
         base: Method,
@@ -181,7 +181,6 @@ internal class DexFlattenTypeVerifier(
         val count = impl.registerCount
         val familyMask = IntArray(count)
         val referenceTypes = Array(count) { linkedSetOf<String>() }
-        val uninitializedRef = BooleanArray(count)
         val constantDef = BooleanArray(count)
         val nonConstantDef = BooleanArray(count)
 
@@ -204,11 +203,6 @@ internal class DexFlattenTypeVerifier(
         fun observe(register: Int, type: RegisterType) {
             if (register !in 0 until count) return
             familyMask[register] = familyMask[register] or family(type)
-            if (type.category == RegisterType.UNINIT_REF ||
-                type.category == RegisterType.UNINIT_THIS
-            ) {
-                uninitializedRef[register] = true
-            }
             if (type.category == RegisterType.REFERENCE ||
                 type.category == RegisterType.UNINIT_REF ||
                 type.category == RegisterType.UNINIT_THIS
@@ -321,8 +315,7 @@ internal class DexFlattenTypeVerifier(
                 return "register-family-mix@v$register"
             }
             if (referenceTypes[register].size > 1 &&
-                (uninitializedRef[register] ||
-                    referenceTypes[register].any { !resolvesFully(it, HashSet()) })
+                referenceTypes[register].any { !resolvesFully(it, HashSet()) }
             ) {
                 return "reference-family-mix@v$register"
             }
@@ -394,8 +387,9 @@ internal class DexFlattenTypeVerifier(
 
     /**
      * A mixed-reference register is handed to the instruction-level verifier only when every
-     * referenced type (and its superclass/interface closure) is resolvable. Unknown classes,
-     * uninitialized refs and arrays over unknown components stay under the conservative guard.
+     * referenced type (and its superclass/interface closure) is resolvable. Unknown classes
+     * and arrays over unknown components stay under the conservative guard; uninitialized
+     * references are allowed once their descriptors resolve.
      */
     private fun resolvesFully(type: String, visiting: MutableSet<String>): Boolean {
         referenceResolution[type]?.let { return it }

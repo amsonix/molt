@@ -24,9 +24,6 @@ internal class AndroidFrameworkClassProvider private constructor(
     val classCount: Int get() = headers.size
 
     override fun getClassDef(type: String): ClassDef? {
-        // Let ClassPath's reflection provider keep the (more complete) definitions for its
-        // six built-in basic classes; the boot jar only has stub methods for them.
-        if (type in BASIC_TYPES) return null
         val header = headers[type] ?: return null
         return classes.getOrPut(type) { header.toClassDef(type) }
     }
@@ -51,15 +48,6 @@ internal class AndroidFrameworkClassProvider private constructor(
     }
 
     companion object {
-        private val BASIC_TYPES = setOf(
-            "Ljava/lang/Object;",
-            "Ljava/lang/Class;",
-            "Ljava/lang/Cloneable;",
-            "Ljava/io/Serializable;",
-            "Ljava/lang/String;",
-            "Ljava/lang/Throwable;",
-        )
-
         fun load(bootJars: Iterable<File>): AndroidFrameworkClassProvider {
             val headers = HashMap<String, Header>()
             for (file in bootJars) {

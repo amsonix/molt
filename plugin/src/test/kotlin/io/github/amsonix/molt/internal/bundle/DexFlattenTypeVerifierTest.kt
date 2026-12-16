@@ -25,6 +25,7 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction12x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction35c
 import org.jf.dexlib2.immutable.reference.ImmutableMethodReference
 import org.jf.dexlib2.immutable.reference.ImmutableStringReference
+import org.jf.dexlib2.immutable.reference.ImmutableTypeReference
 import org.jf.dexlib2.writer.io.MemoryDataStore
 import org.jf.dexlib2.writer.pool.DexPool
 import org.junit.Assert.assertEquals
@@ -260,6 +261,57 @@ class DexFlattenTypeVerifierTest {
         assertTrue(
             "unresolved reference mix should be a conservative type conflict: $result",
             result.skipReason?.startsWith("type-conflict") == true,
+        )
+    }
+
+    /**
+     * A register can hold uninitialized references before each <init> and different
+     * initialized references afterwards. Resolved reference classes no longer trigger
+     * the old blanket reference guard.
+     */
+    @Test
+    fun resolvedUninitializedReferencesAreAllowed() {
+        val m = ImmutableMethod(
+            "Lfixture/TypeProbe;",
+            "probe",
+            listOf(ImmutableMethodParameter("I", null, null)),
+            "V",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            ImmutableMethodImplementation(
+                2,
+                listOf(
+                    ImmutableInstruction21t(Opcode.IF_EQZ, 1, 8),
+                    ImmutableInstruction21c(Opcode.NEW_INSTANCE, 0, ImmutableTypeReference("Lfixture/RefA;")),
+                    ImmutableInstruction35c(
+                        Opcode.INVOKE_DIRECT,
+                        1, 0, 0, 0, 0, 0,
+                        ImmutableMethodReference("Lfixture/RefA;", "<init>", emptyList(), "V"),
+                    ),
+                    ImmutableInstruction10t(Opcode.GOTO, 6),
+                    ImmutableInstruction21c(Opcode.NEW_INSTANCE, 0, ImmutableTypeReference("Lfixture/RefB;")),
+                    ImmutableInstruction35c(
+                        Opcode.INVOKE_DIRECT,
+                        1, 0, 0, 0, 0, 0,
+                        ImmutableMethodReference("Lfixture/RefB;", "<init>", emptyList(), "V"),
+                    ),
+                    ImmutableInstruction10x(Opcode.RETURN_VOID),
+                ),
+                emptyList(),
+                emptyList(),
+            ),
+        )
+        val verifier = DexFlattenTypeVerifier(
+            classPathFor(m, listOf(emptyClass("Lfixture/RefA;"), emptyClass("Lfixture/RefB;"))),
+        )
+
+        val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+
+        assertTrue("resolved uninitialized reference mix should flatten: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertTrue(
+            "resolved uninitialized reference mix should have blocks",
+            (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks > 0,
         )
     }
 
