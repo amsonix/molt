@@ -925,10 +925,11 @@ The 1.3.0 lesson was "sample stayed green for months; the first real project exp
 
 ### 12.4 P1-2 and backlog
 
-- **Compose shape** (ROADMAP "Boundaries of completeness"): validated using the existing real project
-  (Compose BOM, 192 `@Composable`/`setContent` source files; full-feature build, all-class ART verify,
-  Compose Categories screen). JNI-heavy / KMP shapes are still not separately covered; the acceptance
-  follows the five gates in ROADMAP "Admission criteria for new features".
+- **Compose and JNI-heavy shapes** (ROADMAP "Boundaries of completeness"): validated using the existing
+  real project (Compose BOM, 192 `@Composable`/`setContent` source files; full-feature build, all-class
+  ART verify, Compose Categories screen; 25 `.so` libraries per ABI, 527 native method declarations,
+  native libraries unchanged and no JNI failure in logs). KMP remains unverified; the acceptance follows
+  the five gates in ROADMAP "Admission criteria for new features".
 - **P2 backlog (unscheduled)**: Full L2 substitution (needs liveness analysis), consolidate 8 `java.util.logging` occurrences,
   PNG lossless compression (size only), per-replica (needs R4 data), 3SAT opaque constants (most likely not chosen).
 - **Out of 1.6 scope**: new obfuscation categories such as VMP / native / RASP (see ROADMAP "Explicitly not planned").

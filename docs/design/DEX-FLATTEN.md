@@ -456,24 +456,25 @@ constant-precision 2,283、family-mix 1,848、reference-mix 530、too-many-block
   签到弹窗进入首页 feed，guest 状态访问 Shorts、会员付费墙、AI Stories、My List、Profile，
   全类 ART verify 通过，无 FATAL/ANR/VerifyError。本轮自动化没有执行登录、购买和播放，
   顶部标签页也未在 D2R 重跑。用户随后在两台设备上手工操作了登录、付费、播放相关页面；
-  当前网络无法访问登录/购买所需外网，登录和购买的成功验证计划在 2026-12-18 复验；第二台
-  Play 环境不完整，不能正常购买或进行三方登录。核对见下条。stress corpus 已补（见后文 Stress corpus 条目）。
+  后续 Pixel 4 日志/界面确认 Billing 付款成功、金币到账、native 播放器/MediaCodec 播放与登录流程；
+  第二台 OnePlus Play 仍不完整。核对见下条。stress corpus 已补（见后文 Stress corpus 条目）。
 
-- **用户手工业务路径核对（2026-12-17）**：用户在两台物理真机上手工访问了登录、付费、
-  播放相关页面。当前网络无法访问登录/购买所需外网；第二台 OnePlus 的 Google Play 不完整，
-  无法正常购买或进行三方登录。因此本次登录/购买只能按“路径访问和尝试”记录，成功性需要
-  2026-12-18 在具备外网和完整 Play 环境的设备上复验。核对日志和设备当前状态：
-  - 播放：Pixel 4 日志出现视频播放器 Activity、MediaCodec 视频解码和 AAudio 播放；
-    两台设备的观看历史都有最近几分钟的记录。播放链路有实际执行证据。
-  - 付费：Pixel 4 日志在 01:09–01:14 有 Google Play Billing 产品查询，`getBillingConfig`
-    返回 12、`getSkuDetails` 返回 6；第二台日志在 01:18 打开了付费详情页。两台当前
-    Profile 都显示 Guest，没有观察到购买成功或会员状态。`12`/`6` 的失败与当前无外网和
-    第二台 Play 不完整的环境限制一致，不能作为插件或应用缺陷的证据。
-  - 登录：第二台日志出现登录全屏页和 Google SignIn 流程，但该机 Play 不完整，无法完成
-    三方登录；Pixel 4 当前日志窗口没有登录页记录。两台当前 Profile 仍显示 Guest，未观察
-    到登录成功状态；登录成功验证同样推迟到外网环境。
-  - 本阶段验证过程中多次清过 logcat；更早的手工操作记录可能因此丢失，上述结论只覆盖
-    残留日志、当前界面和观看历史，后续验证不再清日志。
+- **用户手工业务路径核对（2026-12-17，后续日志/界面更新）**：用户在两台物理真机上手工
+  操作了登录、播放、支付。后续 Pixel 4 的残留日志与当前界面补充了成功和状态证据：
+  - 播放：Pixel 4 日志出现视频播放器、MediaCodec 视频解码和 AAudio 播放，另有 native
+    播放器许可下载日志；两台设备的观看历史都有最近几分钟的记录。播放链路有实际
+    执行证据。
+  - 付费：早先 01:09–01:14 的 Billing 产品查询曾因当时无外网返回 12/6；后续 14:07
+    日志出现 Google Play Billing 流程，当前 Play 界面显示“付款成功”，返回后账户页
+    金币/奖励余额到账。因此确认购买流程成功；早先
+    12/6 是环境问题，不作为插件或应用缺陷证据。
+  - 登录：Pixel 4 14:07 日志出现 Google/Facebook 登录流程；当前设备登录态有效（登录入口
+    不显示、用户 ID/余额可见；账户页顶部文案不作登录状态判据）。应用私有文件日志已确认
+    Google 登录成功：14:07、14:32、14:46 均有成功记录及随后的登录成功回调。release 构建
+    关闭控制台日志，这些成功记录只在应用私有文件日志，不在 logcat；登录流程已实操，不再
+    列为外网阻塞项。
+  - 本阶段验证过程中多次清过 logcat；更早的手工操作记录可能因此丢失。上述结论以当前
+    界面、余额、观看历史和残留日志相互印证。
 
 - **Stress corpus（2026-12-17）**：sample 新增 public `StressProbe` 夹具，覆盖 int/float/wide、
   引用/字段/数组、new/instanceof/check-cast、invoke/wide 参数、packed/sparse switch、throw、
@@ -610,7 +611,7 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
    Shorts、会员付费墙、AI Stories、My List 和 Profile，并切换 Popular/New/Ranking/Anime/
    Categories；无 FATAL/ANR/VerifyError。这是自动化验证，没有执行登录、付费、播放；
    当时第二台物理真机、stress corpus 仍未完成（第二台真机和用户手工路径在 D2R 补齐）。
-   注意用户手工登录/支付的成功状态仍未确认，见 D2R 业务路径核对。
+   后续 Pixel 4 日志/界面确认支付成功（Billing 流程 + 金币到账）与 Google 登录成功（应用私有文件日志中的成功记录与登录成功回调），见 D2R 业务路径核对。
 16. switch-only 降级（D2R）：对只含 switch（可带 fill-array）且没有 GOTO/IF 的方法，先扩充
    寄存器 5 个（v0 selector 副本，v1 key 常量，v3/v4 留作 dispatcher；v2 被保守 used-register
    规则标成 v1 的高半邻居），将 switch 降为 `move/from16` + `const` + `if-eq` 链并删除 switch
@@ -706,9 +707,10 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
    (API 33) 外，D2R 已在 API 37.1 / arm64 / 16KB 页大小模拟器上完成安装、启动和全类 ART
    验证，AAB universal 和 split 集合也都已完成安装/启动；第二台物理真机（OnePlus /
    Android 16 / API 36）也已完成 D2R split 安装、启动、guest 页面 smoke 和全类 ART。
-   低 API（24–28）和登录/支付成功状态仍需验证；登录/支付成功复验需要
-   外网和完整 Play 环境，第二台 OnePlus 的 Play 不完整，不适合作为购买/三方登录环境。
-   StressProbe 已在 Pixel 4 与 API 37.1 模拟器完成 off/on 差分，第二台真机当时未连接。
+   低 API（24–28）仍需验证。登录/播放/支付已在 Pixel 4 实操：Billing 付款成功、金币到账；
+   播放有 native 播放器许可/MediaCodec；应用私有文件日志确认 Google 登录成功；账户页顶部文案不作判据。
+   第二台 OnePlus Play 不完整，但不再是 Pixel 4 的验收阻塞。StressProbe 已在 Pixel 4 与
+   API 37.1 模拟器完成 off/on 差分，第二台真机当时未连接。
 3. D3I 已实现单状态寄存器的基础活跃性复用（只复用分支点 dead 的 `INTEGER` 寄存器作
    switch state）。后续 D3K 尝试把 liveness 候选用于 if-chain 双寄存器、D3L 尝试低寄存器
    优先，两者在 D16/D17 均未提高覆盖（success 83,321/83,320），已回退。D3N 针对双空闲高
@@ -725,10 +727,12 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
    switch-only 方法降级并进入 dispatcher，其中 1,929 个成功；no-dispatch-target 4,696 仍是
    显式 skip，其中含 76 个不满足降级预处理的 switch-only 方法。无分支 fill-array 方法
    仍落入 single-block。普通 throw 已在 D2A 支持。
-5. 用户已手工访问登录、付费、播放路径；播放有观看历史/媒体日志证据，但登录和支付
-   成功状态未确认（两台仍是 Guest；Pixel 4 Billing 产品查询返回 12/6）。当前网络无法连接
-   登录/购买所需外网，第二台 OnePlus Play 不完整，无法购买或三方登录；成功验证需 2026-12-18
-   在完整 Play + 外网环境复验，且验证期间清过 logcat，更早记录可能丢失。StressProbe 已补齐；D2O 的 guest 状态已 smoke 访问首页、
+5. 用户已手工操作登录、付费、播放路径。Pixel 4 后续日志/界面显示：Play Billing 流程
+   完成且付款成功、金币到账；播放有 native 播放器许可与 MediaCodec 证据；登录流程
+   （Google/Facebook 登录）已拉起，设备登录态有效（登录入口不显示、ID/余额
+   可见；账户页顶部文案不作判据，应用私有文件日志已确认 Google 登录成功）。因此不再把登录/播放/支付
+   列为外网复验阻塞；第二台 OnePlus Play 仍不完整。验证期间清过 logcat，
+   更早记录可能丢失；当前界面与残留日志相互印证。StressProbe 已补齐；D2O 的 guest 状态已 smoke 访问首页、
    Shorts、会员付费墙、AI Stories、My List、Profile 和顶部分类页；D2R 在第二台 Android 16
    真机上访问了底部页面，顶部标签页没有重跑。`invalid-register` 5,773 与 `too-many-blocks`
    4,021 仍是可解释的失败（D15）。

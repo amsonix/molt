@@ -921,9 +921,10 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
 
 ### 12.4 P1-2 与 backlog
 
-- **Compose 形态**（ROADMAP「完整度的边界」）：已用现有真实工程验证（Compose BOM、192 个
-  `@Composable`/`setContent` 源文件；full-feature 构建、全类 ART verify、Compose Categories
-  页面）。JNI-heavy / KMP 仍未单独覆盖；验收沿用 ROADMAP「新功能准入条件」的五条门槛。
+- **Compose 与 JNI-heavy 形态**（ROADMAP「完整度的边界」）：已用现有真实工程验证
+  （Compose BOM、192 个 `@Composable`/`setContent` 源文件；full-feature 构建、全类 ART
+  verify、Compose Categories 页面；每 ABI 25 个 `.so`、527 个 native 方法声明、native 库
+  未变且日志无 JNI 失败）。KMP 仍未验证；验收沿用 ROADMAP「新功能准入条件」的五条门槛。
 - **P2 backlog（未排期）**：Full L2 substitution（需活跃变量分析）、`java.util.logging` 8 处收敛、
   PNG lossless 压缩（纯体积）、per-replica（需 R4 数据）、3SAT 不透明常量（大概率不选）。
 - **不在 1.6 范围**：VMP / native / RASP 等新混淆类别（见 ROADMAP「明确不做的方向」）。

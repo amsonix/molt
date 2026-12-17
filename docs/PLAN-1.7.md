@@ -28,7 +28,7 @@
 
 ## 2. 1.7.0 主轴：DEX 层 flatten
 
-详细设计见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)；D0 真实工程基线已采集（282,592 attempted / 3,969 flattened / 106,888 mixed-register-kinds 跳过），见设计文档 §9。D1 安全切片与 D2/D2L/D2M/D2N/D2O/D2R 覆盖已完成真实工程 full-feature APK 的冷启动/首屏运行和全类 ART 验证（282,592 attempted / **83,249 flattened**：共享 dispatcher 45,607 + 后继集合分组回退 37,642；D1 时为 4,576，D2A throw 时为 4,695，框架类层次后为 12,747，家族守卫收窄后为 27,191，放开已解析未初始化引用后为 28,897，基础类层次修复后为 38,482，try/catch 首版为 41,140，try/catch handler 修复后为 42,366，D2L 后为 75,107，D2M 后为 79,726，D2N 后为 81,027，D2O 后为 81,189），见设计文档 §10。D2 已支持普通 `throw`、try/catch（保留异常表，handler 可省略未使用的 `move-exception`）、monitor、packed/sparse switch（保留直接 case 边，case 目标为 GOTO 的 15 个方法跳过；switch-only 方法降级为 if-eq 链）、fill-array-data、细分 `type-conflict`，从 Android boot classpath 补入完整框架类层次（6,230 个类头，基础类也改用 Android 类头），类型族守卫仅对引用 float 字段/数组的方法保留；已解析的普通/未初始化引用混用交由逐指令比较。D2K 把 type-analysis 拆成 read-conflict/read-type 等子桶；D2L 在共享 dispatcher 被类型验证以 `type-conflict:type-analysis*` 拒绝后，按源块后继集合分组重试，保持目标块的前驱类型集合；D2M 放开 monitor，依赖保留的异常表维持进出/异常释放；D2N 保留 switch 与 payload，寄存器扩容时重建 selector 与元素目标；D2O 保留 fill-array-data/ArrayPayload；D2R 对 switch-only 方法降级并复用 dispatcher；D3F 把 dispatcher 改为 packed/sparse switch（类型验证拒绝时 if 链 fallback），共享 45,607 不变、分区 37,511→37,642；D3G 再加按方法种子的 state 排列与扩容调试信息保留，覆盖仍 83,249；D3I 用活跃性复用把安全口径提高到 83,321；D3M 对分区候选放宽 constant-precision guard 后达到 91,579（shared 45,672 + partitioned 45,907）。当前 type-conflict 10,557：read-conflict 5,410 / family-mix 1,848 / constant-precision 2,283 / reference-mix 530 / base-conflict 240 / register-shape 139 / read-type-ref 89 / read-type-int 16 / read-type-other 2。中间构建曾达到 2.4–4 万但被 ART 判定不安全，且有一次通过 ART verify 的构建因 dispatcher 入口标签错误在启动时 ANR（已修复）。D2J 的类型精度放宽（42,999 候选）被 ART 精确常量规则拒绝并已回退。完整 ART 常量模型与 if-chain/双寄存器活跃性扩展仍待补（D3M 用分区前驱保持恢复了 8,258 个 constant-precision 方法）；登录/支付成功状态（需外网与完整 Play，2026-12-18 后复验）仍待补；stress corpus 已补；用户已手工访问登录、付费、播放路径；第二台 OnePlus Play 不完整，不能购买或三方登录；D2R 的 AAB universal/split、Pixel 4、OnePlus Android 16 真机与 API 37.1 / 16KB 模拟器均已完成；D3F/D3G 本轮在 Pixel 4 完成 AAB universal 安装、全类 ART verify 与首页启动，split/OnePlus/API37 未重跑。
+详细设计见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)；D0 真实工程基线已采集（282,592 attempted / 3,969 flattened / 106,888 mixed-register-kinds 跳过），见设计文档 §9。D1 安全切片与 D2/D2L/D2M/D2N/D2O/D2R 覆盖已完成真实工程 full-feature APK 的冷启动/首屏运行和全类 ART 验证（282,592 attempted / **83,249 flattened**：共享 dispatcher 45,607 + 后继集合分组回退 37,642；D1 时为 4,576，D2A throw 时为 4,695，框架类层次后为 12,747，家族守卫收窄后为 27,191，放开已解析未初始化引用后为 28,897，基础类层次修复后为 38,482，try/catch 首版为 41,140，try/catch handler 修复后为 42,366，D2L 后为 75,107，D2M 后为 79,726，D2N 后为 81,027，D2O 后为 81,189），见设计文档 §10。D2 已支持普通 `throw`、try/catch（保留异常表，handler 可省略未使用的 `move-exception`）、monitor、packed/sparse switch（保留直接 case 边，case 目标为 GOTO 的 15 个方法跳过；switch-only 方法降级为 if-eq 链）、fill-array-data、细分 `type-conflict`，从 Android boot classpath 补入完整框架类层次（6,230 个类头，基础类也改用 Android 类头），类型族守卫仅对引用 float 字段/数组的方法保留；已解析的普通/未初始化引用混用交由逐指令比较。D2K 把 type-analysis 拆成 read-conflict/read-type 等子桶；D2L 在共享 dispatcher 被类型验证以 `type-conflict:type-analysis*` 拒绝后，按源块后继集合分组重试，保持目标块的前驱类型集合；D2M 放开 monitor，依赖保留的异常表维持进出/异常释放；D2N 保留 switch 与 payload，寄存器扩容时重建 selector 与元素目标；D2O 保留 fill-array-data/ArrayPayload；D2R 对 switch-only 方法降级并复用 dispatcher；D3F 把 dispatcher 改为 packed/sparse switch（类型验证拒绝时 if 链 fallback），共享 45,607 不变、分区 37,511→37,642；D3G 再加按方法种子的 state 排列与扩容调试信息保留，覆盖仍 83,249；D3I 用活跃性复用把安全口径提高到 83,321；D3M 对分区候选放宽 constant-precision guard 后达到 91,579（shared 45,672 + partitioned 45,907）。当前 type-conflict 10,557：read-conflict 5,410 / family-mix 1,848 / constant-precision 2,283 / reference-mix 530 / base-conflict 240 / register-shape 139 / read-type-ref 89 / read-type-int 16 / read-type-other 2。中间构建曾达到 2.4–4 万但被 ART 判定不安全，且有一次通过 ART verify 的构建因 dispatcher 入口标签错误在启动时 ANR（已修复）。D2J 的类型精度放宽（42,999 候选）被 ART 精确常量规则拒绝并已回退。完整 ART 常量模型与 if-chain/双寄存器活跃性扩展仍待补（D3M 用分区前驱保持恢复了 8,258 个 constant-precision 方法）；登录、播放、支付场景已实操：Pixel 4 有 Billing 付款成功、金币到账、native 播放器/MediaCodec 播放与 Google 登录流程日志，设备登录态有效；应用私有文件日志已确认 Google 登录成功（14:07、14:32、14:46）；成功记录不在 logcat（release 构建关闭控制台日志）；第二台 OnePlus Play 不完整，但不再作为 Pixel 4 的阻塞；D2R 的 AAB universal/split、Pixel 4、OnePlus Android 16 真机与 API 37.1 / 16KB 模拟器均已完成；D3F/D3G 本轮在 Pixel 4 完成 AAB universal 安装、全类 ART verify 与首页启动，split/OnePlus/API37 未重跑。
 
 ### 2.1 当前状态
 
@@ -87,7 +87,7 @@
   - 跳过 no-dispatch-target 4,696、构造器，以及 switch-goto-target 15 等边界；try/catch、monitor、switch、fill-array-data 已支持常规形态；switch-only 方法多数已降级成功，剩余 76 个不满足预处理；无分支 fill-array 方法仍落在 single-block；
   - 保守准入仍产生 type-conflict 10,557（read-conflict 5,410、family-mix 1,848、constant-precision 2,283、reference-mix 530 等）；D3M 已恢复 8,258 个 constant-precision 方法，剩余 read-conflict/family-mix 与完整 ART 常量模型是下一批覆盖恢复项；
   - dispatcher 主路径已改为 packed/sparse switch，类型验证拒绝时回退 if 链；state 已按方法种子排列并保留行号/debug item；更强 XOR share 尚未做；
-  - 自动化未执行登录/付费/播放；用户手工访问了两台真机的相关路径。播放有媒体日志和观看历史证据；登录/支付未看到成功状态（两台仍是 Guest，Pixel 4 Billing 查询返回 12/6）。当前网络无法访问登录/购买所需外网，第二台 OnePlus Play 不完整，无法购买或三方登录；成功验证需 2026-12-18 在完整 Play + 外网环境复验。验证期间清过 logcat，更早记录可能丢失。D2O 的 guest 状态已 smoke 访问首页/Shorts/会员付费墙/AI Stories/My List/Profile 与顶部分类页，D2R 在 OnePlus / Android 16 真机上验证了启动到首页、AAB universal/split、底部页面 smoke 与全类 ART；
+  - 自动化未执行登录/付费/播放；用户在两台真机手工操作。Pixel 4 后续日志/界面补充了成功证据：14:07 Google Play Billing 流程进入付款页并显示“付款成功”，返回账户页后金币/奖励到账；播放有 native 播放器许可、MediaCodec/AAudio 与观看历史；登录流程有 Google/Facebook 登录日志，设备登录态有效（登录入口不显示、ID/余额可见；账户页顶部文案不作登录状态判据）。应用私有文件日志已确认 Google 登录成功：14:07、14:32、14:46 均有成功记录及随后的登录成功回调。release 构建关闭控制台日志，这些成功记录只在应用私有文件日志，不在 logcat。因此登录/播放/支付按“已实操”记录，不再列为外网复验阻塞；第二台 OnePlus Play 仍不完整。验证期间清过 logcat，更早记录可能丢失，当前界面与残留日志相互印证。D2O 的 guest 状态已 smoke 访问首页/Shorts/会员付费墙/AI Stories/My List/Profile 与顶部分类页，D2R 在 OnePlus / Android 16 真机上验证了启动到首页、AAB universal/split、底部页面 smoke 与全类 ART；
   - `DexControlFlowFlattenerTest` 更多是“不能乱动”的安全网，语义/形态覆盖不足。
 - 已知根因：共享 dispatcher 使所有块互为可能前驱，ART verifier 会在 label 处合并寄存器类型；narrow/wide/ref 甚至不同引用类型合并成 Conflict 后即 `VerifyError`。首次真机失败就是生成的 ChaCha helper 上这个形态。
 
@@ -260,26 +260,31 @@
 - 探针是 build/structure 级，不声称 CI 自动启动 APK/AAB；真实工程的启动证据在本文件其他 P0 记录中保留。
 - 验证：`moltObfuscateFeatureProbeTest -PmoltFeature=F22-full-feature-apk` 与 `F23-full-feature-aab` 本地通过；新增 `FeatureProbeProfilesTest.fullFeaturePresetCombinesAllAssertedSwitches` 单测。全量 525 项（`:plugin:test` 517 + `:resource-keep:test` 8），0 失败、16 skipped。
 
-### P1-2 Compose / JNI-heavy / KMP 形态准入（既有真实工程含 Compose）
+### P1-2 Compose / JNI-heavy / KMP 形态准入（既有真实工程含 Compose + JNI-heavy）
 
-- 原计划寻找第三个工程；实际现有验证用真实工程本身就是 Compose-heavy：含 Compose BOM、
-  activity-compose、navigation-compose、Material3 等依赖，192 个源码文件出现
-  `@Composable` / `setContent`。Compose 形态因此使用该工程完成，无需另找第三个工程；
-  JNI-heavy / KMP 仍未单独覆盖。
+- 原计划寻找第三个工程；实际现有验证用真实工程本身就是 Compose-heavy + JNI-heavy：
+  Compose BOM、activity-compose、navigation-compose、Material3，192 个源码文件出现
+  `@Composable` / `setContent`；AAB 含 25 个 `.so`/ABI（2 ABI 共 50 个条目），DEX 有
+  527 个 native 方法声明。Compose 与 JNI-heavy 形态因此使用该工程完成，无需另找第三个工程；
+  KMP 仍未单独覆盖。
 - 记录动态资源、反射、R8、lambda/嵌套类、Baseline/Crashlytics 的实际结果。
 - 不把现有工程当成“全功能开关默认开启”的背书；每个结论回到产物和真机证据。
 
 验收：工程应用插件后全功能 APK/AAB 构建、启动与指定业务路径通过；发现的 bug 回填单元/回归测试。
 
-**状态（2026-12-17）：Compose 形态已完成（使用现有真实工程）；JNI-heavy/KMP 未单独覆盖。**
+**状态（2026-12-17）：Compose 与 JNI-heavy 形态已完成（使用现有真实工程）；KMP 未单独覆盖。**
 
-- 现有真实工程（含 Compose）full-feature APK/AAB 构建通过；Pixel 4 全类 ART verify
+- 现有真实工程（含 Compose/JNI-heavy）full-feature APK/AAB 构建通过；Pixel 4 全类 ART verify
   `Success`，冷启动到首页 `Status: ok`，无 FATAL/VerifyError/ANR。
 - Compose 证据：依赖含 Compose BOM / activity-compose / navigation-compose / Material3；
   源码有 192 个文件出现 `@Composable` / `setContent`；D18 构建在 Pixel 4 上进入 Categories
   页，UI 层级包含 `androidx.compose.ui.platform.ComposeView`。
+- JNI-heavy 证据：AAB 有 25 个 `.so`/ABI（`arm64-v8a`/`armeabi-v7a` 共 50 个条目），
+  DEX 有 527 个 `native` 方法声明；与 D15-off 基线对照，native 方法数同为 527，`.so`
+  集合与内容完全一致。应用代码显式加载 native 日志库；日志有 native 播放器
+  license 与 MediaCodec 播放，启动/运行日志无 UnsatisfiedLinkError/JNI crash。
 - P0/P1 里的动态资源、字符串、R8/R6、Baseline 与 Crashlytics 结果均由同一真实工程覆盖；
-  本轮未观察到 Compose 专项回归。
+  本轮未观察到 Compose 或 JNI 专项回归。
 
 ### P1-3 CI 稳定性与发布卫生
 
@@ -317,9 +322,10 @@
 - 1.6.0 的 tag/CI 规范保持不变；1.7.0 tag 等 Maven Central/Portal 发布阻塞与 CI 镜像修复的
   远端复验后创建。
 
-**当前外部阻塞（2026-12-17 复核）**：JNI-heavy / KMP 工程形态未单独覆盖（Compose 已由现有
+**当前外部阻塞（2026-12-17 复核）**：KMP 工程形态未单独覆盖（Compose 与 JNI-heavy 已由现有
 真实工程覆盖）；1.6.0 Maven Central/Portal 发布与 1.7.0 双渠道产物校验依赖外部凭据/人工操作；
-登录/支付成功状态需 2026-12-18 后在完整 Play + 外网环境复验（第二台 OnePlus Play 不完整）。
+Pixel 4 登录/播放/支付已实操并留有日志/界面证据（应用私有文件日志已确认 Google 登录成功及登录成功回调；账户页顶部文案不作判据），
+第二台 OnePlus Play 不完整但不再是 Pixel 4 验收阻塞。
 
 ### P1-4 移除 1.6.0 已 deprecated 的 `dexPerturb`（已完成，2026-12-17）
 
@@ -345,7 +351,7 @@
 2. 其余 P0 全部有可失败的反向断言和 CI/回归覆盖；
 3. 真实工程 full-feature APK/AAB 在 `leakGate=fail` 下通过，剩余边界有明确报告；
 4. R6 两个组合有 gate 结果；
-5. Compose 形态随现有真实工程完成准入验证；JNI-heavy / KMP 若取得再补；
+5. Compose 与 JNI-heavy 形态随现有真实工程完成准入验证；KMP 若取得再补；
 6. 单测/回归/AGP 矩阵无已知回归，1.7.0 文档/版本/发布记录同步。
 
 建议按 6–8 周单人排期（不是承诺日期；DEX flatten 占最大块）：
@@ -356,7 +362,7 @@
 | 第 2–3 周 | verifier 类型引擎；替换粗守卫；语义测试 |
 | 第 4 周 | 覆盖扩展（try/catch/switch/throw 等按基线取舍）；dispatcher 重做 |
 | 第 5 周 | ART/真机/真实工程性能与强度验证；CFF/R6 与 gate |
-| 第 6 周 | JNI-heavy/KMP 工程（若可用）、CI 稳定性、移除 dexPerturb、文档/RC |
+| 第 6 周 | KMP 工程（若可用）、CI 稳定性、移除 dexPerturb、文档/RC |
 | 第 7–8 周 | 剩余收口、验收与 1.7.0 发布准备 |
 
 ## 7. 已确认决策（2026-12-16）
