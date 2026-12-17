@@ -370,11 +370,14 @@ internal object DexControlFlowFlattener {
             // verification rejects that CFG, retry with successor-set dispatcher groups.
             // Each group contains only sources that originally target all of its targets,
             // so it adds no verifier predecessor while still routing every branch through
-            // state dispatch. This is a weaker, partitioned form of flattening.
+            // state dispatch. This is a weaker, partitioned form of flattening. For the
+            // same reason, a partitioned candidate may bypass the constant-precision
+            // guard; the shared attempt above must still satisfy it.
             if (config.partitionedFallback &&
                 shared is SafeFlattenResult.Ok &&
                 shared.blocks == 0 &&
-                shared.skipReason?.startsWith("type-conflict:type-analysis") == true
+                (shared.skipReason?.startsWith("type-conflict:type-analysis") == true ||
+                    shared.skipReason == "type-conflict:constant-precision")
             ) {
                 val partitionedResult = attemptFlatten(
                     method, impl, config, parameterRegisterCount, verifier, partitioned = true,
@@ -415,7 +418,10 @@ internal object DexControlFlowFlattener {
                 dispatcherKind = kind,
                 stateEncodingSeed = stateEncodingSeed,
             ) { originalIndexMap = it } ?: return null
-            return verifyCandidate(method, impl, result, originalIndexMap, verifier, registerOffset)
+            return verifyCandidate(
+                method, impl, result, originalIndexMap, verifier, registerOffset,
+                allowConstantPrecision = partitioned,
+            )
         }
         fun runWithFallback(input: MethodImplementation, forced: Pair<Int, Int>?, registerOffset: Int): SafeFlattenResult? {
             val switched = run(DispatcherKind.SWITCH, input, forced, registerOffset) ?: return null
@@ -552,11 +558,20 @@ internal object DexControlFlowFlattener {
         originalIndexMap: IntArray?,
         verifier: DexFlattenTypeVerifier?,
         registerOffset: Int,
+        allowConstantPrecision: Boolean = false,
     ): SafeFlattenResult {
         if (verifier == null || result !is SafeFlattenResult.Ok || result.blocks == 0) return result
         if (originalIndexMap == null) return safeNoOp(originalImpl, "type-analysis-failed")
         val candidate = methodWithImplementation(method, result.implementation)
-        return when (val verification = verifier.verify(method, candidate, originalIndexMap, registerOffset)) {
+        return when (
+            val verification = verifier.verify(
+                method,
+                candidate,
+                originalIndexMap,
+                registerOffset,
+                allowConstantPrecision = allowConstantPrecision,
+            )
+        ) {
             DexFlattenTypeVerifier.Result.Safe -> result
             is DexFlattenTypeVerifier.Result.Conflict ->
                 safeNoOp(originalImpl, "type-conflict:${typeConflictCategory(verification.reason)}")

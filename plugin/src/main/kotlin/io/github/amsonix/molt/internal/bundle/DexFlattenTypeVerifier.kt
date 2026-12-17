@@ -45,7 +45,9 @@ import java.util.BitSet
  * 把通用 32 位 IGET/SGET/AGET 读取固定推断为 int。因此验证前仍保守拒绝：无法完整解析
  * 跨度的引用变化、常量与非恒定定义混用后用于 float/wide，以及引用 float 字段/数组的
  * 方法中的类型族混用。已解析引用（含未初始化引用）之间的变化和已建模的类型族混用交给
- * 逐指令类型比较判断。真机 ART 仍是最终裁判。
+ * 逐指令类型比较判断。唯一例外是分区 dispatcher 的常量精度守卫：它保持原方法的后继
+ * 集合（不增加 verifier 前驱），因此允许把该守卫留给逐指令比较；共享 dispatcher 仍
+ * 强制保留。真机 ART 仍是最终裁判。
  */
 internal class DexFlattenTypeVerifier(
     private val classPath: ClassPath,
@@ -70,6 +72,7 @@ internal class DexFlattenTypeVerifier(
         candidate: Method,
         baseToCandidate: IntArray,
         registerOffset: Int = 0,
+        allowConstantPrecision: Boolean = false,
     ): Result {
         if (!DexArtMergeRules.installed) return Result.Unsupported("art-merge-table")
         val baseImpl = base.implementation ?: return Result.Unsupported("base-no-implementation")
@@ -81,7 +84,12 @@ internal class DexFlattenTypeVerifier(
         }
 
         val baseAnalyzer = analyze(base) ?: return Result.Unsupported("base-analysis")
-        conservativeRegisterGuard(base, baseAnalyzer, baseImpl)?.let {
+        conservativeRegisterGuard(
+            base,
+            baseAnalyzer,
+            baseImpl,
+            allowConstantPrecision = allowConstantPrecision,
+        )?.let {
             return Result.Conflict(it)
         }
         val candidateAnalyzer = analyze(candidate) ?: return Result.Unsupported("candidate-analysis")
@@ -281,6 +289,7 @@ internal class DexFlattenTypeVerifier(
         base: Method,
         analyzer: MethodAnalyzer,
         impl: org.jf.dexlib2.iface.MethodImplementation,
+        allowConstantPrecision: Boolean = false,
     ): String? {
         val count = impl.registerCount
         val familyMask = IntArray(count)
@@ -424,7 +433,8 @@ internal class DexFlattenTypeVerifier(
                 return "reference-family-mix@v$register"
             }
             if ((floatUse[register] || wideUse[register]) &&
-                constantDef[register] && nonConstantDef[register]
+                constantDef[register] && nonConstantDef[register] &&
+                !allowConstantPrecision
             ) {
                 return "constant-precision@v$register"
             }

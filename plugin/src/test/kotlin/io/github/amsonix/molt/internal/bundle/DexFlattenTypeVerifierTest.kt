@@ -27,6 +27,7 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11n
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21c
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21ih
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21s
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction23x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31t
@@ -211,6 +212,58 @@ class DexFlattenTypeVerifierTest {
         assertTrue("unexpected result: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
         assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
         assertEquals("type-conflict:family-mix", result.skipReason)
+    }
+
+    /**
+     * A wide local with both a numeric-constant and a non-constant definition trips the
+     * constant-precision guard for the shared dispatcher. The partitioned fallback keeps
+     * each target's predecessor set, so the guard is relaxed only for that candidate.
+     */
+    @Test
+    fun partitionedDispatcherCanRecoverConstantPrecisionGuard() {
+        val m = ImmutableMethod(
+            "Lfixture/TypeProbe;",
+            "probe",
+            listOf(
+                ImmutableMethodParameter("J", null, null),
+                ImmutableMethodParameter("I", null, null),
+            ),
+            "J",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            ImmutableMethodImplementation(
+                5,
+                listOf(
+                    ImmutableInstruction21t(Opcode.IF_EQZ, 4, 5),
+                    ImmutableInstruction21s(Opcode.CONST_WIDE_16, 0, 1),
+                    ImmutableInstruction10t(Opcode.GOTO, 2),
+                    ImmutableInstruction12x(Opcode.MOVE_WIDE, 0, 2),
+                    ImmutableInstruction11x(Opcode.RETURN_WIDE, 0),
+                ),
+                emptyList(),
+                emptyList(),
+            ),
+        )
+        val verifier = DexFlattenTypeVerifier(classPathFor(m))
+
+        val sharedOnly = DexControlFlowFlattener.flatten(
+            m,
+            DexControlFlowFlattener.Config(partitionedFallback = false),
+            verifier = verifier,
+        )
+        assertTrue("unexpected shared result: $sharedOnly", sharedOnly is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertEquals(
+            "shared guarded candidate should report constant precision",
+            "type-conflict:constant-precision",
+            (sharedOnly as DexControlFlowFlattener.SafeFlattenResult.Ok).skipReason,
+        )
+
+        val partitioned = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+        assertTrue("unexpected partitioned result: $partitioned", partitioned is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = partitioned as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue("partitioned dispatcher should flatten: $partitioned", ok.blocks > 0)
+        assertTrue("expected partitioned dispatcher", ok.partitioned)
     }
 
     @Test
