@@ -280,7 +280,8 @@
   `(unreleased)`、release notes 为候选稿，1.7.0 tag 尚未创建。
 - **本地发布校验**：版本切换后 `:plugin:test :resource-keep:test` 527/0/16；
   `:plugin:publishToMavenLocal -PcentralPublish` 生成 1.7.0 的 jar/sources/javadoc/POM
-  （licenses/developers/scm 存在）；sample `help` 确认解析到 1.7.0。sample 完整 assemble
+  （licenses/developers/scm 存在）；sample `help` 确认解析到 1.7.0；F22/F23 两个
+  full-feature 探针在 1.7.0 版本下重新本地通过。sample 完整 assemble
   在配置后因外网无法下载 `com.android.tools.lint:lint-gradle:31.0.2` 失败（TLS/代理
   握手），这是依赖网络问题，不是版本解析失败；未绕过 lint 伪造构建通过。
 - **Maven Central / Plugin Portal**：1.6.0 仍需外部凭据与 Portal 人工 release；1.7.0 双渠道
