@@ -3,7 +3,54 @@
 记录已讨论的方向与状态（含 1.6.0 闭环），按优先级排序。
 
 > 1.7.0 发布说明（候选）：**[releases/1.7.0.md](releases/1.7.0.md)**；1.6.0：**[releases/1.6.0.md](releases/1.6.0.md)**；未完成项与调查见 [RESEARCH §12](RESEARCH.zh-CN.md)。
-> 下一个版本规划：**[PLAN-1.7.md](PLAN-1.7.md)**（草案，待确认）。
+
+## 1.7.0 计划与交付状态
+
+> 本节取代原先独立的 1.7 规划文件。规划输入、决策和交付状态放在这里；实现证据见 [1.7.0 发布说明](releases/1.7.0.zh-CN.md)、[ACCEPTANCE](ACCEPTANCE.zh-CN.md)、[RESEARCH §12](RESEARCH.zh-CN.md) 与 [DEX-FLATTEN](design/DEX-FLATTEN.zh-CN.md)。后续状态更新只改这些主题文档，不再新增按版本拆分的规划文件。
+
+**规划基线（1.6.0，2026-12-16）。** 之前现有真实工程的全功能验证留下以下观测和驱动因素：
+
+- class CFF 平坦化 500 个方法（候选 5043，默认上限），其中 28 个含循环；5043 是 CFF 候选，不是 DEX flatten 的候选数；
+- DEX flatten 仍是内部开关、默认关闭，真实工程尚未测；sample 只有 `flatprobe=ok` / `flatsem=ok`；
+- per-site：9 个调用点；attr 改名：2231 个；Junk Activity：5 个；
+- 动态 `getIdentifier`：扫描 57 个，保留 36 个，21 个无法反查；仍有 1 处 typed `openRawResource` 未改写；
+- 字符串自检：6499 条已加密明文、141 条残留、3 条 ConstantValue 仍在 `static_values`（默认 `warn`）；
+- R4 字符串重复：6499 distinct / 14964 次出现 / 8465 个重复；全量 per-site 随机化约增加 0.75–1.1 MB；
+- 18 行 AGP 矩阵中 R6 仍未闭合；
+- 1.6.0 基线：454 项单测、73/0 回归、18 行矩阵（6 probes）、全功能真实工程 APK/AAB 通过。
+
+**已交付范围**
+
+| 规划项 | 结果 |
+|---|---|
+| DEX 层 flatten（P0 主轴） | opt-in DSL `dexControlFlow { enabled.set(true); flatten.set(true) }`；switch 优先 dispatcher 与 if 链回退、保留前驱的分区 dispatcher 回退、按方法种子的 state id、保留调试信息；支持 throw/try-catch/monitor/switch/fill-array-data/框架形态。当前 full-feature：91,579 个方法（45,672 shared + 45,907 partitioned）；D3M 恢复 8,258 个 constant-precision 方法。ART/启动/历史和边界见 [DEX-FLATTEN](design/DEX-FLATTEN.zh-CN.md)。 |
+| P0-1 严格字符串门禁 | 拼接字符串 recipe/常量进入正常加密通道；清单记录 R8 前源残留（`resv:` / `res:`）；报告拆分 `inScopeLeaked` / `projectPackageLeaked` / `externalLeaked`；`leakGate=fail` 只对选择集生效。当前 full-feature AAB 通过，`inScopeLeaked=0`、`constantValueStillInStaticValues=0`。 |
+| P0-2 动态查找与 typed raw | `getIdentifier` 名字按应用资源表解析分类；应用自有但反查失败的名字给出 `keep.xml` 提示。`openRawResource(int, TypedValue)` 改写到等价的 `RawAssets` overload，保留 framework 填写 `TypedValue` 的契约。 |
+| P0-3 CFF 覆盖预算 | 确定性优先级（priority classes/packages → 含循环 → 顶层 → 嵌套 → 生成类），排除生成的 junk/fog/fogassets，统计未尝试候选，局部类型冲突预跳过并用 ASM `BasicVerifier` 回退。默认上限保持 500；500 方法 full-feature 构建通过；1000 方法试验达到 175 个含循环方法但更慢。 |
+| P0-4 R8/AGP 9 交互 | R6 探针覆盖 AGP 9.1 默认 repackageclasses 下的 AAR `-applymapping`，以及 optimized resource shrinking 与资源改写同时开启；两项通过，`r6-probe` 进入 PR/release gate，AGP < 9.1 显式失败而不是跳过。 |
+| P1-1 全功能 CI 夹具 | `full-feature` preset 与 F22/F23；一次构建组合 CFF、DEX flatten、per-site、attr、raw、Junk Activity/Manifest、图片检查、Baseline sync、Crashlytics hook；nightly 必跑并在 tag 门禁运行。它是构建/结构夹具，不替代真机业务路径验证。 |
+| P1-2 形态准入 | Compose 与 JNI-heavy 形态已用现有真实工程验证（Compose BOM、192 个 Compose 源文件、全类 ART verify；每 ABI 25 个 `.so`、527 个 native 方法、native 库未变）；KMP 未单独覆盖。 |
+| P1-3 CI/发布卫生 | F01/F06/AGP-smoke 的失败是 fixture 依赖解析的 Maven Central 429，不是插件逻辑；probe workflow 已优先使用 GCS Maven Central 镜像，并移除重复 setup-gradle。本地复跑通过；远端 CI 验证待推送。 |
+| P1-4 移除 `dexPerturb` | 实现/注入链路已删除；deprecated 的 `enabled`/`intensity` 开关保留为 no-op 并告警，列入 breaking change。 |
+
+规划中的 P2/范围外事项仍保留在下方 roadmap 章节：不默认 per-site/per-replica、不做 full L2 substitution、不做 3SAT 不透明常量、不新增产物通道、不做 VMP/native/RASP。
+
+**已确认的规划决策**
+
+1. DEX flatten 在真机验证通过后仍保持 opt-in。
+2. try/catch、switch 等形态在能证明安全时尽量支持，并按实际跳过分布排序。
+3. 先建立 DEX flatten 自己的候选/成功/跳过基线，再定覆盖数字；不拿 class CFF 的 5043 当 DEX 指标。
+4. `skip` 永久保留为安全兜底。用 verifier 级分析替代粗守卫；类型归一化或分区 dispatcher 只有在可证明安全时才使用。
+5. 1.7.0 删除 `dexPerturb` 实现，但保留 deprecated 的 no-op DSL 形状与告警。
+6. 1.6.0 的中央仓库/Portal 发布仍由发布窗口人工完成，不阻塞 1.7.0 启动。
+
+**未决项**
+
+- KMP 形态未单独验证。
+- ART 精确常量模型仍未完成；DEX flatten 保留保守跳过（read-conflict、family-mix、invalid-register、too-many-blocks）。最近的活跃性/寄存器实验没有实质覆盖增益，已回退。
+- 远端 CI 仍需确认镜像修复；本地修复尚未推送。
+- 1.6.0 的 Maven Central/Portal 发布以及 1.7.0 tag/双渠道发布仍是外部/人工发布窗口步骤。
+- 规划退出标准第 6 条（版本/文档/发布记录同步）在创建 1.7.0 tag 时闭合；第 1–5 条的证据在发布说明、ACCEPTANCE、DEX-FLATTEN 与 RESEARCH。
 
 ## 已完成（历史 Backlog 闭环）
 
@@ -26,7 +73,7 @@
 | **CFF 覆盖率修复**（`includeClasses` 缺省取工程包；`maxInstructions` 120→1000；`maxBlocks` 12→100） | 真实工程的控制流覆盖 | 0.5–1 天 | **1.6.0 已完成 P0-3**，见 releases/1.6.0.md |
 | **字符串加密强度**（当前 key 随密文一起输出，任意字符串可自解；先把 key 移到 dex 侧，再跨类隐藏，可选 ChaCha20 + 流式扩散） | 安全 | 0.5 + 1–2 + 1–2 天 | **1.6.0 已完成 P0-4**，见 releases/1.6.0.md |
 | **下线 `dexPerturb`**（标记废弃；有了 `dexControlFlow` 后它没有独立价值）+ 修正 README/CONFIG 措辞 | 能力描述诚实性 | 1 小时 | **1.6.0 已完成（legacy）**，见 releases/1.6.0.md |
-| **`dexControlFlow` 增加 `flatten` 档**（dex 层 CFG 切块 + 状态 dispatch，逐方法回退）——补上与 pre-R8 `cff` 的差距，而不是再造一个扰动器 | dex 层的真实反编译成本 | 1–2 周 | **1.6.0 暂停（shelved）；1.7.0 重启并作为 P0 主轴；D1 安全切片与 D2 覆盖（普通 throw + try/catch + monitor + 保留直接 case 边的 packed/sparse switch（含 switch-only 降级）+ fill-array-data + Android 框架/基础类层次 + 未初始化引用 + 条件化类型族守卫 + 保留前驱类型的后继集合分组 dispatcher 回退）已通过真实工程 full-feature APK 冷启动/首屏和全类 ART 验证（D3M 后 full-feature 安全口径 91,579：共享 45,672 + 分区派发 45,907；D3I/D3F/D3G 历史 83,321/83,249）**，见 [PLAN-1.7](PLAN-1.7.md) / [DEX-FLATTEN](design/DEX-FLATTEN.md) |
+| **`dexControlFlow` 增加 `flatten` 档**（dex 层 CFG 切块 + 状态 dispatch，逐方法回退）——补上与 pre-R8 `cff` 的差距，而不是再造一个扰动器 | dex 层的真实反编译成本 | 1–2 周 | **1.6.0 暂停（shelved）；1.7.0 重启并作为 P0 主轴；D1 安全切片与 D2 覆盖（普通 throw + try/catch + monitor + 保留直接 case 边的 packed/sparse switch（含 switch-only 降级）+ fill-array-data + Android 框架/基础类层次 + 未初始化引用 + 条件化类型族守卫 + 保留前驱类型的后继集合分组 dispatcher 回退）已通过真实工程 full-feature APK 冷启动/首屏和全类 ART 验证（D3M 后 full-feature 安全口径 91,579：共享 45,672 + 分区派发 45,907；D3I/D3F/D3G 历史 83,321/83,249）**，见 [DEX-FLATTEN](design/DEX-FLATTEN.md) 与 [1.7.0 发布说明](releases/1.7.0.zh-CN.md) |
 | CI 稳定性：`runtime-smoke` 模拟器 + `agp-matrix` 冷缓存耗时 | CI 可靠性 | 1–2 天 | **1.6.0 部分完成；1.7.0 根因已定位（2026-12-17）**：F06/AGP smoke 是 fixture 依赖解析时 Maven Central 返回 429（kotlin-stdlib-jdk8，经 firebase-crashlytics-gradle 传递），不是插件断言失败；probe workflow 已改用 GCS Maven Central 镜像，等待远端 CI 复验，见 RESEARCH §12.3 |
 | 额外工程形态（Compose/JNI-heavy/KMP） | 补齐未验证形态 | 约 1 周 | **1.7.0 已由现有真实工程覆盖 Compose 与 JNI-heavy 形态**（Compose BOM、192 个 `@Composable`/`setContent` 源文件、Compose Categories 页面、全类 ART verify；每 ABI 25 个 `.so`、527 个 native 方法、native 库未变）；KMP 未单独覆盖，见 RESEARCH §12.4 |
 | L2 控制流替换的完整形态（`2addr` 算术拆分） | 控制流混淆覆盖 | 1 周 | 未排期：需要活跃变量分析找临时寄存器；1.4.0 只做不需要额外寄存器的等价替换，避免寄存器分配风险 |

@@ -906,7 +906,7 @@ and `tools/agp-compat.sh` reports R6 for AGP 9.1+. No silent skip or downgrade w
   ConstantValue channel (initial value becomes ciphertext + `<clinit>` restore), with an artifact gate; pitfalls documented in §6.4.
 - **D1 (string-encryption diversification)**: the R3 direction has landed per-class independent key + per-site; real-project dedup data has not arrived,
   and `decryptVariants` (default 4) still exists as entry rotation; per-replica not done.
-- **D3 (the three engineering items)**: R1/R2 landed in 1.6; R6 is closed by 1.7 P0-4; 1.7 scope is fixed in PLAN-1.7.
+- **D3 (the three engineering items)**: R1/R2 landed in 1.6; R6 is closed by 1.7 P0-4; 1.7 scope is recorded in the roadmap.
 
 ### 10.5 Not yet specified / Out of scope (original map)
 
@@ -1082,7 +1082,7 @@ The 1.3.0 lesson was "sample stayed green for months; the first real project exp
   continuing requires verifier-level type/lifetime analysis or a different design (register spilling / primitives-only methods).
 - The value side has no supporting data either: class-level CFF already provides flattening and has been verified on a real device; the incremental benefit of DEX-level flatten is unmeasured.
 - **Decision 2026-12-16: restart in 1.7.0 as a P0 mainline item.** The request is to make DEX-level flatten thorough;
-  see [PLAN-1.7.md](PLAN-1.7.md) and [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md).
+  see [ROADMAP](ROADMAP.md) and [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md).
 
 ### 12.3 CI stability (P1-1)
 

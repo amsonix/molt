@@ -3,7 +3,54 @@
 Discussed directions and their status (including the 1.6.0 closure), ordered by value.
 
 > 1.7.0 release notes (candidate): **[releases/1.7.0.md](releases/1.7.0.md)**; 1.6.0: **[releases/1.6.0.md](releases/1.6.0.md)**; remaining items and investigations: [RESEARCH §12](RESEARCH.md).
-> Next release plan: **[PLAN-1.7.md](PLAN-1.7.md)** (draft, pending confirmation).
+
+## 1.7.0 plan and delivery status
+
+> This section replaces the former standalone 1.7 plan. Planning inputs, decisions and delivery status live here; implementation evidence is in the [1.7.0 release notes](releases/1.7.0.md), [ACCEPTANCE](ACCEPTANCE.md), [RESEARCH §12](RESEARCH.md#12-160-engineering-record) and [DEX-FLATTEN](design/DEX-FLATTEN.md). Future status updates go into these topic documents, not a new per-version plan file.
+
+**Planning baseline (1.6.0, 2026-12-16).** The previous full-feature validation on the existing real project left these observations and drivers:
+
+- class CFF flattened 500 methods (5043 candidates; default cap) including 28 loop-bearing methods; the 5043 figure was CFF candidates, not DEX flatten candidates;
+- DEX flatten was an internal switch, off by default and not yet measured on the real project; sample only had `flatprobe=ok` / `flatsem=ok`;
+- per-site: 9 call sites; attr rename: 2231 attrs; Junk Activity: 5;
+- dynamic `getIdentifier`: 57 scanned, 36 kept, 21 unresolved; one typed `openRawResource` call site was still not rewritten;
+- string self-check: 6499 encrypted plaintext entries, 141 residuals, 3 ConstantValue entries still in `static_values` (default `warn`);
+- R4 string duplication: 6499 distinct / 14964 occurrences / 8465 duplicates; full per-site randomization would add about 0.75–1.1 MB;
+- the 18-row AGP matrix still had R6 open;
+- 1.6.0 baseline: 454 unit tests, a 73/0 regression run, the 18-row matrix (6 probes), and the all-feature real-project APK/AAB passing.
+
+**Delivered scope**
+
+| Plan item | Outcome |
+|---|---|
+| DEX-level flatten (main P0) | Opt-in DSL `dexControlFlow { enabled.set(true); flatten.set(true) }`; switch-first dispatcher with if-chain fallback, predecessor-preserving partitioned dispatcher fallback, method-seeded state ids, debug-info preservation, supported throw/try-catch/monitor/switch/fill-array-data/framework shapes. Current full-feature: 91,579 methods (45,672 shared + 45,907 partitioned); D3M recovered 8,258 constant-precision methods. ART/startup/history and limits are in [DEX-FLATTEN](design/DEX-FLATTEN.md). |
+| P0-1 strict string gate | Recipe/constant concatenations enter the normal encryption path; source residuals tracked (`resv:` / `res:`); reports split `inScopeLeaked` / `projectPackageLeaked` / `externalLeaked`; `leakGate=fail` applies to the selected set. Current full-feature AAB passes with `inScopeLeaked=0`, `constantValueStillInStaticValues=0`. |
+| P0-2 dynamic lookup and typed raw | `getIdentifier` names classified against the app resource table; app-owned unresolved names produce a `keep.xml` hint. `openRawResource(int, TypedValue)` is rewritten to an equivalent `RawAssets` overload that preserves framework `TypedValue` filling. |
+| P0-3 CFF coverage budget | Deterministic priority (priority classes/packages → loop-bearing → top-level → nested → generated), generated junk/fog/fogassets excluded, untried candidates counted, local-type-conflict pre-skip and ASM `BasicVerifier` fallback. Default cap stays 500; 500-method full-feature build passes; 1000-method trial reached 175 loop methods but was slower. |
+| P0-4 R8/AGP 9 interactions | R6 probes cover AAR `-applymapping` across AGP 9.1 default repackageclasses and optimized resource shrinking with resource rewriting; both pass, `r6-probe` is in PR/release gates, and AGP < 9.1 fails explicitly instead of skipping. |
+| P1-1 full-feature CI fixture | `full-feature` preset with F22/F23; CFF, DEX flatten, per-site, attr, raw, Junk Activity/Manifest, image checks, Baseline sync and Crashlytics hook in one build; nightly-required and tag-gated. It is a build/structure fixture, not a real-device business-path replacement. |
+| P1-2 shape admission | Compose and JNI-heavy shapes validated on the existing real project (Compose BOM, 192 Compose source files, all-class ART verify; 25 `.so` per ABI, 527 native methods, native libraries unchanged); KMP is not separately covered. |
+| P1-3 CI/release hygiene | F01/F06/AGP-smoke failures were fixture dependency-resolution Maven Central 429s, not plugin logic; probe workflows now prefer the GCS Maven Central mirror and run without duplicate setup-gradle. Local reruns pass; remote CI verification is pending a push. |
+| P1-4 remove `dexPerturb` | Implementation/injection paths removed; deprecated `enabled`/`intensity` switches remain no-ops with a warning. Listed as a breaking change. |
+
+The plan's P2/out-of-scope items remain in the lower roadmap sections: do not default per-site/per-replica, no full L2 substitution, no 3SAT opaque constants, no additional artifact channels, and no VMP/native/RASP.
+
+**Confirmed planning decisions**
+
+1. DEX flatten stays opt-in after real-device validation.
+2. Support try/catch, switch and similar shapes where safety can be proven, ordered by the actual skip distribution.
+3. Establish DEX flatten's own candidate/success/skip baseline before setting a coverage number; do not use class CFF's 5043 as the DEX metric.
+4. `skip` remains the permanent safety fallback. Use verifier-level analysis to replace coarse guards; use type normalization or partitioned dispatchers only when they remain provably safe.
+5. In 1.7.0 `dexPerturb` loses its implementation but keeps deprecated, no-op DSL shapes and a warning.
+6. Initial Central/Portal publication for 1.6.0 remained a manual release-window task; it does not block starting 1.7.0.
+
+**Open items**
+
+- KMP shape is not separately verified.
+- The exact ART constant model is still unfinished; DEX flatten keeps conservative skips (read-conflict, family-mix, invalid-register, too-many-blocks). Recent liveness/register experiments produced no meaningful coverage gain and were reverted.
+- Remote CI must confirm the mirror fix; the local fix is not pushed.
+- 1.6.0 Maven Central/Portal publication and the 1.7.0 tag/two-channel publication remain external/manual release-window steps.
+- Plan exit criterion 6 (version/docs/release-record sync) closes when the 1.7.0 tag is created; items 1–5 have evidence in the release notes, ACCEPTANCE, DEX-FLATTEN and RESEARCH.
 
 ## Done (closed backlog items)
 
@@ -26,7 +73,7 @@ Discussed directions and their status (including the 1.6.0 closure), ordered by 
 | **CFF coverage fixes** (`includeClasses` defaults to project packages; `maxInstructions` 120→1000; `maxBlocks` 12→100) | Control-flow coverage on real projects | 0.5–1 day | **1.6.0 done P0-3** — see releases/1.6.0.md |
 | **String-encryption strength** (key currently ships inside the ciphertext, so any string self-decrypts; move key to dex side, then hide it across classes, optionally ChaCha20 with stream diffusion) | Security | 0.5 + 1–2 + 1–2 days | **1.6.0 done P0-4** — see releases/1.6.0.md |
 | **Retire `dexPerturb`** (deprecate; no independent value once `dexControlFlow` exists) + wording fixes in README/CONFIG | Capability honesty | 1 hour | **1.6.0 done (legacy)** — see releases/1.6.0.md |
-| **`dexControlFlow` gains a `flatten` tier** (dex-stage CFG split + state dispatch, per-method fallback) — closes the gap vs the pre-R8 `cff`, rather than rebuilding a second perturber | Real decompilation cost at dex stage | 1–2 weeks | **1.6.0 shelved; restarted in 1.7.0 as a P0 mainline item; D1 safety slice and D2 coverage (throw + try/catch + monitor + switch with direct case edges and switch-only lowering + fill-array-data + Android framework/basic class hierarchy + resolved reference mixes + conditional type-family admission + successor-set partitioned dispatcher fallback) passed full-feature real-project APK cold start/first screen and all-class ART verification (D3M full-feature coverage 91,579: 45,672 shared + 45,907 partitioned; D3I/D3F/D3G historical 83,321/83,249)** — see [PLAN-1.7](PLAN-1.7.md) / [DEX-FLATTEN](design/DEX-FLATTEN.md) |
+| **`dexControlFlow` gains a `flatten` tier** (dex-stage CFG split + state dispatch, per-method fallback) — closes the gap vs the pre-R8 `cff`, rather than rebuilding a second perturber | Real decompilation cost at dex stage | 1–2 weeks | **1.6.0 shelved; restarted in 1.7.0 as a P0 mainline item; D1 safety slice and D2 coverage (throw + try/catch + monitor + switch with direct case edges and switch-only lowering + fill-array-data + Android framework/basic class hierarchy + resolved reference mixes + conditional type-family admission + successor-set partitioned dispatcher fallback) passed full-feature real-project APK cold start/first screen and all-class ART verification (D3M full-feature coverage 91,579: 45,672 shared + 45,907 partitioned; D3I/D3F/D3G historical 83,321/83,249)** — see [DEX-FLATTEN](design/DEX-FLATTEN.md) and the [1.7.0 release notes](releases/1.7.0.md) |
 | CI stability: `runtime-smoke` emulator + `agp-matrix` cold-cache time | CI reliability | 1–2 days | **1.6.0 partial; 1.7.0 root cause found (2026-12-17)**: F06/AGP smoke failures were fixture dependency-resolution Maven Central 429s (kotlin-stdlib-jdk8 via firebase-crashlytics-gradle), not plugin assertions; probe workflows now prefer the GCS Maven Central mirror and await remote CI verification — see RESEARCH §12.3 |
 | Additional project shapes (Compose/JNI-heavy/KMP) | Coverage of untested shapes | ~1 week | **Compose and JNI-heavy shapes covered in 1.7.0 by the existing real project** (Compose BOM, 192 `@Composable`/`setContent` source files, Compose Categories screen, full-class ART verify; 25 `.so`/ABI, 527 native methods, native libs unchanged); KMP not separately covered — see RESEARCH §12.4 |
 | Full L2 substitution (split `2addr` arithmetic) | Control-flow coverage | 1 week | unscheduled: needs liveness analysis to find a scratch register; 1.4.0 only does register-free equivalent rewrites |

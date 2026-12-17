@@ -872,7 +872,7 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
   ConstantValue 通道（初值换密文 + `<clinit>` 还原），带产物门禁；踩坑记录见 §6.4。
 - **D1（字符串加密分化）**：R3 方向已落地 per-class 独立 key + per-site；真实工程去重数据未到，
   `decryptVariants`（默认 4）仍作为入口轮换存在；per-replica 未做。
-- **D3（工程化三项）**：R1/R2 已在 1.6 落地；R6 已由 1.7 P0-4 关闭；1.7 范围已在 PLAN-1.7 定稿。
+- **D3（工程化三项）**：R1/R2 已在 1.6 落地；R6 已由 1.7 P0-4 关闭；1.7 范围已记录在 roadmap 中。
 
 ### 10.5 尚未指定 / Out of scope（原地图）
 
@@ -1048,7 +1048,7 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
   重启需要 verifier 级类型/生命周期分析或换设计（寄存器溢出 / 仅原语方法）。
 - 价值侧也无数据支撑: class 层 CFF 已提供平坦化能力且真机验过，DEX 层 flatten 的增量收益未测。
 - **2026-12-16 决策：1.7.0 重启并作为 P0 主轴**。用户明确要求把 DEX 层 flatten 深入做；
-  设计、类型分析路线、覆盖和真机验收见 [PLAN-1.7.md](PLAN-1.7.md) 与
+  设计、类型分析路线、覆盖和真机验收见 [ROADMAP](ROADMAP.zh-CN.md) 与
   [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)。
 
 ### 12.3 CI 稳定性（P1-1）
