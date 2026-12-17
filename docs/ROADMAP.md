@@ -2,7 +2,7 @@
 
 Discussed directions and their status (including the 1.6.0 closure and 1.7.0 delivery), ordered by value.
 
-> 1.7.0 release notes (candidate): **[releases/1.7.0.md](releases/1.7.0.md)**; 1.6.0: **[releases/1.6.0.md](releases/1.6.0.md)**; remaining items and investigations: [RESEARCH §12](RESEARCH.md).
+> 1.7.0 release notes: **[releases/1.7.0.md](releases/1.7.0.md)**; 1.6.0: **[releases/1.6.0.md](releases/1.6.0.md)**; remaining items and investigations: [RESEARCH §12](RESEARCH.md).
 
 ## 1.7.0 plan and delivery status
 
@@ -49,8 +49,8 @@ The plan's P2/out-of-scope items remain in the lower roadmap sections: do not de
 - KMP shape is not separately verified.
 - The exact ART constant model is still unfinished; DEX flatten keeps conservative skips (read-conflict, family-mix, invalid-register, too-many-blocks). Recent liveness/register experiments produced no meaningful coverage gain and were reverted.
 - Remote CI must confirm the mirror fix; the local fix is not pushed.
-- 1.6.0 Maven Central/Portal publication and the 1.7.0 tag/two-channel publication remain external/manual release-window steps.
-- Plan exit criterion 6 (version/docs/release-record sync) closes when the 1.7.0 tag is created; items 1–5 have evidence in the release notes, ACCEPTANCE, DEX-FLATTEN and RESEARCH.
+- 1.6.0 Maven Central/Portal publication remains incomplete; the 1.7.0 tag has been created and pushed, and two-channel artifact status follows the release workflow.
+- Plan exit criterion 6 (version/docs/release-record sync) closed with the 1.7.0 tag on 2026-12-18; items 1–5 have evidence in the release notes, ACCEPTANCE, DEX-FLATTEN and RESEARCH.
 
 ## Done (closed backlog items)
 

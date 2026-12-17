@@ -655,7 +655,7 @@ molt column is updated to 1.7.0.
 know whether disabling a switch changes the artifact, whether it introduces a VerifyError, or whether
 it keeps working across AGP versions. Molt turns each capability into a falsifiable assertion:
 
-- the current unit/TestKit suite is 528 tests (0 failures, 16 skipped at the 2026-12-17 snapshot), plus
+- the current unit/TestKit suite is 529 tests (0 failures, 16 skipped at the 2026-12-18 snapshot), plus
   artifact assertions, device runs, the AGP matrix and real-project checks;
 - each new capability has a negative assertion: switching it off must restore the baseline, otherwise
   it is not considered delivered;

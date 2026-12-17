@@ -2,7 +2,7 @@
 #
 # 触发矩阵：
 #   push(main) / pull_request  -> unit + feature-probe-gate(+agp802) + runtime-smoke(api 36)
-#   push(v* tag)               -> 以上 + runtime-smoke(api 30/36) + release-gate
+#   push(1.7.0-style tag)      -> 以上 + runtime-smoke(api 30/36) + release-gate
 #   schedule(每天 3 点) / 手动 -> 全部（nightly / cross-agp / weekly / runtime-smoke 30/36）
 #
 # 2026-12：runtime-smoke 从"只 tag/nightly"改成 push/PR 也跑一个 API 级别。
@@ -417,7 +417,7 @@ jobs:
           MOLT_PROBE_GRADLE_USER_HOME: ${{ github.workspace }}/.gradle-r6-probe
         run: ./gradlew :plugin:moltObfuscateAgpCompatR6Test -PtestAgp=9.1.1 -PtestGradle=9.3.1 --no-daemon
 
-  # 发版闸门：只在 v* tag 上执行，把必须绿的检查聚成一个可保护的分支规则目标。
+  # 发版闸门：只在版本 tag（如 1.7.0）上执行，把必须绿的检查聚成一个可保护的分支规则目标。
   release-gate:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest

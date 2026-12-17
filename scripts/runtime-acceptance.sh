@@ -12,8 +12,9 @@
 #   scripts/runtime-acceptance.sh --release           # 用宿主 release 包（开 R8，验 consumer rules）
 #   scripts/runtime-acceptance.sh --apk <path>        # 指定 APK
 #   scripts/runtime-acceptance.sh --keep              # 不卸载
+#   ANDROID_SERIAL=<serial> scripts/runtime-acceptance.sh  # 多设备时固定目标；未设置才选首台
 #
-# 无设备时**明确跳过**（退出 0），打印原因，不假装通过。
+# 无设备时**明确跳过**（退出 3），打印原因，不假装通过。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -71,8 +72,16 @@ ADB="$SDK_HOME/platform-tools/adb"
 [ -x "$ADB" ] || ADB=$(command -v adb 2>/dev/null || true)
 [ -n "$ADB" ] || skip "找不到 adb（设置 ANDROID_HOME 或把 platform-tools 放进 PATH）"
 
-online=$("$ADB" devices | awk -F'\t' '$2 == "device" {print $1}' | head -1)
+if [ -n "${ANDROID_SERIAL:-}" ]; then
+  online="$ANDROID_SERIAL"
+else
+  online=$("$ADB" devices | awk -F'\t' '$2 == "device" {print $1}' | head -1)
+fi
 [ -n "$online" ] || skip "没有已连接的设备/模拟器（adb devices 为空）"
+# Pin every following adb call to the same device. Choosing the first adb entry only
+# for the display line while ANDROID_SERIAL points at another device is misleading and
+# makes multi-device M1/M4/M5/M8 runs nondeterministic.
+export ANDROID_SERIAL="$online"
 ok "设备：$online"
 
 if [ -z "$APK" ]; then

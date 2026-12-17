@@ -2,7 +2,7 @@
 
 记录已讨论的方向与状态（含 1.6.0 闭环与 1.7.0 交付），按优先级排序。
 
-> 1.7.0 发布说明（候选）：**[releases/1.7.0.zh-CN.md](releases/1.7.0.zh-CN.md)**；1.6.0：**[releases/1.6.0.zh-CN.md](releases/1.6.0.zh-CN.md)**；未完成项与调查见 [RESEARCH §12](RESEARCH.zh-CN.md)。
+> 1.7.0 发布说明：**[releases/1.7.0.zh-CN.md](releases/1.7.0.zh-CN.md)**；1.6.0：**[releases/1.6.0.zh-CN.md](releases/1.6.0.zh-CN.md)**；未完成项与调查见 [RESEARCH §12](RESEARCH.zh-CN.md)。
 
 ## 1.7.0 计划与交付状态
 
@@ -49,8 +49,8 @@
 - KMP 形态未单独验证。
 - ART 精确常量模型仍未完成；DEX flatten 保留保守跳过（read-conflict、family-mix、invalid-register、too-many-blocks）。最近的活跃性/寄存器实验没有实质覆盖增益，已回退。
 - 远端 CI 仍需确认镜像修复；本地修复尚未推送。
-- 1.6.0 的 Maven Central/Portal 发布以及 1.7.0 tag/双渠道发布仍是外部/人工发布窗口步骤。
-- 规划退出标准第 6 条（版本/文档/发布记录同步）在创建 1.7.0 tag 时闭合；第 1–5 条的证据在发布说明、ACCEPTANCE、DEX-FLATTEN 与 RESEARCH。
+- 1.6.0 的 Maven Central/Portal 发布仍未完成；1.7.0 tag 已创建并推送，双渠道产物状态以发布流程为准。
+- 规划退出标准第 6 条（版本/文档/发布记录同步）已随 2026-12-18 的 1.7.0 tag 闭合；第 1–5 条的证据在发布说明、ACCEPTANCE、DEX-FLATTEN 与 RESEARCH。
 
 ## 已完成（历史 Backlog 闭环）
 

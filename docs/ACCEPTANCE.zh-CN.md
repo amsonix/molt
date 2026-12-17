@@ -2,7 +2,7 @@
 
 English: [ACCEPTANCE.md](ACCEPTANCE.md)
 
-**每个验收点都标注了执行方式：自动 / 人工。** 每个条目都给出了可执行的入口命令与判定标准，
+**每个验收点都标注了执行方式与入口。** 每个条目都给出了可执行的入口命令与判定标准，
 照着表格逐条跑即可完成验收，不依赖任何未入库的材料。
 
 ---
@@ -12,7 +12,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | 类型 | 含义 | 不满足时 |
 |---|---|---|
 | **A 类** | 自动化检查，必须全绿 | **不许发** |
-| **B 类** | 自动化覆盖不到，必须人工执行并记录结果 | 不许发（除非在发版说明里写明豁免理由） |
+| **B 类** | 依赖仓库外工程、真实设备或外部控制台的验收；可用 `scripts/m-acceptance.sh` 本地自动复跑，但默认 CI 不覆盖，结果须记录 | 不许发（除非在发版说明里写明豁免理由） |
 | **S 类** | 半自动：主体逻辑可自动，但需要一次人工触发或阈值判定（临时夹具、adb 计时、外部账号） | 按 B 类记录：发版前完成并在验收表写明结果 |
 | **C 类** | 一次性触发（首次真实执行） | 首次发布前必须做过一次 |
 
@@ -27,7 +27,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 
 | 编号 | 验收点 | 判定标准 | 方式 | 执行入口 |
 |---|---|---|---|---|
-| **G1** | 单元测试 | 528 条全绿、0 失败（16 skipped） | **自动** | `./gradlew :plugin:test :resource-keep:test` |
+| **G1** | 单元测试 | 529 条全绿、0 失败（16 skipped） | **自动** | `./gradlew :plugin:test :resource-keep:test` |
 | **G2** | AGP E2E 探针 | APK / AAB 变换 + AAR 合并 8 条全过 | **自动** | `regression.sh`（`--fast` 会跳过） |
 | **G3** | app 通道产物 | APK 与 AAB 都能构建出来 | **自动** | `regression.sh` |
 | **G4** | APK 资源名混淆 | 原资源名 `color_2E79B8` 在 arsc 里消失 | **自动** | `regression.sh` |
@@ -55,7 +55,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **G26** | Central 元数据 | `publishToMavenLocal -PcentralPublish` 产出 sources/javadoc，POM 含 licenses/developers/scm（sources/javadoc 只在 centralPublish 时附加，避免与 Plugin Portal 重复） | **A 类·自动**（本地；真实上传见 M6） | `~/.m2/.../1.7.0/` |
 | **G27** | AAB 控制流 | AAB 构建日志同样出现 L1/L2 计数 | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `:app:bundleGoogleRelease` 日志 |
 | **G28** | 控制流启动开销 | 开/关控制流的冷启动中位数退化 ≤5% | **S 类·半自动**（`am start -W` 采样，阈值人工判定） | 见 §1.3 命令块；复测见 §6.4 |
-| **G29** | 反混淆成本（CFG） | 开控制流后 DEX 基本块数必须增加（sample 1,651→3,443，+108.5%） | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `scripts/bench-control-flow.sh` |
+| **G29** | 反混淆成本（CFG） | 开控制流后 DEX 基本块数必须增加（sample 2026-12-18：2,177→3,323，+52.6%；jadx `if (` 230→837） | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `scripts/bench-control-flow.sh` |
 | **G30** | so 明文扫描 | APK/AAB 生成 `native-scan.txt`；命中 URL/key/token 时构建期 warn | **A 类·自动**（transform 内置） | 报告 + `regression.sh` |
 | **G31** | 构建期完整性 | 生成 `integrity-report.txt`，含签名证书 SHA-256；可用 `expectedCertificateSha256` 钉死 | **A 类·自动**（transform 内置） | 报告 + `regression.sh` |
 | **G32** | ASM CFF（opt-in 稳定；1.7 P0-3 预算） | 1.6 起默认 `skipLoops=false`、`maxInstructions=1000`、`maxBlocks=100`、`includeClasses` 可留空；sample 当前默认：候选 8、实平坦化 6、跳过循环 0（旧默认 `skipLoops=true` 时候选 6、实平坦化 5、跳过循环 1，CffProbe.sum）；日志区分不支持/指令超限/块超限/分析失败/其他；DEX 基本块 3,453→3,480（+27）；keep-only 基线逐类比较：3 个类 top2 同时增加（代表 9/3→26/14），不再依赖 mapping 类名选类；连续两次构建 DEX SHA-256 一致；Pixel 4 微基准：compute+clamp 2M 调用 12ms→23ms（约 1.9×），sum 200k 调用 3ms→14ms（约 4.7×）；AGP 矩阵 4/4 通过；真机 `cff=`/`cffsum=` 正确、无 `VerifyError`；1.7 P0-3：预算按 `priorityClasses`/`priorityPackages` → 含循环非生成类 → 顶层 → 嵌套 → 生成类排序（自动排除 junk/fog/fogassets），日志给出候选/因上限未尝试/跳过原因，局部类型冲突 128 个跳过并加 BasicVerifier 回退；真实 full-feature 500 方法/93 含循环无 R8 栈映射错误；CFF-off→on 冷启动中位 957→958ms、AAB +7KB、DEX +0.05% | **S 类·半自动**（sample 夹具 + 真机） | 见 [ROADMAP](ROADMAP.zh-CN.md)（1.7.0 计划与交付状态）、§1.3；复测见 §6.4 |
@@ -187,7 +187,7 @@ done
 
 # 9. 反混淆成本（G29）
 scripts/bench-control-flow.sh --jadx
-# 期望：blocks 增加；jadx 行数/if 对照（sample 1,651→3,443，if 184→1,122）
+# 期望：blocks 增加；jadx 行数/if 对照（sample 2026-12-18：2,177→3,323，if 230→837）
 
 # 11. ASM CFF（G32，opt-in 默认关）
 cd sample
@@ -206,7 +206,7 @@ cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity
 ### 1.3.1 1.6.0 专项验收（G34–G42 / R13–R15）
 
 ```bash
-# 0. 单测（G36–G40 的自动断言；当前 528 条）
+# 0. 单测（G36–G40 的自动断言；当前 529 条）
 ./gradlew :plugin:test
 
 # 1. 发布产物敏感扫描（G35）：正常通过；注入一个 jar 里存在的词应 FAILED
@@ -309,7 +309,7 @@ cp sample/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app
 ./tools/agp-compat.sh
 ```
 
-期望：单测 528 / 0；F22/F23 通过且报告 DEX flatten 尝试数与成功数 > 0；R6 在 AGP 9 两行通过；
+期望：单测 529 / 0；F22/F23 通过且报告 DEX flatten 尝试数与成功数 > 0；R6 在 AGP 9 两行通过；
 24 个 StressProbe 结果 off/on 一致；运行时日志有 `flatprobe=ok` / `flatsem=ok`；18 行矩阵
 及其 R6 列通过。严格门禁的 fail/warn/off 场景仍是 §1.3.1 的 G43。真实工程 D18 数字与
 Compose/JNI-heavy 形态核查（KMP 未覆盖）是 [releases/1.7.0.zh-CN.md](releases/1.7.0.zh-CN.md)
@@ -321,26 +321,25 @@ Compose/JNI-heavy 形态核查（KMP 未覆盖）是 [releases/1.7.0.zh-CN.md](r
 | 编号 | 验收点 | 判定标准 | 方式 | 执行入口 |
 |---|---|---|---|---|
 | **V1** | AGP 兼容矩阵 | CI 四档（8.0.2 / 8.5.1 / 8.13.2 / 9.3.1）各跑：整包合并 + library/app 装配 + arsc 改名边界 + **single 模式跨模块拦截** + CFF + 1.6 字符串门禁 smoke（固定 key/per-site/报告/DEX 校验）；`tools/agp-compat.sh` 18 行矩阵也已加第 6 个 probe（2026-12-16 本地复验 18 行 × 6 probes 全通过（108/108）） | **自动**（本地/定时/发版 tag） | `regression.sh --agp-matrix` / `tools/agp-compat.sh` |
-| **V2** | 发版闸门 | `release-gate` 绿（unit + feature-probe-gate + r6-probe + full-feature-probe + runtime-smoke + mutation-check + extra-checks + agp-matrix）；runtime-smoke 自 12-15 起也在 push/PR 跑（api 36 单档） | **自动**（CI） | 打 `v*` tag |
+| **V2** | 发版闸门 | `release-gate` 绿（unit + feature-probe-gate + r6-probe + full-feature-probe + runtime-smoke + mutation-check + extra-checks + agp-matrix）；runtime-smoke 自 12-15 起也在 push/PR 跑（api 36 单档） | **自动**（CI） | 打版本 tag（如 `1.7.0`） |
 | **V3** | 打包版本号 | `moltVersion` / sample 插件版本 / CHANGELOG 三处一致 | **S 类·半自动**（三处 grep，脚本未做） | `grep moltVersion gradle.properties` |
 
-### 1.5 自动化覆盖不到（B 类，必须人工）
+### 1.5 外部工程与真机专项（B 类）
 
-> B 类最近一次人工验收签收：**2026-12-16**（M1–M5、M7–M8；M6 仍进行中）。原始实测日期保留在表中，避免把历史数据改成新数据。
+> 最近一次复验：**2026-12-18**（M1–M5、M7–M8；M6 仍未完成）。本轮把 Molt 1.7.0 接入一份外部真实 Android 工程，用 `scripts/m-acceptance.sh` 在本地自动复跑；项目根、变体、APK/AAB、设备序列号都由调用方通过环境变量传入，仓库不记录项目名、包名、设备标识或凭据。该入口依赖外部工程和真机，默认 CI 不覆盖。
 
+| 编号 | 验收点 | 最近复验（2026-12-18） | 复跑入口 |
+|---|---|---|---|
+| **M1** | Baseline Profile **实际收益** | **通过**：设备 A，同构建 10 次/态 `verify 759.5 → speed-profile 736.0 ms（−3.09%）`，`speed 688.0 ms`；同日重复读数有波动，见 §6.2。 | `scripts/m-acceptance.sh m1` |
+| **M2** | Crashlytics **上传成功** | **上传链路通过**：`uploadCrashlyticsMappingFile*` 在合并 mapping 后执行，`molt-mapping.txt` 约 259 MB；控制台回读沿用 §6.3 的 2026-12-16 记录，本轮未重开控制台。 | `scripts/m-acceptance.sh m2`（读 M3 构建日志） |
+| **M3** | **真实工程**跑通 | **通过**：外部多模块工程以全功能配置构建 `googleRelease` APK + AAB；CFF 500、per-site 9、字符串源残留 0、`getIdentifier` 57/36/21、图片 1488/1488、keep 73；两台设备安装/启动无 FATAL。 | `scripts/m-acceptance.sh m3` |
+| **M4** | 真机 ROM 差异 | **通过**：设备 B，Android 16 / API 36（非原生 ROM），外部工程 APK 安装、冷启动成功；app、AAR debug、AAR release、JAR 运行时通道通过。 | `scripts/m-acceptance.sh m4,m8` |
+| **M5** | 首次真实执行 | **通过**：设备 A，Android 13 / API 33；外部工程 APK 安装、冷启动成功；首页→分类页真机交互无 FATAL；app runtime 通过。 | `scripts/m-acceptance.sh m5,m8` |
+| **M6** | Maven Central 上传 + release | **2026-12-18 复核：仍未完成**；需要仓库外的 Maven Central/GPG 凭据、推送 tag 与 Portal 人工 release。本轮未执行发布，也不把凭据写进仓库。 | 发布窗口：`publish-central` + Portal |
+| **M7** | jadx CFG 反混淆成本（P1 判据 4） | **通过**：DEX 基本块 2,177→3,323（+52.6%），指令 9,678→11,995，jadx 行 6,284→7,893，jadx `if (` 230→837。 | `scripts/m-acceptance.sh m7` |
+| **M8** | 真机控制流验证（第二运行环境） | **通过**：设备 A/B 的 app 通道均通过：`flatprobe=ok`、`flatsem=ok`、`raw=ok`、无 FATAL/`VerifyError`。 | `scripts/m-acceptance.sh m8` |
 
-| 编号 | 验收点 | 为什么不能自动 | 人工怎么做 | 记录要求 |
-|---|---|---|---|---|
-| **M1** | Baseline Profile **实际收益** | **2026-12-16 验收**；原实测 2026-11-30：OnePlus Android 16，10 次冷启动中位数 | 已完成 | profile 引导 AOT vs 无 AOT：**818→798 ms（−2.4%）**；全量 AOT 参考 714.5 ms |
-| **M2** | Crashlytics **上传成功** | **2026-12-16 手动复验上传成功**；首次实测 2026-11-30：mapping 上传后控制台解出可读栈（类名 + 行号） | 已完成 | 非致命异常解出 `<Activity>.onCreate(<Activity>.java:341)`，见 §6.3 |
-| **M3** | **真实工程**跑通 | **2026-12-16 全功能复验通过**：真实工程（AGP 9.3.1 / Gradle 9.5、多模块 + NDK + flavors + Baseline Profile + Crashlytics）release APK/AAB 构建通过并在真机启动，见 §6.1 | 已完成 | 构建通过 · 组件已改名 · 启动无崩溃 |
-| **M4** | 真机 ROM 差异 | **2026-12-16 验收**；原实测 2026-11-29：OnePlus（Android 16，非原生 ROM） | 已完成 | OnePlus / API 36 / 三段全过 |
-| **M5** | 首次真实执行 | **2026-12-16 验收**；原实测 2026-11-29：Pixel 4（Android 13），详见 §6 | 已完成 | Pixel 4 / API 33 / 三段全过 |
-| **M6** | Maven Central 上传 + release | **2026-12-16 复核：仍未完成**；需要外部 Central 凭据与 GPG 私钥（4 个 CI secrets），上传后还要在 Portal 人工点 release | 配好 secrets 后跑 `publish-central`，再到 Portal release | **进行中**：4 个 secrets 与 namespace 已就绪，GPG 签名已验；tag 1.6.0 已推，待 Portal release |
-| **M7** | jadx CFG 反混淆成本（P1 判据 4） | **2026-12-16 验收**；原实测 2026-12-03，并自动化成 G29：DEX 基本块 1,651→3,443（+108.5%），jadx `if` 184→1,122 | `scripts/bench-control-flow.sh --jadx` | 见 G29 |
-| **M8** | 真机控制流验证（第二运行环境） | **2026-12-16 验收**；原复跑 2026-12-03：Pixel 4（Android 13/API 33）与 OnePlus（Android 16/API 36，非原生 ROM）均通过，无 `VerifyError`/FATAL、`raw=ok` | `runtime-acceptance.sh --app` + `adb logcat` | 两台真机通过 |
-
-**1.4.0 分布**：A 类 = G1–G31（其中 R1–R12 需设备）；S 类 = G28、V3、G32；B 类 = M1–M8（M1–M5、M7–M8 于 2026-12-16 验收；M6 进行中，tag 1.6.0 已推，待 Portal release（前置已就绪））。G22–G25/G27/G29–G32 已进 `regression.sh`（CI `runtime-smoke` / `extra-checks`），R11/R12 已进 `runtime-smoke`。
+**1.4.0 分布**：A 类 = G1–G31（其中 R1–R12 需设备）；S 类 = G28、V3、G32；B 类 = M1–M8（2026-12-18 复验 M1–M5、M7–M8；M6 未完成）。G22–G25/G27/G29–G32 已进 `regression.sh`（CI `runtime-smoke` / `extra-checks`），R11/R12 已进 `runtime-smoke`。
 
 **1.6.0 追加**：A 类 = G34–G38、G40–G43；S 类 = G39；R13–R17 需设备（`runtime-acceptance.sh --app` / `verify-aab.sh`）。
 
@@ -379,6 +378,7 @@ Compose/JNI-heavy 形态核查（KMP 未覆盖）是 [releases/1.7.0.zh-CN.md](r
 | G43 真实字符串门禁失败 | `./scripts/regression.sh --fast`（`-PleakProbe` / `-PleakGateEmpty`） | `runtime-smoke` / `extra-checks` |
 | G44 R6 | `./gradlew :plugin:moltObfuscateAgpCompatR6Test -PtestAgp=9.1.1 -PtestGradle=9.3.1 --no-daemon`；`./tools/agp-compat.sh` | `r6-probe` / `agp-matrix` |
 | G45/G46 全功能 / DEX flatten | F22/F23；`./tools/feature-probe.sh`；`scripts/flatten-stress.sh` | `full-feature-probe`（tag）/ feature-probe nightly |
+| M1–M8 外部工程 / 真机专项 | `scripts/m-acceptance.sh all`（调用方提供外部工程与设备） | —（本地；默认 CI 不覆盖） |
 
 ---
 
@@ -407,10 +407,10 @@ FEATURE_PROBE_TIER=gate ./tools/feature-probe.sh
 ./scripts/regression.sh --consumer --runtime
 ./scripts/runtime-acceptance.sh --release
 
-# 5) 人工项 M1–M8 与外部工程形态记录
+# 5) 外部工程 M1–M8（§1.5；环境变量由调用方提供，不写真实项目名）
 # 6) 打 tag，等 release-gate 绿
-git tag -a v1.7.0 -m "molt 1.7.0"
-git push origin v1.7.0
+git tag 1.7.0
+git push origin 1.7.0
 ```
 
 ---
@@ -431,8 +431,8 @@ git push origin v1.7.0
 |---|---|
 | 检查显示「（…跳过）」算不算过？ | **不算**，按未验收处理 |
 | 单元测试全绿能不能发？ | 不能，G1 只是其中一项 |
-| 模拟器上跑通能不能代表真机？ | 代表"没写死某个 API"，**不代表** ROM 兼容（M4 人工） |
-| sample 上通过能不能代表你的工程？ | 不能，sample 只能覆盖形态（M3 人工） |
+| 模拟器上跑通能不能代表真机？ | 代表"没写死某个 API"，**不代表** ROM 兼容（M4 外部工程/真机专项） |
+| sample 上通过能不能代表你的工程？ | 不能，sample 只能覆盖形态（M3 仍需外部工程复验） |
 | 断言会不会红，怎么证明？ | G20 变异检验；它进 `release-gate` 才算持续保证 |
 
 ---
@@ -454,7 +454,7 @@ git push origin v1.7.0
 | AAR 通道 debug：keep 资源 / 改名组件 / provider 初始化 | ✅ | ✅ |
 | AAR 通道 release：宿主开 R8 + consumer rules 下同样三段 | ✅ | ✅ |
 | 回归汇总 | 23 项通过 · 0 失败 | 23 项通过 · 0 失败 |
-| 单元测试 | 528 条 · 0 失败 · 16 跳过 | 同左（与设备无关） |
+| 单元测试 | 529 条 · 0 失败 · 16 跳过 | 同左（与设备无关） |
 
 **首次执行发现的问题**（都已修复并带回归）：
 
@@ -518,7 +518,7 @@ IllegalStateException: Package-private DEX member access crosses packages after 
 **遗留（已记录，不影响结论）**：产物 dex 里仍残留 1 处旧组件名的字符串（Kotlin `@Metadata` 未随类改名同步），
 属既有行为，未被本次修改放大。
 
-### 2026-12-16 全功能复验
+### 2026-12-16 全功能复验（历史；最新见 §6.5）
 
 在同一个真实工程上以 `-PmoltFullValidation=true` 打开所有 opt-in 能力，构建 `googleRelease` APK 与 AAB，并在 Pixel 4（Android 13/API 33）和 OnePlus（Android 16/API 36，非原生 ROM）上安装启动：
 
@@ -562,7 +562,9 @@ IllegalStateException: Package-private DEX member access crosses packages after 
 4. **口径限制（必须写明）**：跨安装比较有噪声——两次构建的 `verify` 基线本身差 63 ms（818 vs 881），
    所以"profile 收益"的两个百分比不能直接互相比较；同一构建内部的 `speed-profile vs verify` 才是可靠口径。
 
-**2026-12-16 验收签收**：沿用以上 2026-11-30 实测数据；本轮复验确认 APK/AAB 的 baseline `.prof/.profm` 均被同步重写并保留在最终产物中。
+**2026-12-16 历史签收**：沿用以上 2026-11-30 实测数据；当时确认 APK/AAB 的 baseline `.prof/.profm` 均被同步重写并保留在最终产物中。
+
+**2026-12-18 自动复验（设备 A，Android 13 / API 33）**：`scripts/m-acceptance.sh m1` 在 Molt 全功能构建上以 10 次/态重测，最近一次完整 `all` 复跑读数 **verify 759.5 → speed-profile 736.0 ms（−3.09%）**，全量 AOT `speed` 688.0 ms；重装后另测得 786→768 ms（−2.29%）；APK/AAB 均含 baseline `.prof/.profm`（2/2 APK）。本轮只测同一个 Molt 全功能构建的三种编译状态，没有重做无 Molt 对照。同一设备、同一构建在这一天的重复读数跨度较大（−20.16%、−17.84%、−2.82%、−2.29%，也出现过反向的 700→760 ms），与 §6.2 第 4 条的"该 App 启动时间有明显噪声"一致；不要把某一次百分比当成稳定收益。
 
 ---
 
@@ -593,7 +595,9 @@ Non-fatal Exception: java.lang.Throwable: API 错误测试
 **结论**：molt 的 `hookCrashlyticsMappingUpload` 在真实工程上端到端成立——
 改映射 → 上传 → 控制台解混淆。
 
-**2026-12-16 手动复跑**：mapping 上传成功（本次验收）。
+**2026-12-16 手动复跑**：mapping 上传成功（历史记录）。
+
+**2026-12-18 自动复验（M2）**：M3 的构建日志显示 `uploadCrashlyticsMappingFile*` 在 `moltObfuscateMergeMapping*` 之后执行，`molt-mapping.txt` 存在（259,339,180 B）。本轮没有重新打开 Firebase Console，控制台解混淆结果沿用 §6.3 的 2026-12-16 记录。
 
 ---
 
@@ -631,6 +635,29 @@ Non-fatal Exception: java.lang.Throwable: API 错误测试
 > 1.7.0 P0-3 补充（2026-12-17）：CFF 现在按固定优先级选类（用户 `priorityClasses`/`priorityPackages` → 含循环业务类 → 顶层 → 嵌套 → 生成类，自动排除生成的 junk/fog/fogassets），达到方法上限后统计未尝试候选，并在平坦化前跳过局部类型冲突（真实 128 个）/对校验失败回退原方法。最终 full-feature 平坦化 500 个方法，其中 93 个含循环，无 R8 栈映射拒绝；CFF-off→on 冷启动中位 957→958ms；1000 方法试验达到 175 个含循环但实测中位 1144ms，故默认保持 500。详见 [ROADMAP](ROADMAP.zh-CN.md) 与 [1.7.0 发布说明](releases/1.7.0.zh-CN.md)。
 
 > 1.7.0 P0-4 补充（2026-12-17）：R6 探针通过 `moltObfuscateAgpCompatR6Test` 在 AGP 9.1.1 上执行（CI `r6-probe`，`release-gate` 依赖；本地 AGP 矩阵自 9.1 起输出 R6 列）。AAR 的 `-applymapping` 在 AGP 9.1 默认 `repackageclasses` 下仍可被消费，`optimizedResourceShrinking` 与 APK 资源表/名称改写可同时工作。详见 [ROADMAP](ROADMAP.zh-CN.md) 与 [1.7.0 发布说明](releases/1.7.0.zh-CN.md)。
+
+## 6.5 2026-12-18 外部工程 M 类自动复验
+
+把 Molt 1.7.0 接入一份真实外部多模块 Android 工程（AGP 9.3.1 / Gradle 9.5，NDK、flavors、
+Baseline Profile、Crashlytics）后，以
+`-PmoltFullValidation=true -Pmolt.dexControlFlow.flatten=true` 构建 `googleRelease` APK/AAB，
+再由 `scripts/m-acceptance.sh` 自动复验。脚本的汇总只写 A/B 标签、API level 与数值；原始命令
+日志只留在本地输出目录，不入库。设备标记为 A（Android 13 / API 33）和 B（Android 16 / API 36，非原生 ROM）。
+
+| 项 | 2026-12-18 结果 |
+|---|---|
+| M3 构建 | APK 92,349,516 B、AAB 95,781,751 B，`BUILD SUCCESSFUL`；`moltObfuscateTransformApk/Bundle`、APK/AAB keep verify 通过；`verifyProfilePackaging` 确认 2/2 APK 含 baseline `.prof/.profm`。CFF 500、per-site 9、字符串源残留 0、`getIdentifier` 57 个中保留 36 个且 21 个未反查、图片 1488/1488、keep 73。 |
+| M1 | 同构建、10 次/态：verify 759.5 → speed-profile 736.0 ms（−3.09%），speed 688.0 ms；同期其他读数为 −20.16% / −17.84% / −2.82% / −2.29% 且出现过反向，收益不稳定，见 §6.2。 |
+| M4 / M5 | 设备 A/B 均安装、冷启动外部工程 APK 成功，进程存活、无 FATAL/`VerifyError`；设备 B 的 app、AAR debug、AAR release、JAR 四通道通过；设备 A 上实际点了首页与分类页。 |
+| M8 | 设备 A/B 的 `runtime-acceptance.sh --app` 均通过：`flatprobe=ok`、`flatsem=ok`、`raw=ok`、无 FATAL/`VerifyError`。 |
+| M2 | 构建日志显示 Crashlytics mapping upload 在合并 mapping 后执行；`molt-mapping.txt` 存在；控制台回读未重开，沿用 §6.3。 |
+| M7 | 见 §1.5：DEX blocks 2,177→3,323、jadx `if (` 230→837（2026-12-18）。 |
+| M6 | 仍未完成：没有本轮可用的 Central/GPG/推送凭据与 Portal 操作。 |
+
+**自动化入口**：`scripts/m-acceptance.sh`（`all` = M1–M5、M7、M8；M6 单列为发布窗口，不伪造为通过）。
+调用方本地提供 `MOLT_M_PROJECT`、`MOLT_M_VARIANT`、`MOLT_M_GRADLE_ARGS`、`MOLT_M_APK`、`MOLT_M_AAB`、
+`MOLT_M_MAPPING`、`MOLT_M_DEVICE_A/B`（`--help` 有完整说明，`MOLT_M_SKIP_BUILD=1` 可复用已有构建）；
+这些值不写进入库文档。输出只含 A/B 标签、API level 与数值；仓库不保存真实项目标识或凭据。
 
 ## 7. 验证覆盖矩阵（2026-12-15 快照）
 

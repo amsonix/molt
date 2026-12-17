@@ -2,7 +2,7 @@
 
 Chinese: [ACCEPTANCE.zh-CN.md](ACCEPTANCE.zh-CN.md)
 
-**Every item states how it is verified: automatic or manual.** Each row carries a runnable entry point
+**Every item states how it is verified and its entry point.** Each row carries a runnable entry point
 and a pass condition, so the whole table can be walked without any material that is not in this repository.
 
 ---
@@ -12,7 +12,7 @@ and a pass condition, so the whole table can be walked without any material that
 | Class | Meaning | If not satisfied |
 |---|---|---|
 | **A** | Automatic check, must be green | **Do not release** |
-| **B** | Cannot be automated; a human must run it and record the result | Do not release (unless the exception is stated in the release notes) |
+| **B** | Needs an out-of-repo project, real devices or an external console; `scripts/m-acceptance.sh` can re-run it locally, but default CI does not cover it and the result must be recorded | Do not release (unless the exception is stated in the release notes) |
 | **S** | Semi-automatic: the body is automated but one manual trigger/judgement is required (temp fixture, adb timing, external account) | Treat as B: finish before release and record the result |
 | **C** | One-off (first real execution) | Must have happened once before the first release |
 
@@ -27,7 +27,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 
 | ID | Item | Pass condition | How | Entry point |
 |---|---|---|---|---|
-| **G1** | Unit tests | 528 tests, 0 failures (16 skipped) | **auto** | `./gradlew :plugin:test :resource-keep:test` |
+| **G1** | Unit tests | 529 tests, 0 failures (16 skipped) | **auto** | `./gradlew :plugin:test :resource-keep:test` |
 | **G2** | AGP E2E probes | 8 probes (APK/AAB transform + AAR merge) pass | **auto** | `regression.sh` (skipped by `--fast`) |
 | **G3** | app-channel artifacts | APK and AAB both build | **auto** | `regression.sh` |
 | **G4** | APK resource obfuscation | original name `color_2E79B8` gone from arsc | **auto** | `regression.sh` |
@@ -55,7 +55,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **G26** | Central metadata | `publishToMavenLocal -PcentralPublish` emits sources/javadoc and a POM with licenses/developers/scm (sources/javadoc are only attached with `centralPublish`, to avoid duplicates on Plugin Portal) | **A · auto** (local; real upload is M6) | `~/.m2/.../1.7.0/` |
 | **G27** | AAB control flow | bundle build log reports the same L1/L2 counts | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `:app:bundleGoogleRelease` log |
 | **G28** | Control-flow startup cost | cold-start median regression ≤5% with control flow on | **S · semi-auto** (`am start -W` samples; threshold judged by hand) | see §1.3; retest in §6.4 |
-| **G29** | Deobfuscation cost (CFG) | DEX basic blocks must increase with control flow on (sample 1,651→3,443, +108.5%) | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `scripts/bench-control-flow.sh` |
+| **G29** | Deobfuscation cost (CFG) | DEX basic blocks must increase with control flow on (sample 2026-12-18: 2,177→3,323, +52.6%; jadx `if (` 230→837) | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `scripts/bench-control-flow.sh` |
 | **G30** | Native `.so` plaintext scan | APK/AAB emit `native-scan.txt`; URLs/key names/tokens warn at build time | **A · auto** (built into transform) | report + `regression.sh` |
 | **G31** | Build-time integrity | `integrity-report.txt` with the signing certificate SHA-256; pin with `expectedCertificateSha256` | **A · auto** (built into transform) | report + `regression.sh` |
 | **G32** | ASM CFF (1.6/1.7 P0-3) | With `-Pcff`, `CffProbe.compute` is a state machine in DEX; device log `cff=` correct, no `VerifyError`. 1.7 P0-3: deterministic method budget (`priorityClasses`/`priorityPackages` → loop-bearing → top-level → nested → generated; generated junk/fog/fogassets excluded), honest `候选`/`因上限未尝试`/skip-reason logs, local-type-conflict pre-skip and BasicVerifier fallback; final real full-feature run flattened 500 methods / 93 loop methods without R8 stack-map errors; CFF-off→on cold-start median 957→958ms, AAB +7KB, DEX +0.05%; sample `-Pcff` still 6 methods; G32 regression matches `-Pcff` against `-PcffKeep` CFG per class (3 classes improve; representative top-2 9/3→26/14) instead of trusting a mapping class name | **S · semi-auto** (sample fixture + device) | see [ROADMAP](ROADMAP.md) (1.7.0 plan and delivery status); see §1.3; retest in §6.4 |
@@ -182,7 +182,7 @@ done
 
 # 9. Deobfuscation cost (G29)
 scripts/bench-control-flow.sh --jadx
-# expect: blocks increase; jadx lines/if for reference (sample 1,651→3,443, if 184→1,122)
+# expect: blocks increase; jadx lines/if for reference (sample 2026-12-18: 2,177→3,323, if 230→837)
 
 # 10. Native scan + integrity (G30/G31)
 cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/native-scan.txt
@@ -193,7 +193,7 @@ cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity
 ### 1.3.1 1.6.0-specific checks (G34–G42 / R13–R15)
 
 ```bash
-# 0. Unit tests (automatic assertions for G36–G40; currently 528)
+# 0. Unit tests (automatic assertions for G36–G40; currently 529)
 ./gradlew :plugin:test
 
 # 1. Publish-artifact sensitive scan (G35): pass normally; injecting a word found in the jar must FAIL
@@ -299,7 +299,7 @@ cp sample/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app
 ./tools/agp-compat.sh
 ```
 
-Expected: the unit suite is 528 / 0; F22/F23 pass and report DEX flatten attempted and flattened
+Expected: the unit suite is 529 / 0; F22/F23 pass and report DEX flatten attempted and flattened
 methods > 0; R6 passes on the AGP 9 rows; the 24 StressProbe results match off/on; the runtime log
 has `flatprobe=ok` / `flatsem=ok`; the 18-row matrix and its R6 column pass. The strict-gate
 fail/warn/off scenarios remain G43 in §1.3.1. Real-project D18 numbers and the Compose/JNI-heavy
@@ -312,26 +312,25 @@ tag/two-channel release are release-window blockers in the release notes, not fu
 | ID | Item | Pass condition | How | Entry point |
 |---|---|---|---|---|
 | **V1** | AGP matrix | per version (8.0.2 / 8.5.1 / 8.13.2 / 9.3.1) AAR merge + library/app apply + arsc-rename boundary + **single-mode cross-module rejection** + CFF + 1.6 string-gate smoke; 18-row × 6-probe matrix: **108/108** (2026-12-16) | **auto** (local / scheduled / release tags) | `regression.sh --agp-matrix` |
-| **V2** | Release gate | `release-gate` green (unit + feature-probe-gate + r6-probe + full-feature-probe + runtime-smoke + mutation-check + extra-checks + agp-matrix); since 12-15 runtime-smoke also runs on push/PR (api 36 only) | **auto** (CI) | push `v*` tag |
+| **V2** | Release gate | `release-gate` green (unit + feature-probe-gate + r6-probe + full-feature-probe + runtime-smoke + mutation-check + extra-checks + agp-matrix); since 12-15 runtime-smoke also runs on push/PR (api 36 only) | **auto** (CI) | push a version tag (e.g. `1.7.0`) |
 | **V3** | Version consistency | `moltVersion` / sample plugin version / CHANGELOG agree | **S · semi-auto** (three greps, not scripted) | `grep moltVersion gradle.properties` |
 
-### 1.5 Not automatable (class B, human required)
+### 1.5 External-project and real-device items (class B)
 
-> Latest B-class manual acceptance sign-off: **2026-12-16** (M1–M5, M7–M8; M6 still in progress). Original measurement dates are kept in the table so historical data is not presented as new data.
+> Latest retest: **2026-12-18** (M1–M5, M7–M8; M6 still incomplete). Molt 1.7.0 was applied to a real external Android project and re-run locally with `scripts/m-acceptance.sh`. The project root, variant, APK/AAB and device serials are supplied by the caller as environment variables; the repository records no project/package name, device identifier or credential. The entry needs an external project and real devices, so default CI does not cover it.
 
+| ID | Item | Latest retest (2026-12-18) | Entry |
+|---|---|---|---|
+| **M1** | Baseline Profile **benefit** | **Pass**: device A, same build, 10 starts per state: `verify 759.5 → speed-profile 736.0 ms (−3.09%)`, `speed 688.0 ms`. Same-day repeated readings vary; see §6.2. | `scripts/m-acceptance.sh m1` |
+| **M2** | Crashlytics **upload** | **Upload path passed**: `uploadCrashlyticsMappingFile*` ran after mapping merge and `molt-mapping.txt` is about 259 MB. Console readback remains the 2026-12-16 record in §6.3; the console was not reopened. | `scripts/m-acceptance.sh m2` (reads the M3 build log) |
+| **M3** | **A real project** | **Pass**: an external multi-module project built `googleRelease` APK + AAB in full-feature mode; CFF 500, per-site 9, string source residuals 0, `getIdentifier` 57/36/21, images 1488/1488, keep 73; both devices install and start without FATAL. | `scripts/m-acceptance.sh m3` |
+| **M4** | Vendor ROM differences | **Pass**: device B, Android 16 / API 36 (non-stock ROM), external-project APK installed and cold-started; app, AAR debug, AAR release and JAR runtime channels passed. | `scripts/m-acceptance.sh m4,m8` |
+| **M5** | First real execution | **Pass**: device A, Android 13 / API 33; external-project APK installed and cold-started; home → category UI interaction without FATAL; app runtime passed. | `scripts/m-acceptance.sh m5,m8` |
+| **M6** | Maven Central upload + release | **Re-checked 2026-12-18: still not done**; needs out-of-repo Maven Central/GPG credentials, a pushed tag and a manual Portal release. This round did not publish and did not put credentials in the repository. | Release window: `publish-central` + Portal |
+| **M7** | jadx CFG obfuscation cost (P1 criterion 4) | **Pass**: DEX basic blocks 2,177→3,323 (+52.6%), insns 9,678→11,995, jadx lines 6,284→7,893, jadx `if (` 230→837. | `scripts/m-acceptance.sh m7` |
+| **M8** | Real-device control-flow check (second runtime) | **Pass**: the app channel on devices A/B passes with `flatprobe=ok`, `flatsem=ok`, `raw=ok` and no FATAL/`VerifyError`. | `scripts/m-acceptance.sh m8` |
 
-| ID | Item | Why | How | Record |
-|---|---|---|---|---|
-| **M1** | Baseline Profile **benefit** | **accepted 2026-12-16**; measured 2026-11-30: OnePlus Android 16, median of 10 cold starts | done | profile-guided AOT vs no AOT: **818→798 ms (−2.4%)**; full AOT for reference 714.5 ms |
-| **M2** | Crashlytics **upload** | **manual upload re-run passed 2026-12-16**; first measured 2026-11-30: mapping uploaded and the console deobfuscated the stack (class + line) | done | non-fatal resolved to `<Activity>.onCreate(<Activity>.java:341)`, see §6.3 |
-| **M3** | **A real project** | **full-feature re-run passed 2026-12-16**: a real app (AGP 9.3.1 / Gradle 9.5, multi-module + NDK + flavors + Baseline Profile + Crashlytics) builds APK/AAB in release and launches on devices, see §6.1 | done | build passes · components renamed · starts without crash |
-| **M4** | Vendor ROM differences | **accepted 2026-12-16**; measured 2026-11-29 on a OnePlus (Android 16, non-stock ROM) | done | OnePlus / API 36 / all three phases passed |
-| **M5** | First real execution | **accepted 2026-12-16**; measured 2026-11-29 on a Pixel 4 (Android 13); see §6 | done | Pixel 4 / API 33 / all three phases passed |
-| **M6** | Maven Central upload + release | **checked 2026-12-16: still not done**; requires external Central credentials and a GPG key (4 CI secrets) plus a manual Portal release click | configure secrets, run `publish-central`, then release in the Portal | **in progress**: 4 CI secrets and namespace ready, GPG signatures verified; tag 1.6.0 pushed, waiting for Portal release |
-| **M7** | jadx CFG obfuscation cost (P1 criterion 4) | **accepted 2026-12-16**; measured 2026-12-03 and automated as G29: DEX basic blocks 1,651→3,443 (+108.5%), jadx `if` 184→1,122 | `scripts/bench-control-flow.sh --jadx` | see G29 |
-| **M8** | Real-device control-flow check (second runtime) | **accepted 2026-12-16**; re-ran 2026-12-03: Pixel 4 (Android 13/API 33) and OnePlus (Android 16/API 36, non-stock ROM) both passed with no `VerifyError`/FATAL and `raw=ok` | `runtime-acceptance.sh --app` + `adb logcat` | both devices passed |
-
-**1.4.0 split**: A = G1–G31 (R1–R12 need a device); S = G28, V3, G32; B = M1–M8 (M1–M5 and M7–M8 accepted on 2026-12-16; M6 still in progress; tag 1.6.0 pushed, waiting for Portal release (preconditions ready)). G22–G25/G27/G29 now run in `regression.sh` (CI `runtime-smoke` / `extra-checks`), and R11/R12 run in `runtime-smoke`.
+**1.4.0 split**: A = G1–G31 (R1–R12 need a device); S = G28, V3, G32; B = M1–M8 (M1–M5 and M7–M8 retested on 2026-12-18; M6 still incomplete). G22–G25/G27/G29 now run in `regression.sh` (CI `runtime-smoke` / `extra-checks`), and R11/R12 run in `runtime-smoke`.
 
 **1.6.0 addendum**: A = G34–G38, G40–G43; S = G39; R13–R17 need a device (`runtime-acceptance.sh --app` / `verify-aab.sh`).
 
@@ -372,6 +371,7 @@ tag/two-channel release are release-window blockers in the release notes, not fu
 | G43 real string-gate failure | `./scripts/regression.sh --fast` (`-PleakProbe` / `-PleakGateEmpty`) | `runtime-smoke` / `extra-checks` |
 | G44 R6 | `./gradlew :plugin:moltObfuscateAgpCompatR6Test -PtestAgp=9.1.1 -PtestGradle=9.3.1 --no-daemon`; `./tools/agp-compat.sh` | `r6-probe` / `agp-matrix` |
 | G45/G46 full-feature / DEX flatten | F22/F23; `./tools/feature-probe.sh`; `scripts/flatten-stress.sh` | `full-feature-probe` (tag) / feature-probe nightly |
+| M1–M8 external-project / real-device items | `scripts/m-acceptance.sh all` (caller supplies project and devices) | — (local; default CI does not cover) |
 
 ---
 
@@ -400,9 +400,9 @@ FEATURE_PROBE_TIER=gate ./tools/feature-probe.sh
 ./scripts/regression.sh --consumer --runtime
 ./scripts/runtime-acceptance.sh --release
 
-# 5) class-B items M1–M8 and the external shape record
+# 5) external-project M1–M8 (§1.5; environment variables come from the caller; no real project name in the repo)
 # 6) tag and wait for release-gate
-git tag -a v1.7.0 -m "molt 1.7.0" && git push origin v1.7.0
+git tag 1.7.0 && git push origin 1.7.0
 ```
 
 ---
@@ -423,8 +423,8 @@ git tag -a v1.7.0 -m "molt 1.7.0" && git push origin v1.7.0
 |---|---|
 | Does `（…skipped）` count as passed? | **No** — treat as unverified |
 | Can we ship on green unit tests alone? | No, that is only G1 |
-| Does passing on the emulator imply real-device safety? | Only that no API is hard-coded; **not** vendor-ROM compatibility (M4) |
-| Does passing on the sample imply my project works? | No, the sample only covers shapes (M3) |
+| Does passing on the emulator imply real-device safety? | Only that no API is hard-coded; **not** vendor-ROM compatibility (M4 external-project/real-device item) |
+| Does passing on the sample imply my project works? | No, the sample only covers shapes (M3 still needs the external-project retest) |
 | How do we know assertions can fail? | G20 mutation check; only a gate dependency makes it continuous |
 
 ---
@@ -446,7 +446,7 @@ git tag -a v1.7.0 -m "molt 1.7.0" && git push origin v1.7.0
 | AAR channel debug: keep resource / renamed component / provider init | ✅ | ✅ |
 | AAR channel release: same three with host R8 + consumer rules | ✅ | ✅ |
 | Regression summary | 23 passed · 0 failed | 23 passed · 0 failed |
-| Unit tests | 528 · 0 failed · 16 skipped | same (device independent) |
+| Unit tests | 529 · 0 failed · 16 skipped | same (device independent) |
 
 **Issues found by the first run** (all fixed, with regression tests):
 
@@ -514,7 +514,7 @@ the un-obfuscated path keeps the follow behaviour.
 remains in the dex (Kotlin `@Metadata` is not rewritten with the class rename); pre-existing behaviour,
 not amplified by this change.
 
-### Full-feature re-run on 2026-12-16
+### Full-feature re-run on 2026-12-16 (historical; latest in §6.5)
 
 On the same real project, with `-PmoltFullValidation=true`, a `googleRelease` APK and AAB were built and launched on Pixel 4 (Android 13/API 33) and OnePlus (Android 16/API 36, non-stock ROM):
 
@@ -559,7 +559,9 @@ On the same real project, with `-PmoltFullValidation=true`, a `googleRelease` AP
    differ by 63 ms (818 vs 881), so the two "profile benefit" percentages are not directly comparable;
    only the within-build `speed-profile vs verify` ratio is a reliable measure.
 
-**Acceptance sign-off (2026-12-16)**: the measurements above remain the 2026-11-30 data; this round confirmed that the APK/AAB baseline `.prof/.profm` are rewritten and retained in the final artifacts.
+**History (2026-12-16)**: the measurements above remained the 2026-11-30 data; that round confirmed that the APK/AAB baseline `.prof/.profm` were rewritten and retained in the final artifacts.
+
+**Automated retest (2026-12-18, device A, Android 13 / API 33)**: `scripts/m-acceptance.sh m1` remeasured the full-feature Molt build with 10 starts per state. The latest complete `all` run got **verify 759.5 → speed-profile 736.0 ms (−3.09%)**, full-AOT `speed` 688.0 ms; a reinstall separately gave 786→768 ms (−2.29%); both APK/AAB contain baseline `.prof/.profm` (2/2 APKs). This round measured the three compilation states of one Molt full-feature build only; the no-Molt comparator was not rebuilt. Repeated readings on the same device and build that day ranged widely (−20.16%, −17.84%, −2.82%, −2.29%, and one reverse 700→760 ms), consistent with caveat 4 above: this app's startup time is noisy. Do not treat one percentage as a stable gain.
 
 ---
 
@@ -589,6 +591,8 @@ Non-fatal Exception: java.lang.Throwable: API 错误测试
 
 **Verdict**: `hookCrashlyticsMappingUpload` works end to end on a real project —
 rewrite the mapping → upload → console deobfuscation.
+
+**Automated retest (2026-12-18, M2)**: the M3 build log shows `uploadCrashlyticsMappingFile*` ran after `moltObfuscateMergeMapping*` and `molt-mapping.txt` exists (259,339,180 B). The Firebase Console was not reopened this round; console deobfuscation remains the 2026-12-16 record above.
 
 ---
 
@@ -627,6 +631,31 @@ Default (dexControlFlow on, CFF off) and `-Pcff` were each restarted and sampled
 
 > 1.7.0 P0-4 follow-up (2026-12-17): the R6 probes run as `moltObfuscateAgpCompatR6Test` on AGP 9.1.1 (CI `r6-probe`, required by `release-gate`; the local AGP matrix adds an R6 column for AGP 9.1+). AAR `-applymapping` survives AGP 9.1 default `repackageclasses` for a consumer app, and `optimizedResourceShrinking` builds with APK resource-table/name rewriting. See [ROADMAP](ROADMAP.md) and the [1.7.0 release notes](releases/1.7.0.md).
 
+
+## 6.5 Automated class-B retest on an external project (2026-12-18)
+
+After Molt 1.7.0 was applied to a real external multi-module Android project (AGP 9.3.1 / Gradle 9.5,
+NDK, flavors, Baseline Profile, Crashlytics), a `googleRelease` APK and AAB were built with
+`-PmoltFullValidation=true -Pmolt.dexControlFlow.flatten=true`, then retested with
+`scripts/m-acceptance.sh`. Its summary contains only A/B labels, API levels and numbers; raw
+command logs stay in the local output directory and are not committed. Devices are labelled only
+A (Android 13 / API 33) and B (Android 16 / API 36, non-stock ROM).
+
+| Item | 2026-12-18 result |
+|---|---|
+| M3 build | APK 92,349,516 B, AAB 95,781,751 B, `BUILD SUCCESSFUL`; `moltObfuscateTransformApk/Bundle` and APK/AAB keep verification passed; `verifyProfilePackaging` confirmed 2/2 APKs contain baseline `.prof/.profm`. CFF 500, per-site 9, string source residuals 0, `getIdentifier` 57 scanned / 36 kept / 21 unresolved, images 1488/1488, keep 73. |
+| M1 | Same build, 10 starts per state: verify 759.5 → speed-profile 736.0 ms (−3.09%), speed 688.0 ms; other same-day readings were −20.16% / −17.84% / −2.82% / −2.29% and one was reverse. The gain is unstable; see §6.2. |
+| M4 / M5 | Both devices installed and cold-started the external-project APK, process alive, no FATAL/`VerifyError`; device B passed the app, AAR debug, AAR release and JAR channels; device A did a real home → category interaction. |
+| M8 | `runtime-acceptance.sh --app` passed on devices A/B: `flatprobe=ok`, `flatsem=ok`, `raw=ok`, no FATAL/`VerifyError`. |
+| M2 | Build log: Crashlytics mapping upload ran after merged mapping; `molt-mapping.txt` exists. Console readback was not reopened; it remains §6.3. |
+| M7 | See §1.5: DEX blocks 2,177→3,323, jadx `if (` 230→837 (2026-12-18). |
+| M6 | Still incomplete: no local Central/GPG/push credentials and no Portal action this round. |
+
+**Automation entry**: `scripts/m-acceptance.sh` (`all` = M1–M5, M7, M8; M6 is a release-window item and is not claimed as passed).
+The caller supplies `MOLT_M_PROJECT`, `MOLT_M_VARIANT`, `MOLT_M_GRADLE_ARGS`, `MOLT_M_APK`, `MOLT_M_AAB`,
+`MOLT_M_MAPPING` and `MOLT_M_DEVICE_A/B` locally (`--help` has the full list; `MOLT_M_SKIP_BUILD=1` reuses
+an existing build); these values are not written into committed docs. Output carries only A/B labels,
+API levels and numbers; the repository stores no real project identifiers or credentials.
 
 ## 7. Capability verification coverage (2026-12-15 snapshot)
 
