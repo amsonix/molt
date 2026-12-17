@@ -901,6 +901,10 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
   AGP Compatibility Probe 均 success（run 49561754602 / 49561754526）。
 - 1.5.0 发版时四个 job 同时红：publish / extra-checks 的 Maven Central 429 已用 GCS 镜像 + 瞬态重试修复；
   `agp-matrix` 冷缓存偶尔耗时偏长。
+- 2026-12-17 公开元数据复核：Feature Probe 失败 job 横跨 F00/F01/F05/F06/F09/F16，并伴随
+  unit/runtime-smoke 失败；不支持单一功能/单行代码根因。job logs 接口在未认证时返回 403，
+  本机取不到失败日志；AGP Compatibility Probe 的 Smoke 既有偶发也仍未定位，本次限流前的
+  元数据查询未覆盖到其 job 明细；未新增 retry，门禁行为不变。
 - 仍有偶发：`F06-arsc-aab` 与 AGP `Smoke` 同一组合一绿一红，失败点每轮不同，本地同
   `-PtestAgp=8.13.2 -PtestGradle=8.13` 无法复现；倾向共享基础设施（依赖下载、runner 资源），
   根因未定位。AGP Compatibility Probe 在 `062daf1` 的 unit 单次失败、下一提交同代码通过，

@@ -900,6 +900,11 @@ The 1.3.0 lesson was "sample stayed green for months; the first real project exp
   both succeeded (runs 49561754602 / 49561754526).
 - At the 1.5.0 release, four jobs were red at the same time: Maven Central 429 for publish / extra-checks was fixed with a GCS mirror + transient retries;
   `agp-matrix` cold cache occasionally takes long.
+- 2026-12-17 metadata recheck: failed Feature Probe jobs span F00/F01/F05/F06/F09/F16 and also
+  unit/runtime-smoke jobs, which does not support a single-feature or single-row code root cause.
+  The job-logs endpoint returned 403 without authentication; no failure log was available locally.
+  The AGP Compatibility Probe Smoke intermittent is also still unresolved and was not included in
+  the rate-limited metadata pass. No retry was added; the gate behavior is unchanged.
 - Remaining intermittent failures: `F06-arsc-aab` and AGP `Smoke` in the same combination are one green and one red,
   the failure point differs each round, and it cannot be reproduced locally with the same `-PtestAgp=8.13.2 -PtestGradle=8.13`;
   this leans toward shared infrastructure (dependency downloads, runner resources), root cause not yet determined.

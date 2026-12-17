@@ -256,11 +256,31 @@
 
 验收：工程应用插件后全功能 APK/AAB 构建、启动与指定业务路径通过；发现的 bug 回填单元/回归测试。
 
+**状态（2026-12-17）：阻塞。** 当前没有可用的第三个 Compose / JNI-heavy / KMP 工程；本次未做准入，也不以现有工程代替。
+
 ### P1-3 CI 稳定性与发布卫生
 
 - 定位 F06-arsc-aab 与 AGP Smoke 的间歇失败；在本地不能复现时，保留失败日志和最小差异，不用 retry 掩盖。
 - 完成 1.6.0 的 Maven Central / Portal 发布；1.7.0 发版前确认双渠道产物可解析。
 - 统一版本号、CHANGELOG、README、发布说明；确保 1.7.0 的 tag/CI 流程符合既有发布规范。
+
+**状态（2026-12-17）：发布卫生文档部分推进；外部阻塞与 CI 偶发仍开放。**
+
+- 已补齐 `plugin/CHANGELOG.md` 的 P0-1/P0-2/P0-3 与 DEX flatten 条目，并新建
+  `docs/releases/1.7.0.md` 候选发布说明。**版本号、README 安装示例和最终 tag 尚未切换**：
+  `moltVersion` 仍为 1.6.0，等 1.6.0 发布/最终验收后再做 release-prep 提交。
+- **Maven Central / Plugin Portal**：1.6.0 仍需外部凭据与 Portal 人工 release；1.7.0 双渠道
+  产物可解析性未确认。
+- **CI 偶发**：2026-12-17 复核公开 GitHub run/job 元数据，Feature Probe 的失败 job 横跨
+  F00/F01/F05/F06/F09/F16 等多行，并伴随 unit/runtime-smoke 失败；没有证据指向单一功能或
+  单行代码，本地也不新增 retry。job logs API 需认证（本机 403），无法取得具体失败日志。
+  AGP Compatibility Probe 的 Smoke 既有偶发同样仍未定位；本轮查询在 rate limit 内未取得其
+  具体 job 明细。
+- 1.6.0 的 tag/CI 规范保持不变；1.7.0 tag 等版本统一与外部发布阻塞解除后创建。
+
+**当前外部阻塞（2026-12-17 复核）**：第三个 Compose / JNI-heavy / KMP 工程不可用；1.6.0
+Maven Central/Portal 发布与 1.7.0 双渠道产物校验依赖外部凭据/人工操作；登录/支付成功状态
+需 2026-12-18 后在完整 Play + 外网环境复验（第二台 OnePlus Play 不完整）。
 
 ### P1-4 移除 1.6.0 已 deprecated 的 `dexPerturb`（已完成，2026-12-17）
 

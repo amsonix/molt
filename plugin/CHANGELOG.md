@@ -17,6 +17,12 @@
 - **DEX flatten stress corpus**: the sample now includes `StressProbe` (24 typed/wide/reference/
   switch/throw/try-catch results) and `scripts/flatten-stress.sh` compares off/on builds on a
   device. Refusal tests cover too-large, too-many-blocks and invalid-register paths.
+- **DEX flatten coverage and safety.** The opt-in post-R8 flattener supports plain `throw`,
+  try/catch (preserving handlers), monitor, packed/sparse switch with direct case edges and
+  switch-only lowering, fill-array-data, Android framework/basic class resolution, and
+  successor-set partitioned dispatch. Verified full-feature builds flatten 83,249 methods
+  (45,607 shared + 37,642 partitioned) and pass all-class ART verification; admission remains
+  conservative, with `type-conflict` and `invalid-register` methods skipped and reported.
 - **DEX flatten dispatcher switches to packed/sparse switches.** Each dispatcher group picks
   packed or sparse by payload cost and uses an explicit self-loop default; a switch candidate
   rejected by the ART type verifier is retried with the legacy if-chain shape before the whole
@@ -31,6 +37,23 @@
   exactly one free register, that register is now tried as the switch state before widening; the
   if-chain fallback still uses the widening path. This avoids unnecessary register growth for
   that shape (covered by `singleFreeRegisterUsesSwitchWithoutWidening`).
+- **String encryption source-residual gate.** `StringConcatFactory.makeConcatWithConstants`
+  recipe literals and concat constants are encrypted through the normal string channel. The
+  self-check manifest records pre-R8 source residuals (`resv:1` / `res:`), and APK/AAB reports
+  split the counts into `inScopeLeaked`, `projectPackageLeaked`, and `externalLeaked`; only
+  in-scope residuals fail `leakGate=fail`. The real full-feature AAB passed with
+  `inScopeLeaked=0` and `constantValueStillInStaticValues=0`.
+- **Runtime resource lookup classification and typed raw reads.** `getIdentifier` names are
+  resolved against the app resource table and classified as app/platform/third-party; unresolved
+  app-owned names warn with a `keep.xml` pointer instead of being blindly kept.
+  `Resources.openRawResource(int, TypedValue)` is rewritten to a `RawAssets` overload that lets
+  the framework fill the `TypedValue`, then returns the decrypting stream.
+- **CFF method budget and safety.** The cap is filled deterministically (priority classes/packages
+  → loop-bearing non-generated classes → top-level → nested → generated, with generated
+  junk/fog/fogassets packages excluded), candidates not attempted because of the cap are
+  reported, and methods with mixed primitive/reference local-slot kinds are skipped before
+  flattening. Flattened methods are checked by ASM `BasicVerifier` with an original-method
+  fallback; the default cap remains 500.
 
 ## 1.6.0
 
