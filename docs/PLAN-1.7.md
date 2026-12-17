@@ -272,7 +272,7 @@
 - 完成 1.6.0 的 Maven Central / Portal 发布；1.7.0 发版前确认双渠道产物可解析。
 - 统一版本号、CHANGELOG、README、发布说明；确保 1.7.0 的 tag/CI 流程符合既有发布规范。
 
-**状态（2026-12-17）：版本/README/release notes 已推进；外部发布阻塞与 CI 偶发仍开放。**
+**状态（2026-12-17）：版本/README/release notes 已推进；CI 偶发根因已定位并提交镜像修复；外部发布仍开放。**
 
 - 已补齐 `plugin/CHANGELOG.md` 的 P0-1/P0-2/P0-3 与 DEX flatten 条目，并新建
   `docs/releases/1.7.0.md` 候选发布说明。**源码版本已统一到 1.7.0**（`gradle.properties`、
@@ -286,12 +286,21 @@
   握手），这是依赖网络问题，不是版本解析失败；未绕过 lint 伪造构建通过。
 - **Maven Central / Plugin Portal**：1.6.0 仍需外部凭据与 Portal 人工 release；1.7.0 双渠道
   产物可解析性未确认。
-- **CI 偶发**：2026-12-17 复核公开 GitHub run/job 元数据，Feature Probe 的失败 job 横跨
-  F00/F01/F05/F06/F09/F16 等多行，并伴随 unit/runtime-smoke 失败；没有证据指向单一功能或
-  单行代码，本地也不新增 retry。job logs API 需认证（本机 403），无法取得具体失败日志。
-  AGP Compatibility Probe 的 Smoke 既有偶发同样仍未定位；本轮查询在 rate limit 内未取得其
-  具体 job 明细。
-- 1.6.0 的 tag/CI 规范保持不变；1.7.0 tag 等 Maven Central/Portal 发布阻塞与 CI 偶发复核后创建。
+- **CI 偶发根因（2026-12-17）**：REST job-logs API 需要管理员权限，但失败 job 的 artifacts
+  可通过公开 artifact 镜像下载（本次用 nightly.link）；从 `probe-results-F01-overlay-rename`、`probe-results-F06-arsc-aab`、
+  `agp-compat-results-8.13.2` 的嵌套构建日志/test XML 中，F01、F06 与 AGP Smoke 的失败点
+  完全相同：fixture 在配置阶段解析 `org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.0`
+  （`com.google.firebase:firebase-crashlytics-gradle:3.0.3` 的传递依赖）时，Maven Central
+  `repo.maven.apache.org` 返回 **429 Too Many Requests**。因此不是 molt 逻辑或单行断言失败。
+  TestKit 的每个 fixture 使用隔离的 Gradle user home，workflow cache 覆盖不到；既有 gate
+  网络重试也不能跨过持续限流。
+- 修复已写入：两个 probe workflow 顶层设置
+  `MOLT_PROBE_MAVEN_MIRROR=https://maven-central.storage-download.googleapis.com/maven2/`
+  （与 publish-central 同源），fixture 将其置于 google()/mavenCentral() 之前；同时移除
+  feature-probe-gate 重复的 setup-gradle 步骤。断言与既有网络重试逻辑未放宽；本地用该 env
+  重跑 F06 与 AGP smoke 均通过（50s/27s）。提交尚未推送，远端 CI 复验待推送后执行。
+- 1.6.0 的 tag/CI 规范保持不变；1.7.0 tag 等 Maven Central/Portal 发布阻塞与 CI 镜像修复的
+  远端复验后创建。
 
 **当前外部阻塞（2026-12-17 复核）**：第三个 Compose / JNI-heavy / KMP 工程不可用；1.6.0
 Maven Central/Portal 发布与 1.7.0 双渠道产物校验依赖外部凭据/人工操作；登录/支付成功状态

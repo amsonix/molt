@@ -901,15 +901,20 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
   AGP Compatibility Probe 均 success（run 49561754602 / 49561754526）。
 - 1.5.0 发版时四个 job 同时红：publish / extra-checks 的 Maven Central 429 已用 GCS 镜像 + 瞬态重试修复；
   `agp-matrix` 冷缓存偶尔耗时偏长。
-- 2026-12-17 公开元数据复核：Feature Probe 失败 job 横跨 F00/F01/F05/F06/F09/F16，并伴随
-  unit/runtime-smoke 失败；不支持单一功能/单行代码根因。job logs 接口在未认证时返回 403，
-  本机取不到失败日志；AGP Compatibility Probe 的 Smoke 既有偶发也仍未定位，本次限流前的
-  元数据查询未覆盖到其 job 明细；未新增 retry，门禁行为不变。
-- 仍有偶发：`F06-arsc-aab` 与 AGP `Smoke` 同一组合一绿一红，失败点每轮不同，本地同
-  `-PtestAgp=8.13.2 -PtestGradle=8.13` 无法复现；倾向共享基础设施（依赖下载、runner 资源），
-  根因未定位。AGP Compatibility Probe 在 `062daf1` 的 unit 单次失败、下一提交同代码通过，
-  也按偶发记录。
-- 诊断：公开仓库的 job logs API 需要登录；`4f12bb8` 让 runtime-smoke 各子命令日志落盘并写
+- 2026-12-17 CI artifact 复核：job-logs REST 接口需要管理员权限，但失败 job 的 artifacts 可通
+  过公开 artifact 镜像下载（本次用 nightly.link）。`probe-results-F01-overlay-rename`、`probe-results-F06-arsc-aab`、
+  `agp-compat-results-8.13.2` 都显示同一个嵌套 Gradle 失败：解析
+  `org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.0`（`com.google.firebase:firebase-crashlytics-gradle:3.0.3`
+  的传递依赖）时，`repo.maven.apache.org` 返回 HTTP 429 Too Many Requests。失败发生在 fixture
+  配置阶段、任何 molt 逻辑之前。TestKit fixture 使用隔离的 per-project Gradle user home，
+  setup-gradle cache 覆盖不到这些下载；既有 gate 网络重试也无法越过持续 429。
+  AGP Compatibility Probe 在 `062daf1` 的 unit 单次失败在下一提交同代码通过，仍是独立的偶发。
+- 修复（本地，尚未推送）：两个 probe workflow 将 `MOLT_PROBE_MAVEN_MIRROR` 指向 Google GCS
+  的 Maven Central 镜像（与 publish-central 同源），使 fixture 在 google()/mavenCentral()
+  之前尝试该镜像；同时移除 feature-probe-gate 重复的 setup-gradle 步骤。断言与既有网络重试
+  行为不变。带该 env 的 F06 与 AGP smoke 本地复跑通过；远端 CI 待推送后验证。
+- 诊断：job logs API 需要管理员权限；失败 artifacts 保留嵌套构建日志（本次根因即从中确认）。
+  `4f12bb8` 让 runtime-smoke 各子命令日志落盘并写
   annotation，`12a72b0` 让失败项单独写入 annotation（并在 artifact 保留日志）。
   `continue-on-error` 掩盖 conclusion 的问题已由 probe gate 打印 outcome 补齐。
 - 决策仍为：**不加重试、不把 runtime-smoke/agp-matrix 移出 release-gate**；偶发问题等有进一步诊断再动。

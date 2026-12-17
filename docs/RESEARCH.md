@@ -900,16 +900,24 @@ The 1.3.0 lesson was "sample stayed green for months; the first real project exp
   both succeeded (runs 49561754602 / 49561754526).
 - At the 1.5.0 release, four jobs were red at the same time: Maven Central 429 for publish / extra-checks was fixed with a GCS mirror + transient retries;
   `agp-matrix` cold cache occasionally takes long.
-- 2026-12-17 metadata recheck: failed Feature Probe jobs span F00/F01/F05/F06/F09/F16 and also
-  unit/runtime-smoke jobs, which does not support a single-feature or single-row code root cause.
-  The job-logs endpoint returned 403 without authentication; no failure log was available locally.
-  The AGP Compatibility Probe Smoke intermittent is also still unresolved and was not included in
-  the rate-limited metadata pass. No retry was added; the gate behavior is unchanged.
-- Remaining intermittent failures: `F06-arsc-aab` and AGP `Smoke` in the same combination are one green and one red,
-  the failure point differs each round, and it cannot be reproduced locally with the same `-PtestAgp=8.13.2 -PtestGradle=8.13`;
-  this leans toward shared infrastructure (dependency downloads, runner resources), root cause not yet determined.
-  The single unit failure in AGP Compatibility Probe for `062daf1` also passed on the next commit with the same code and is recorded as intermittent.
-- Diagnostics: the public job-logs API requires a login; `4f12bb8` makes each runtime-smoke substep
+- 2026-12-17 CI artifact audit: the job-logs REST endpoint requires admin, but failed-job artifacts
+  are downloadable through public artifact mirrors (nightly.link was used here).
+  `probe-results-F01-overlay-rename`,
+  `probe-results-F06-arsc-aab`, and `agp-compat-results-8.13.2` all show the same nested Gradle
+  failure: resolving `org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.0` (transitive via
+  `com.google.firebase:firebase-crashlytics-gradle:3.0.3`) returned HTTP 429 Too Many Requests
+  from `repo.maven.apache.org`. It occurs during fixture configuration, before any molt logic.
+  The TestKit fixture uses an isolated per-project Gradle user home, so the setup-gradle cache does
+  not cover these downloads; the existing gate network retry could not outlast a sustained 429.
+  The single unit failure in AGP Compatibility Probe for `062daf1` passed on the next commit with
+  the same code and remains a separate intermittent.
+- Fix (local, not yet pushed): both probe workflows set `MOLT_PROBE_MAVEN_MIRROR` to Google's GCS
+  Maven Central mirror (the same mirror as publish-central), making fixtures try it before
+  google()/mavenCentral(), and feature-probe-gate's duplicate setup-gradle step was removed.
+  Assertions and existing network-retry behavior are unchanged. F06 and AGP smoke were re-run
+  locally with the mirror environment and passed; remote CI verification awaits a push.
+- Diagnostics: the job-logs API requires admin; failure artifacts retain the nested build logs
+  (used for the 2026-12-17 root cause). `4f12bb8` makes each runtime-smoke substep
   write its log and an annotation, and `12a72b0` adds a separate annotation for failing checks
   (logs are also kept in the artifact). The `continue-on-error` conclusion issue is covered by
   probe gate printing each step's outcome.
