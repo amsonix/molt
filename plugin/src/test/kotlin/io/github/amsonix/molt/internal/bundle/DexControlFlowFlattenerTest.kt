@@ -149,6 +149,38 @@ class DexControlFlowFlattenerTest {
         assertTrue(serialize(m, ok.implementation) > 0)
     }
 
+    /**
+     * Switch dispatcher only needs the state register. A method with exactly one free
+     * register must not be widened just to reserve a second register that the switch
+     * shape will never read.
+     */
+    @Test
+    fun singleFreeRegisterUsesSwitchWithoutWidening() {
+        val m = method(
+            registerCount = 7,
+            instructions = listOf(
+                ImmutableInstruction11n(Opcode.CONST_4, 0, 0),
+                ImmutableInstruction11n(Opcode.CONST_4, 2, 2),
+                ImmutableInstruction11n(Opcode.CONST_4, 4, 4),
+                ImmutableInstruction21t(Opcode.IF_EQZ, 0, 2),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+        )
+
+        val result = flatten(m)
+
+        assertTrue("should flatten with a single free register, got $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue("should flatten blocks", ok.blocks > 0)
+        assertEquals(
+            "switch dispatcher should not widen when one free register suffices",
+            7,
+            ok.implementation.registerCount,
+        )
+        assertTrue(serialize(m, ok.implementation) > 0)
+    }
+
     /** Switch 的 case 目标是 GOTO 时，直接跳转会绕过该 GOTO 改写后的 state 赋值。 */
     @Test
     fun switchWithGotoCaseTargetIsSkipped() {

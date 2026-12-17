@@ -621,9 +621,19 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
   debug item，并把 local register 号随 `extra` 平移；新增的 line-number 测试同时覆盖扩容路径、
   地址有效性、重复与 dispatcher 不继承源码行号。D3G 真实构建中覆盖/ART 与 D3F 相同。
 
+- **D3H 单空闲寄存器 switch 分配（2026-12-17）**：packed/sparse switch dispatcher 只需要
+  state 寄存器，第二寄存器只在 if-chain fallback 时使用。此前即使 switch 能通过类型验证，
+  也必须先找到两个空闲寄存器，只剩一个时会直接 widen（不少 widen 被 4-bit 寄存器编码拒绝）。
+  现在先枚举空闲寄存器：有两个时保持原路径；只有一个时先用它尝试 switch，经过同一候选
+  类型验证后才接受，需要 if-chain 时再回退到原 widen 路径。新增单测 `singleFreeRegisterUsesSwitchWithoutWidening`
+  构造 7 个寄存器、仅 v6 空闲的方法，断言平坦化后寄存器数仍为 7。真实工程 D14 full-feature
+  构建成功，DEX flatten 282,704 attempted / 83,246 success / 37,649 partitioned，invalid-register
+  桶未见下降（D13/D14 逐 dex 统计基本一致，不声称覆盖提升）；Pixel 4 universal APK 安装后
+  全类 ART verify 通过、启动 `Status: ok`（840ms）、进程存活、无 FATAL/VerifyError。
+
 ### 单元测试
 
-- 当前：**497 通过 / 0 失败 / 14 skipped**。
+- 当前：**526 通过 / 0 失败 / 16 skipped**（含非 DEX 测试；D3H 新增 1 项）。
 - 覆盖：ART merge table 安装与补丁；原方法↔候选的寄存器平移/读写类型比较；
   `const/high16` 扩容；21lh/22x/45cc/4rcc；空寄存器/参数/宽高半安全；dispatcher 目标过滤；
   GOTO 起始块的语义解释器回归；长 dispatcher 自动加宽回归；普通 throw 形态；try/catch 异常表

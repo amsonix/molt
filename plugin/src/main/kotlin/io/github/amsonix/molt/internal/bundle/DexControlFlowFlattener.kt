@@ -422,7 +422,24 @@ internal object DexControlFlowFlattener {
             if (!shouldRetryWithIfChain(switched)) return switched
             return run(DispatcherKind.IF_CHAIN, input, forced, registerOffset) ?: switched
         }
-        runWithFallback(impl, null, 0)?.let { return it }
+        // A switch dispatcher only needs the state register; the second register is
+        // exclusively for the if-chain fallback.  Methods with exactly one free register
+        // used to widen immediately, which can then fail on 4-bit register encodings.
+        // Try the switch shape without widening first; if it needs an if-chain fallback,
+        // fall through to the widening path below.
+        val instructions = impl.instructions.toList()
+        val firstFree = findFreeRegister(impl, instructions, parameterRegisterCount)
+        val secondFree = firstFree?.let {
+            findFreeRegisterExcept(impl, instructions, it, parameterRegisterCount)
+        }
+        if (firstFree != null && secondFree != null) {
+            runWithFallback(impl, firstFree to secondFree, 0)?.let { return it }
+        } else if (firstFree != null) {
+            val singleRegister = run(DispatcherKind.SWITCH, impl, firstFree to -1, 0)
+            if (singleRegister is SafeFlattenResult.Ok && singleRegister.blocks > 0) {
+                return singleRegister
+            }
+        }
         val widened = DexRegisterRemapper.widen(impl, 2)
         if (widened != null) {
             // DexRegisterRemapper shifts registers only; instruction widths stay the
@@ -572,6 +589,9 @@ internal object DexControlFlowFlattener {
             val first = findFreeRegister(impl, instructions, parameterRegisterCount) ?: return null
             val second = findFreeRegisterExcept(impl, instructions, first, parameterRegisterCount) ?: return null
             first to second
+        }
+        if (dispatcherKind == DispatcherKind.IF_CHAIN && secondRegister < 0) {
+            return SafeFlattenResult.Failed("dispatch-needs-second-register")
         }
 
         // 指令索引 ↔ 代码地址的双向映射。

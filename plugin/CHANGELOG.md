@@ -26,6 +26,11 @@
   used by branch state assignments and switch payloads; `DexRegisterRemapper.widen` now copies
   line numbers and local-variable debug items and shifts local registers by the widening delta.
   A missing debug copy previously caused widened methods to lose line numbers.
+- **DEX flatten switch register allocation.** A packed/sparse switch dispatcher only needs the
+  state register; the second register is reserved for the if-chain fallback. When a method has
+  exactly one free register, that register is now tried as the switch state before widening; the
+  if-chain fallback still uses the widening path. This avoids unnecessary register growth for
+  that shape (covered by `singleFreeRegisterUsesSwitchWithoutWidening`).
 
 ## 1.6.0
 
