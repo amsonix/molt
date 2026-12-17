@@ -142,6 +142,19 @@
 
 ### Fixed
 
+- **APK `res/raw` encryption now finds kept raw resources after aapt2 path shortening.** The APK
+  resource-mapping writer previously emitted `res entries path mapping` only for files selected
+  by the obfuscation plan. A raw resource kept by name (for example because it is found through
+  `getIdentifier`) had its `res id mapping` entry but no final-path entry, so the encryptor
+  skipped the shortened file and G24/G25 failed. The writer now records the unchanged raw
+  name/path together with the resource id; added a focused `ApkResourceMappingWriterTest`.
+
+- **G32/G32b no longer select CFF classes from `mapping.txt`.** After CFF + R8 + post-R8 class
+  renaming, the mapping's right-hand side may not be the final DEX descriptor, and R8 may drop
+  the class's method mappings. The regression now compares the `-Pcff` and `-PcffKeep` CFG JSON
+  per class and requires a class whose top-2 method block counts both increase. The current
+  sample has three such classes; the representative top-2 is 9/3 → 26/14.
+
 - **`junkCode.activityCountPerPackage` is no longer ignored with preset profiles.** The resolver
   used the preset's zero count instead of an explicit activity count, so `light` / `medium` /
   `heavy` builds silently generated no junk Activities or manifest entries. Real-project

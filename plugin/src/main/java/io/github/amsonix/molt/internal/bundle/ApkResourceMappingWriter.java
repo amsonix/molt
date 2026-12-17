@@ -7,7 +7,9 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 /** 将 APK arsc 混淆 plan 写入 ResChiper 兼容的 resources-mapping.txt。 */
 final class ApkResourceMappingWriter {
@@ -39,8 +41,59 @@ final class ApkResourceMappingWriter {
                 mapping.addResourceNameAndId(entry.getKey(), id);
             }
         }
+        addUnrewrittenRawFileMappings(table, plan, entryIds, mapping);
         Files.createDirectories(outputFile.getParentFile().toPath());
         mapping.writeMappingToFile(outputFile.toPath());
+    }
+
+    /**
+     * Keep resources are not rewritten by the APK plan, so their file paths are absent from
+     * {@link ApkResourceTableRewriter.Plan#filePathMap}. The raw-resource encryptor still needs the
+     * resource id -> final zip path link after aapt2 has shortened `res/raw/x` to `res/x`.
+     * Record an identity path mapping for every unrewritten raw file.
+     */
+    private static void addUnrewrittenRawFileMappings(
+            Resources.ResourceTable table,
+            ApkResourceTableRewriter.Plan plan,
+            Map<String, String> entryIds,
+            ResourceMapping mapping
+    ) {
+        Set<String> coveredPaths = new HashSet<>(plan.filePathMap.keySet());
+        Set<String> coveredNames = new HashSet<>(plan.entryNameMap.keySet());
+        for (Resources.Package pkg : table.getPackageList()) {
+            for (Resources.Type type : pkg.getTypeList()) {
+                if (!"raw".equals(type.getName())) {
+                    continue;
+                }
+                for (Resources.Entry entry : type.getEntryList()) {
+                    String resourceKey = type.getName() + "/" + entry.getName();
+                    if (coveredNames.add(resourceKey)) {
+                        // Kept raw names are unchanged, but RawResourcePaths still needs the
+                        // id -> original name side of the join to select the file by resource id.
+                        mapping.putApkResourceMapping(resourceKey, entry.getName());
+                        String id = entryIds.get(resourceKey);
+                        if (id != null) {
+                            mapping.addResourceNameAndId(resourceKey, id);
+                        }
+                    }
+                    for (Resources.ConfigValue configValue : entry.getConfigValueList()) {
+                        if (!configValue.getValue().getItem().hasFile()) {
+                            continue;
+                        }
+                        String path = configValue.getValue().getItem().getFile().getPath()
+                                .replace('\\', '/');
+                        if (!coveredPaths.add(path)) {
+                            continue;
+                        }
+                        mapping.putEntryFileMapping(path, path);
+                        String id = entryIds.get(path);
+                        if (id != null) {
+                            mapping.addResourcePathAndId(path, id);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private static Map<String, String> collectEntryIds(Resources.ResourceTable table) {

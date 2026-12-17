@@ -241,6 +241,10 @@ else
   fi
 
   # G32：ASM CFF（-Pcff）——方法数、单方法基本块、DEX 基线
+  # 不要用 mapping.txt 选 CffMath：CFF 之后 R8 的 mapping 右边不一定是最终 DEX 类名
+  # （post-R8 重命名会再搬一次），R8 也可能丢掉该类的 method mapping。
+  # 改为与 -PcffKeep（CFF 关闭）逐类比较：被 CFF 处理过的类，top2 基本块会同时增加。
+  CFF_G32_OK=0
   if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -Pcff \
       --rerun-tasks --no-build-cache --console=plain > /tmp/molt-cff-g32.log 2>&1; then
     # 1.6 起 skipLoops 默认 false：sample 的 -Pcff 从"5 方法/跳过 1 循环"变成 6 方法。
@@ -250,66 +254,64 @@ else
       bad "G32 CFF 平坦化方法数不是 6"
     fi
     CFF_APK="$SAMPLE/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk"
-    CFF_MAP="$SAMPLE/app/build/outputs/mapping/googleRelease/mapping.txt"
     DEXDUMP="$(android_tool dexdump || true)"
-    if [ -f "$CFF_APK" ] && [ -n "$DEXDUMP" ] && [ -f "$CFF_MAP" ]; then
+    if [ -f "$CFF_APK" ] && [ -n "$DEXDUMP" ]; then
       unzip -p "$CFF_APK" classes.dex > /tmp/molt-cff-g32.dex
       "$DEXDUMP" -d /tmp/molt-cff-g32.dex 2>/dev/null | python3 "$ROOT/scripts/dex_cfg.py" > /tmp/molt-cff-g32.json
-      CLASS=$(grep -m1 "CffMath ->" "$CFF_MAP" | sed 's/.* -> //; s/:$//')
-      python3 - "$CLASS" /tmp/molt-cff-g32.json <<'PY'
-import json, sys
-cls, path = sys.argv[1], sys.argv[2]
-prefix = "L" + cls.replace(".", "/") + ";"
-methods = [m for m in json.load(open(path))["methods"] if m["method"].startswith(prefix)]
-blocks = sorted((m["blocks"] for m in methods), reverse=True)
-if len(blocks) >= 2 and blocks[0] >= 15 and sum(1 for b in blocks if b >= 10) >= 2:
-    print(f"  \033[32m✅\033[0m G32 CFF 单方法基本块：{blocks[:3]}")
-else:
-    print(f"  \033[31m❌\033[0m G32 CFF 单方法基本块不足：{blocks[:3]}")
-    sys.exit(1)
-PY
-      if [ $? -eq 0 ]; then :; else bad "G32 CFF 单方法基本块不足"; fi
+      CFF_G32_OK=1
     else
-      bad "G32 缺少 APK/mapping/dexdump"
+      bad "G32 缺少 APK/dexdump"
     fi
   else
     bad "G32 -Pcff 构建失败 → /tmp/molt-cff-g32.log"
   fi
 
-  # G32b：keep-only 基线对比——CFF 必须让 top2 方法的基本块都增加
+  # G32b：keep-only 基线对比——CFF 必须让某个类的 top2 方法基本块都增加
   if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -PcffKeep \
       --rerun-tasks --no-build-cache --console=plain > /tmp/molt-cff-keep-g32.log 2>&1; then
     KEEP_APK="$SAMPLE/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk"
-    KEEP_MAP="$SAMPLE/app/build/outputs/mapping/googleRelease/mapping.txt"
-    if [ -f "$KEEP_APK" ] && [ -f "$KEEP_MAP" ]; then
+    if [ "$CFF_G32_OK" = 1 ] && [ -f "$KEEP_APK" ]; then
       unzip -p "$KEEP_APK" classes.dex > /tmp/molt-cff-keep-g32.dex
       "$DEXDUMP" -d /tmp/molt-cff-keep-g32.dex 2>/dev/null | python3 "$ROOT/scripts/dex_cfg.py" > /tmp/molt-cff-keep-g32.json
-      KEEP_CLASS=$(grep -m1 "CffMath ->" "$KEEP_MAP" | sed 's/.* -> //; s/:$//')
-      if python3 - "$KEEP_CLASS" /tmp/molt-cff-keep-g32.json /tmp/molt-cff-g32.json <<'PY'
-import json, sys
-def blocks(cls_path, path):
-    cls, j = cls_path
-    prefix = "L" + cls.replace(".", "/") + ";"
-    return sorted((m["blocks"] for m in json.load(open(j))["methods"]
-                   if m["method"].startswith(prefix)), reverse=True)
-base = blocks((sys.argv[1], sys.argv[2]), sys.argv[3])
-cff = blocks((sys.argv[1], sys.argv[3]), sys.argv[2])
-# CFF 与基线类名可能不同：各自按自己 mapping 的类名取；此处用同一类名再取一次兜底。
-if len(cff) < 2:
-    cff = sorted((m["blocks"] for m in json.load(open(sys.argv[2]))["methods"]), reverse=True)[:2]
-if len(base) >= 2 and len(cff) >= 2 and cff[0] > base[0] and cff[1] > base[1]:
-    print(f"  \033[32m✅\033[0m G32b CFF 基线：{base[:2]} → {cff[:2]}")
+      if python3 - /tmp/molt-cff-keep-g32.json /tmp/molt-cff-g32.json <<'PY'
+import collections, json, sys
+
+def top2(path):
+    by_class = collections.defaultdict(list)
+    for method in json.load(open(path))["methods"]:
+        by_class[method["method"].split("->", 1)[0]].append(method["blocks"])
+    return {owner: sorted(blocks, reverse=True) for owner, blocks in by_class.items()}
+
+base, cff = top2(sys.argv[1]), top2(sys.argv[2])
+moved = [
+    owner for owner in base.keys() & cff.keys()
+    if len(base[owner]) >= 2 and len(cff[owner]) >= 2
+    and cff[owner][0] > base[owner][0] and cff[owner][1] > base[owner][1]
+]
+if not moved:
+    print("  \033[31m❌\033[0m G32b CFF 未找到 top2 基本块同时增加的类")
+    sys.exit(1)
+
+best = max(moved, key=lambda owner: (cff[owner][0] - base[owner][0], cff[owner][1] - base[owner][1], owner))
+cff_blocks = cff[best]
+if cff_blocks[0] >= 15 and sum(1 for block in cff_blocks if block >= 10) >= 2:
+    print(f"  \033[32m✅\033[0m G32 CFF 单方法基本块：{cff_blocks[:3]}（{best}）")
+    print(f"  \033[32m✅\033[0m G32b CFF 基线：{base[best][:2]} → {cff_blocks[:2]}；"
+          f"top2 同时增加的类={len(moved)}，代表={best}")
 else:
-    print(f"  \033[31m❌\033[0m G32b CFF 基线未增加：{base[:2]} → {cff[:2]}")
+    print(f"  \033[31m❌\033[0m G32 CFF 单方法基本块不足：{cff_blocks[:3]}（{best}）")
+    print(f"  \033[31m❌\033[0m G32b CFF 基线未增加：{base[best][:2]} → {cff_blocks[:2]}")
     sys.exit(1)
 PY
       then
+        ok "G32 CFF 单方法基本块"
         ok "G32b CFF 相对 keep-only 基线增加"
       else
+        bad "G32 CFF 单方法基本块不足"
         bad "G32b CFF 块数没有超过 keep-only 基线"
       fi
     else
-      bad "G32b 缺少 baseline APK/mapping"
+      bad "G32b 缺少 CFF baseline APK/CFG"
     fi
   else
     bad "G32b -PcffKeep 构建失败 → /tmp/molt-cff-keep-g32.log"
