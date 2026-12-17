@@ -17,7 +17,7 @@ import org.gradle.plugin.devel.tasks.PluginUnderTestMetadata
 import java.util.Properties
 
 group = "io.github.amsonix.molt"
-version = providers.gradleProperty("moltVersion").orElse("1.6.0").get()
+version = providers.gradleProperty("moltVersion").orElse("1.7.0").get()
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17

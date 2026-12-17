@@ -2,7 +2,7 @@
 
 Discussed directions and their status (including the 1.6.0 closure), ordered by value.
 
-> 1.6.0 release notes: **[releases/1.6.0.md](releases/1.6.0.md)**; remaining items and investigations: [RESEARCH §12](RESEARCH.md).
+> 1.7.0 release notes (candidate): **[releases/1.7.0.md](releases/1.7.0.md)**; 1.6.0: **[releases/1.6.0.md](releases/1.6.0.md)**; remaining items and investigations: [RESEARCH §12](RESEARCH.md).
 > Next release plan: **[PLAN-1.7.md](PLAN-1.7.md)** (draft, pending confirmation).
 
 ## Done (closed backlog items)

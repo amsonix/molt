@@ -266,11 +266,17 @@
 - 完成 1.6.0 的 Maven Central / Portal 发布；1.7.0 发版前确认双渠道产物可解析。
 - 统一版本号、CHANGELOG、README、发布说明；确保 1.7.0 的 tag/CI 流程符合既有发布规范。
 
-**状态（2026-12-17）：发布卫生文档部分推进；外部阻塞与 CI 偶发仍开放。**
+**状态（2026-12-17）：版本/README/release notes 已推进；外部发布阻塞与 CI 偶发仍开放。**
 
 - 已补齐 `plugin/CHANGELOG.md` 的 P0-1/P0-2/P0-3 与 DEX flatten 条目，并新建
-  `docs/releases/1.7.0.md` 候选发布说明。**版本号、README 安装示例和最终 tag 尚未切换**：
-  `moltVersion` 仍为 1.6.0，等 1.6.0 发布/最终验收后再做 release-prep 提交。
+  `docs/releases/1.7.0.md` 候选发布说明。**源码版本已统一到 1.7.0**（`gradle.properties`、
+  plugin 默认版本、sample 插件版本、README 安装示例、ROADMAP 链接）；CHANGELOG 仍标
+  `(unreleased)`、release notes 为候选稿，1.7.0 tag 尚未创建。
+- **本地发布校验**：版本切换后 `:plugin:test :resource-keep:test` 527/0/16；
+  `:plugin:publishToMavenLocal -PcentralPublish` 生成 1.7.0 的 jar/sources/javadoc/POM
+  （licenses/developers/scm 存在）；sample `help` 确认解析到 1.7.0。sample 完整 assemble
+  在配置后因外网无法下载 `com.android.tools.lint:lint-gradle:31.0.2` 失败（TLS/代理
+  握手），这是依赖网络问题，不是版本解析失败；未绕过 lint 伪造构建通过。
 - **Maven Central / Plugin Portal**：1.6.0 仍需外部凭据与 Portal 人工 release；1.7.0 双渠道
   产物可解析性未确认。
 - **CI 偶发**：2026-12-17 复核公开 GitHub run/job 元数据，Feature Probe 的失败 job 横跨
@@ -278,7 +284,7 @@
   单行代码，本地也不新增 retry。job logs API 需认证（本机 403），无法取得具体失败日志。
   AGP Compatibility Probe 的 Smoke 既有偶发同样仍未定位；本轮查询在 rate limit 内未取得其
   具体 job 明细。
-- 1.6.0 的 tag/CI 规范保持不变；1.7.0 tag 等版本统一与外部发布阻塞解除后创建。
+- 1.6.0 的 tag/CI 规范保持不变；1.7.0 tag 等 Maven Central/Portal 发布阻塞与 CI 偶发复核后创建。
 
 **当前外部阻塞（2026-12-17 复核）**：第三个 Compose / JNI-heavy / KMP 工程不可用；1.6.0
 Maven Central/Portal 发布与 1.7.0 双渠道产物校验依赖外部凭据/人工操作；登录/支付成功状态

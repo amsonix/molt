@@ -2,7 +2,7 @@
 
 记录已讨论的方向与状态（含 1.6.0 闭环），按优先级排序。
 
-> 1.6.0 发布说明：**[releases/1.6.0.md](releases/1.6.0.md)**；未完成项与调查见 [RESEARCH §12](RESEARCH.zh-CN.md)。
+> 1.7.0 发布说明（候选）：**[releases/1.7.0.md](releases/1.7.0.md)**；1.6.0：**[releases/1.6.0.md](releases/1.6.0.md)**；未完成项与调查见 [RESEARCH §12](RESEARCH.zh-CN.md)。
 > 下一个版本规划：**[PLAN-1.7.md](PLAN-1.7.md)**（草案，待确认）。
 
 ## 已完成（历史 Backlog 闭环）
