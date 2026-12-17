@@ -8,35 +8,49 @@
 
 ## 顶层
 
+以下选项都是 `molt { }` 的直接子项；下方小标题只用于导航。只有 `seed` 可在 `variantConfig` 中覆盖；其他可覆盖项在各子块中。
+
+### 执行与兼容性
+
 | 选项 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
+|---|---|---|---|
 | `enabled` | `Boolean` | `true` | 插件总开关 |
 | `enabledBuildTypes` | `List<String>` | `release` | 仅对列出的 buildType 生效；需要时可加入 `debug`、`alpha` 等自定义 buildType |
 | `seed` | `Int` | app：`applicationId.hashCode()`；library：`namespace.hashCode()` | 混淆随机种子（类名/资源名等）；**不再决定字符串加密密钥**；同 identity 保持一致 |
 | `obfuscateAttrNames` | `Boolean` | `false` | 是否连 `attr` 资源名一起改。默认保留：运行时 `AttributeSet.getAttributeName()` 与消费方 XML 都按名字引用，静态判定不了谁在按名分发；`style`/`styleable` 等按 id 访问的类型不受影响。打开后 APK/AAB/AAR 三条通道都会改，AAR 消费方手写的 `app:原名=` 不会跟着改 |
-| `expectedCertificateSha256` | `String` | 空 | 期望的 APK 签名证书 SHA-256（可省略冒号/大小写）。设置后构建期会校验实际签名证书，不匹配 fail；为空时只验证签名有效并写 `integrity-report.txt` |
+| `projectPackagePrefixes` | `List<String>` | 由 `applicationId` 推导 | DEX 伴生类识别的工程包前缀 |
+| `allowUnsignedOutput` | `Boolean` | `false` | 允许输出未签名包（仅本地调试） |
+| `failOnAgpToolchainMismatch` | `Boolean` | `false` | AGP 与插件 pin 版本不一致时 fail build |
+| `axmlStrictMode` | `Boolean` | `false` | binary layout 无法改 View 类名时 fail build |
+
+### Keep 与产物校验
+
+| 选项 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
 | `keepXmlFiles` | `FileCollection` | 空 | 额外 keep.xml 文件，与自动发现合并 |
 | `autoDiscoverKeepXml` | `Boolean` | `true` | 自动扫描 app 与 library 的 keep 文件：`res/raw/keep.xml` 及 res/raw 下含 `tools:keep` / `tools:discard` 的 XML |
 | `mergeShrinkKeepXml` | `Boolean` | `false` | 合并外部 shrink-resources 插件产出的 keep |
 | `shrinkKeepRelativePath` | `String` | `generated/shrink-resources/{variant}/res/raw/keep.xml` | shrink keep 路径模板 |
 | `shrinkKeepGenerateTaskName` | `String` | `generateShrinkKeepXml{Variant}` | shrink keep 生成任务名模板 |
+| `expectedCertificateSha256` | `String` | 空 | 期望的 APK 签名证书 SHA-256（可省略冒号/大小写）。设置后构建期会校验实际签名证书，不匹配 fail；为空时只验证签名有效并写 `integrity-report.txt` |
+| `useFirebaseArtifactVerifyBaseline` | `Boolean` | `false` | 启用 Firebase/google-services 内置验包 baseline |
 | `verifyApkKeep` | `Boolean` | `false` | APK 构建后校验 keep 资源未被混淆 |
 | `failOnMissingApkKeep` | `Boolean` | `true` | `verifyApkKeep` 发现缺失时 fail build |
 | `verifyBundleKeep` | `Boolean` | `false` | AAB 构建后校验 keep 资源未被混淆 |
 | `failOnMissingBundleKeep` | `Boolean` | `true` | `verifyBundleKeep` 发现缺失时 fail build |
 | `verifyAarKeep` | `Boolean` | `false` | 整包产出后校验 keep 资源未被改名（读 `R.txt` / res 条目）；非 `aarPackage` 模式下无效果 |
 | `failOnMissingAarKeep` | `Boolean` | `true` | `verifyAarKeep` 发现缺失时 fail build |
-| `useFirebaseArtifactVerifyBaseline` | `Boolean` | `false` | 启用 Firebase/google-services 内置验包 baseline |
+| `failOnEmptyArtifactVerifyBaseline` | `Boolean` | `true` | 验包开启但 baseline 为空时 fail build |
+| `failOnMissingShrinkKeepTask` | `Boolean` | `true` | `mergeShrinkKeepXml` 开启但任务不存在时 fail |
+
+### 发布与构建集成
+
+| 选项 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
 | `hookCrashlyticsMappingUpload` | `Boolean` | `true` | hook Crashlytics 上传任务读取合成 mapping |
 | `failOnCrashlyticsHookFailure` | `Boolean` | `false` | Crashlytics upload 接线失败时 fail build |
 | `failOnReleaseMinifyDisabled` | `Boolean` | `false` | post-R8 能力开启但 `minifyEnabled=false` 时 fail build |
-| `failOnEmptyArtifactVerifyBaseline` | `Boolean` | `true` | 验包开启但 baseline 为空时 fail build |
-| `failOnMissingShrinkKeepTask` | `Boolean` | `true` | `mergeShrinkKeepXml` 开启但任务不存在时 fail |
 | `failOnJunkManifestMergeFailure` | `Boolean` | `true` | Junk Manifest 合并失败时 fail build |
-| `allowUnsignedOutput` | `Boolean` | `false` | 允许输出未签名包（仅本地调试） |
-| `failOnAgpToolchainMismatch` | `Boolean` | `false` | AGP 与插件 pin 版本不一致时 fail build |
-| `axmlStrictMode` | `Boolean` | `false` | binary layout 无法改 View 类名时 fail build |
-| `projectPackagePrefixes` | `List<String>` | 由 `applicationId` 推导 | DEX 伴生类识别的工程包前缀 |
 | `syncBaselineProfile` | `Boolean` | `true` | 按合成 mapping 重编 baseline profile |
 | `failOnBaselineProfileSyncFailure` | `Boolean` | `true` | profile 重编失败时 fail build |
 | `baselineProfileHumanReadable` | `File` | variant 默认路径 | 覆盖 `baseline-prof.txt` 输入 |
@@ -67,6 +81,32 @@
 | `heavy` | 30 | 1500 | 20 |
 | `custom` | 使用 `packageCount` / `classCount` / `methodsPerClass` | | |
 
+## `componentRename { }`
+
+R8 完成后，将 Manifest / layout / navigation 等引用的组件完整类名（FQCN）映射为随机短名，并 patch DEX。
+
+```
+com.example.app.SplashActivity       →  a.b.c
+com.example.app.MainService          →  z0.re4.hu6
+```
+
+类名 simple name **也会变**，不是「只换包名」。
+
+| 选项 | 类型 | 默认值 | 说明 | variant 可覆盖 |
+|------|------|--------|------|----------------|
+| `enabled` | `Boolean` | `true` | Activity / Service / Receiver / Provider 改类名 | ✓ |
+| `excludePatterns` | `List<String>` | `*.debug.*`, `*Hilt_*`, `*_HiltModules*` | 不参与改名的 FQCN glob | — |
+
+## `viewRename { }`
+
+R8 完成后，替换 layout / navigation XML 中**自定义 View** 的类名（系统 / AndroidX 控件不改）。
+
+| 选项 | 类型 | 默认值 | 说明 | variant 可覆盖 |
+|------|------|--------|------|----------------|
+| `enabled` | `Boolean` | `true` | 自定义 View 改类名 | ✓ |
+| `excludePatterns` | `List<String>` | `*.debug.*`, `*Hilt_*`, `*_HiltModules*` | 不参与改名的类名 glob | — |
+| `excludeResXmlEntryPatterns` | `List<String>` | 内置广告 SDK layout 规则 | 跳过改写的 layout 路径 glob | — |
+
 ## `resourceObfuscate { }`
 
 编译期资源 overlay（图片改写、XML 注入等）。
@@ -74,9 +114,11 @@
 | 选项 | 类型 | 默认值 | 说明 | variant 可覆盖 |
 |------|------|--------|------|----------------|
 | `enabled` | `Boolean` | `true` | 资源 overlay 开关 | ✓ |
+| `renameXmlFiles` | `Boolean` | `false` | **已废弃，设置无效。** 仅保留以兼容旧脚本；开启会告警，不在编译期改资源名。资源名混淆在产物阶段进行（APK `resources.arsc`，library `aarPackage`） | ✓ |
 | `renameResourceNames` | `Boolean` | `false` | **library 通道不提供**。AAR 的 `res/` 保存的是符号名，其有效性要到消费方 `aapt2 link` 时才检验，逐模块改名会破坏跨模块引用；在 library 上该设置被忽略并给出告警。资源名混淆只在最终 app 的 `resources.arsc` 阶段做 | — |
 | `injectXmlJunk` | `Boolean` | `false` | 在 layout 末尾注入注释占位 | ✓ |
 | `imageAntiDetect` | `Boolean` | `true` | 编译期图片 metadata 改写 | ✓ |
+| `imageMarkerPrefix` | `String` | `shell-obfuscate-` | 图片 metadata 标记前缀；设置中性字符串可避免固定变换指纹 | ✓ |
 | `imageMicroCompress` | `Boolean` | `true` | 图片微压缩总开关 | — |
 | `imagePngMicroCompress` | `Boolean` | `false` | PNG 微压缩 | ✓ |
 | `imageJpegMicroCompress` | `Boolean` | `true` | JPEG 微压缩 | ✓ |
@@ -118,10 +160,10 @@
 > `keep.xml` 告警候选。范围：只认得出**编译期常量**参数；扫描失败降级为告警而不阻塞构建。
 >
 > **注意（运行时按名查找）：** 资源名混淆会重写最终 `resources.arsc` 里的条目名。
-> 在运行时**按名字**查找资源的库（`Resources.getIdentifier("...")`，如 DoKit 工具面板）会因此失效，
+> 在运行时**按名字**查找资源的库（`Resources.getIdentifier("...")`）会因此失效，
 > 除非把它们的资源加入 keep：写进 `keep.xml` 并通过 `keepXmlFiles` 传入。
-> 已在真实工程验证：DoKit 的 kit 字符串被改名后面板崩溃（`Resources$NotFoundException: String resource ID #0x0`），
-> 全量 keep `dk_*` 资源后恢复。
+> 某次真实工程验证中，这类库在资源名被改写后抛出 `Resources$NotFoundException`；
+> 把该库的资源名加入 keep 后恢复。
 
 ## `bundleResourceObfuscate { }`
 
@@ -135,92 +177,28 @@ APK / AAB 内 `resources.arsc` 与 res 路径混淆。
 | `mappingFile` | `File` | 自动生成 | 增量复用的 `resources-mapping.txt` | — |
 | `reuseIncrementalMapping` | `Boolean` | `true` | 自动复用上次 Transform 的 mapping。**注意**：开启时修改 `seed` **不会**重新随机化资源名（已有条目保留旧名，仅 junk / 组件 / View 名跟随新 seed）；删除 `build/molt/<variant>/{apk,bundle}-resource/resources-mapping.txt` 可强制全量重滚。**keep 规则优先于旧 mapping**：把某个资源加进 `keep.xml` 后，即使旧 mapping 里有它的改名记录，也会恢复原名 | — |
 
-## `cff { }`（opt-in，默认关闭）
+## `assetsProtect { }`
 
-class 文件阶段（R8/D8 之前）的基本块控制流平坦化。跳过构造器、try/catch、switch、
-> **行号已保留**：平坦化会把每条原指令的源码行跟着它走，并在行号变化处重新插入
-> `LineNumberNode`，因此 retrace 仍能把被平坦化方法的栈帧还原到源码行（旧版本会整体删除调试信息）。
-monitor、JSR/RET 与超限方法。局部变量在入口按 ASM Analyzer 推断的类型
-（int/float/long/double/null）初始化，保证 dispatcher 目标块的栈图合法。默认关闭。
-
-**覆盖哪些类**：`includeClasses` 非空时只处理这些内部名（精确匹配）。**留空时**回退到
-`projectPackagePrefixes` 作为包前缀（`com/example/app/`），真实工程因此不必逐个列举业务类。
-前缀匹配遵守 `/` 边界，且会排除插件自己生成的包（`{applicationId}.shell.junk/`、
-`.shell.fog/`、`.shell.fogassets/`）——平坦化垃圾代码或加解密 helper 零收益，只白耗构建时间。
-
-**方法预算与选择顺序**：`maxFlattenedMethods` 限制的是平坦化的**方法数**，不是类数。达到上限后，
-后续候选计为 `因上限未尝试`（`skippedBudget`），日志里的 `候选` 包含这部分。类处理顺序固定为：
-`priorityClasses`（列表顺序）→ `priorityPackages`（列表顺序）→ 含循环的非生成类 → 顶层非生成类 →
-嵌套/合成类 → 生成类（`R`、`BuildConfig`、`ComposableSingletons`、Hilt/Databinding/合成类等），最后按类名排序。
-是否含循环由一次低成本预扫描判断，让控制流密集的业务类排在简单 accessor/DTO 之前。
-生成类只降权、不排除。这替代了旧的输入 jar 顺序，让截断可预期、可配置；需要优先处理哪些业务包时
-用 `priorityPackages` 明确指定。构建日志同时打印类选择分档统计（`CFF 类选择顺序 ... loop-bearing=...`）
-和方法级的候选/跳过原因。同一个局部变量槽在不同位置承载不同种类类型的方法会在平坦化前跳过，
-计入 `局部类型冲突`：扁平化后的 dispatcher 会让原本类型流分离的块互相可达。真正进入平坦化的方法
-还会用 ASM `BasicVerifier` 校验；若判定类型/栈数据无效，则恢复原方法并计入 `帧校验失败`，不输出
-损坏的栈帧——这两道保护都是在 1.7.0 真实工程构建暴露 R8 拒绝栈映射后加入的，没有新增 keep 规则。
-
-**关于 keep 规则**：显式模式下插件为每个列出的类生成 `-keep,allowobfuscation`。自动模式下
-具体类集合只有任务执行期才知道，因此不生成精确 keep，R8 可能内联掉部分状态机
-（已知限制，见 releases/1.6.0.md）。
-
-| 选项 | 类型 | 默认 | 说明 |
-|------|------|------|------|
-| `enabled` | `Boolean` | `false` | 开关 |
-| `includeClasses` | `List<String>` | 空 | 内部名（`com/example/Foo`）。**留空 = 用 `projectPackagePrefixes` 做包前缀覆盖** |
-| `excludeMethods` | `List<String>` | 空 | 匹配 `com/example/Foo#method` 的正则；用于热点或校验方法 |
-| `maxInstructions` | `Int` | `1000` | 超过该指令数则跳过（1.6.0 前为 120，几乎跳过全部真实业务方法） |
-| `maxBlocks` | `Int` | `100` | 超过该基本块数则跳过（1.6.0 前为 12） |
-| `skipLoops` | `Boolean` | `false` | **1.6.0 起默认值由 `true` 改为 `false`。** 业务方法几乎都有循环，跳过它们等于让 CFF 在真实工程上趋近于没开。代价：循环体每轮都要穿过 dispatcher。若无法接受该开销，设回 `true` 或用 `excludeMethods` |
-| `maxFlattenedMethods` | `Int` | `500` | 每次构建最多平坦化的方法数；达到上限会记录未尝试候选数，并按类选择顺序截断 |
-| `priorityClasses` | `List<String>` | 空 | 优先处理的类（内部名，也接受点分）；只影响方法上限下的顺序 |
-| `priorityPackages` | `List<String>` | 空 | 优先处理的包（内部 `com/example/home/` 或点分 `com.example.home`）；只影响方法上限下的顺序 |
-
-## 构建期扫描（无开关）
-
-APK/AAB transform 末尾固定执行、只告警/写报告，不改变产物：
-
-- `native-scan.txt`：扫描 `lib/**/*.so` / `base/lib/**/*.so` 的可打印字符串，命中 URL、`api_key`、`secret`、Bearer token 时 warn。
-- `integrity-report.txt`：用 SDK `apksigner verify --print-certs` 验证签名并记录证书 SHA-256；配合 `expectedCertificateSha256` 可钉死证书。
-
-## `dexPerturb { }`（1.7.0 已移除实现）
-
-> **nop 注入实现已在 1.7.0 移除。** deprecated 的 `dexPerturb` 开关仅为源码兼容保留：
-> 设置 `enabled` 会输出告警，产物不变；`intensity` 只为兼容接受，不再生效（1.6 取值为
-> `light`/`medium`/`heavy`）。需要反编译阻力请改用 `dexControlFlow`。
+产物阶段对 `assets/` 做轻量扰动（APK `assets/`、AAB `base/assets/`）：JSON 对象注入假字段、XML 形态文本追加注释、注入 seed 派生的假文件（`assets/molt_junk_<seed>/`）。**无运行时改动、不加密**——破坏内容/结构指纹同时保证读取方零影响。二进制与非文本文件一律不动；JSON 注入仅对结构合法对象生效（子串级操作，不解析）。
 
 | 选项 | 类型 | 默认值 | 说明 | variant 可覆盖 |
 |------|------|--------|------|----------------|
-| `enabled` | `Boolean` | `false` | deprecated no-op；开启时告警 | ✓ |
-| `intensity` | `String` | `light` | deprecated no-op；仅为兼容接受 | — |
+| `enabled` | `Boolean` | `false` | assets 扰动开关 | ✓ |
+| `filePatterns` | `List<String>` | `*.json`, `*.txt`, `*.properties`, `*.html`, `*.js`, `*.xml` | 参与扰动的文件名 glob；含 `/` 的 pattern 按完整 entry 路径匹配 | — |
+| `junkFileCount` | `Int` | `3` | 注入的假文件数量 | — |
+| `excludePatterns` | `List<String>` | 空 | 跳过的文件名/路径 glob | — |
 
-## `dexControlFlow { }`
+## `assetsEncrypt { }`
 
-R8 完成后对 DEX 做控制流混淆（`dexPerturb` 的实现已在 1.7.0 移除，这里真正改变指令序列）：
+产物阶段对 `assets/` 命中清单的文件**加密**：清单命中且非媒体扩展名的条目加密为密文，并把字节码中所有 `AssetManager.open` 常量调用点改写为 `FogAssets.open()` 解密调用（ContentProvider 自动初始化，无需手动注册）。**运行时路径判定**：FogAssets 内置编译后的 `filePatterns` glob + AAPT no-compress 媒体扩展名列表（jpg/mp4/mp3/ttf 等 35 个），"路径命中清单且非媒体 → 解密，否则透传"——动态参数读取（如 `loadJSONFromAsset(fileName)` 封装）的加密文件也能解密。
 
-- **L2 指令替换**：`add-int` / `sub-int`（23x，且目标 ≠ 第一个源）→ `not-int` + `sub/add-int` + `add-int/lit8` 三条等价指令；`add/sub/xor-int/2addr` → 同语义的 23x 形态。
-- **L1 不透明谓词**：在「只写不读」的常量指令前插入恒真的 `const/16 v,0; if-eqz v,:live; <死分支>; goto :live`，不改变任何结果。
-- 默认跳过 `<init>` / `<clinit>`、`move-result` 邻接点、带标签的汇合点（避免 ART 寄存器类型 merge 冲突）。
+**内置安全过滤：** openFd 常量调用自动排除（fd 无解密层）；媒体扩展名意图层排除（openFd 直读路径不经 Java 解密层）；加密条目强制 DEFLATED（openFd 遇压缩必抛 IOException，杜绝密文 fd）。动态拼接路径、反射读取的文件不加密（构建期告警提示）；WebView `file:///android_asset/` 建议迁移 `WebViewAssetLoader`（其 `open()` 调用点被自动覆盖）。
 
-| 选项 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
-| `enabled` | `Boolean` | `false` | 控制流混淆开关 |
-| `intensity` | `String` | `light` | `light`：每方法 1 个谓词点 + 约一半可替换指令；`full`：最多 3 个谓词点 + 全部可替换指令 |
-| `excludeMethods` | `List<String>` | 空 | 正则列表，匹配完整签名（如 `Lcom/x/Hot;->run()V`）；用于排除热点/校验/签名相关方法 |
-| `flatten` | `Boolean` | `false` | opt-in 的 post-R8 DEX 基本块平坦化；需同时开启 `enabled`，候选经 ART 类型验证，失败逐方法回退 |
-
-> 只在 post-R8 阶段生效，`minifyEnabled=false` 时意义有限。sample 全开档实测：L1 896 处 / L2 298 处，`classes.dex` +16%。
-
-> **dex 层基本块平坦化（`flatten`）** 已通过 DSL
-> `dexControlFlow { enabled.set(true); flatten.set(true) }` opt-in 开启；内部 Gradle 属性
-> `-Pmolt.dexControlFlow.flatten=true` 保留为 CI 显式覆盖。D1 安全切片与 D2 覆盖
-> （普通 throw + try/catch + monitor + 保留直接 case 边的 packed/sparse switch +
-> switch-only 降级 + fill-array-data + 来自构建 boot classpath 的 Android 框架/基础类层次 +
-> 已解析引用混用 + 条件化类型族守卫 + 保留前驱类型的后继集合分组 dispatcher 回退）已通过
-> 真实工程 full-feature APK 冷启动/首屏和全类 ART 验证；但 dexlib2 仍不能完整复刻 ART 精确
-> 常量与 32 位 float 字段/数组读取，保守准入把当前真实工程覆盖限制在
-> 282,592 attempted / 83,249 flattened（共享 45,607 + 分区派发 37,642）。详见
-> [design/DEX-FLATTEN.zh-CN.md](design/DEX-FLATTEN.zh-CN.md) §4。
+| 选项 | 类型 | 默认值 | 说明 | variant 可覆盖 |
+|------|------|--------|------|----------------|
+| `enabled` | `Boolean` | `false` | assets 加密开关 | ✓ |
+| `filePatterns` | `List<String>` | 空 | 声明清单（文件名 glob，如 `*.json`）；命中的 assets 文件加密并走 FogAssets 解密 | — |
+| `includeRawResources` | `Boolean` | `false` | 把 `res/raw/` 下命中 `filePatterns` 的文件一并加密（APK 与 AAB 均支持）；运行期由生成的 `RawAssets.open(res,id)` 探测文件头解密。`openRawResource(int)` 与 `openRawResource(int, TypedValue)` 都会改写到 `RawAssets` overload；两参 overload 先让 framework 填好 TypedValue，再返回解密流。`openRawResourceFd(int)` 不在改写范围，后者若指向加密条目，构建期会扫描并告警 | — |
 
 ## `stringEncrypt { }`
 
@@ -285,67 +263,85 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 class 条目摘要为 evidence（AAR 会跨 outputDir 清理保留上一轮报告），保留原有通道级失败语义。
 `molt.failOnConstantValueLeak=true` 等价于 `fail`。
 
-## retrace 栈还原任务
+## `cff { }`（opt-in，默认关闭）
 
-每个 app variant 注册一个 `retrace<Variant>DexStackTrace` 任务（如 `retraceGoogleReleaseDexStackTrace`）：
-读该 variant 的 R8 mapping，把崩溃堆栈还原（含内联帧）。实现复用 AGP 运行时里自带的 R8 Retrace，
-不额外引入 r8 依赖。
+class 文件阶段（R8/D8 之前）的基本块控制流平坦化。跳过构造器、try/catch、switch、
+monitor、JSR/RET 与超限方法。局部变量在入口按 ASM Analyzer 推断的类型
+（int/float/long/double/null）初始化，保证 dispatcher 目标块的栈图合法。默认关闭。
 
-用法：把堆栈放进 `build/molt/retrace/<variant>/stacktrace.txt`（或 `-Pmolt.stacktrace=<file>`），
-运行 `./gradlew :app:retrace<Variant>DexStackTrace`；输出在 `build/molt/retrace/<variant>/retraced.txt`。
-AAR package 变体另注册 `retrace<Variant>AarStackTrace`（如 `retraceReleaseAarStackTrace`），
-输入 `build/molt/retrace-aar/<variant>/stacktrace.txt`（或 `-Pmolt.aarStacktrace=<file>`），
-输出 `build/molt/retrace-aar/<variant>/retraced.txt`；使用 `build/molt-aar/<variant>/r8-mapping.txt`。
-未开 `minifyEnabled`（没有 mapping）或输入缺失时任务给出明确错误。
+> **行号已保留**：平坦化会把每条原指令的源码行跟着它走，并在行号变化处重新插入
+> `LineNumberNode`，因此 retrace 仍能把被平坦化方法的栈帧还原到源码行（旧版本会整体删除调试信息）。
 
-## `assetsProtect { }`
+**覆盖哪些类**：`includeClasses` 非空时只处理这些内部名（精确匹配）。**留空时**回退到
+`projectPackagePrefixes` 作为包前缀（`com/example/app/`），真实工程因此不必逐个列举业务类。
+前缀匹配遵守 `/` 边界，且会排除插件自己生成的包（`{applicationId}.shell.junk/`、
+`.shell.fog/`、`.shell.fogassets/`）——平坦化垃圾代码或加解密 helper 零收益，只白耗构建时间。
 
-产物阶段对 `assets/` 做轻量扰动（APK `assets/`、AAB `base/assets/`）：JSON 对象注入假字段、XML 形态文本追加注释、注入 seed 派生的假文件（`assets/molt_junk_<seed>/`）。**无运行时改动、不加密**——破坏内容/结构指纹同时保证读取方零影响。二进制与非文本文件一律不动；JSON 注入仅对结构合法对象生效（子串级操作，不解析）。
+**方法预算与选择顺序**：`maxFlattenedMethods` 限制的是平坦化的**方法数**，不是类数。达到上限后，
+后续候选计为 `因上限未尝试`（`skippedBudget`），日志里的 `候选` 包含这部分。类处理顺序固定为：
+`priorityClasses`（列表顺序）→ `priorityPackages`（列表顺序）→ 含循环的非生成类 → 顶层非生成类 →
+嵌套/合成类 → 生成类（`R`、`BuildConfig`、`ComposableSingletons`、Hilt/Databinding/合成类等），最后按类名排序。
+是否含循环由一次低成本预扫描判断，让控制流密集的业务类排在简单 accessor/DTO 之前。
+生成类只降权、不排除。这替代了旧的输入 jar 顺序，让截断可预期、可配置；需要优先处理哪些业务包时
+用 `priorityPackages` 明确指定。构建日志同时打印类选择分档统计（`CFF 类选择顺序 ... loop-bearing=...`）
+和方法级的候选/跳过原因。同一个局部变量槽在不同位置承载不同种类类型的方法会在平坦化前跳过，
+计入 `局部类型冲突`：扁平化后的 dispatcher 会让原本类型流分离的块互相可达。真正进入平坦化的方法
+还会用 ASM `BasicVerifier` 校验；若判定类型/栈数据无效，则恢复原方法并计入 `帧校验失败`，不输出
+损坏的栈帧——这两道保护都是在 1.7.0 真实工程构建暴露 R8 拒绝栈映射后加入的，没有新增 keep 规则。
+
+**关于 keep 规则**：显式模式下插件为每个列出的类生成 `-keep,allowobfuscation`。自动模式下
+具体类集合只有任务执行期才知道，因此不生成精确 keep，R8 可能内联掉部分状态机
+（已知限制，见 releases/1.6.0.md）。
+
+| 选项 | 类型 | 默认 | 说明 |
+|------|------|------|------|
+| `enabled` | `Boolean` | `false` | 开关 |
+| `includeClasses` | `List<String>` | 空 | 内部名（`com/example/Foo`）。**留空 = 用 `projectPackagePrefixes` 做包前缀覆盖** |
+| `excludeMethods` | `List<String>` | 空 | 匹配 `com/example/Foo#method` 的正则；用于热点或校验方法 |
+| `maxInstructions` | `Int` | `1000` | 超过该指令数则跳过（1.6.0 前为 120，几乎跳过全部真实业务方法） |
+| `maxBlocks` | `Int` | `100` | 超过该基本块数则跳过（1.6.0 前为 12） |
+| `skipLoops` | `Boolean` | `false` | **1.6.0 起默认值由 `true` 改为 `false`。** 业务方法几乎都有循环，跳过它们等于让 CFF 在真实工程上趋近于没开。代价：循环体每轮都要穿过 dispatcher。若无法接受该开销，设回 `true` 或用 `excludeMethods` |
+| `maxFlattenedMethods` | `Int` | `500` | 每次构建最多平坦化的方法数；达到上限会记录未尝试候选数，并按类选择顺序截断 |
+| `priorityClasses` | `List<String>` | 空 | 优先处理的类（内部名，也接受点分）；只影响方法上限下的顺序 |
+| `priorityPackages` | `List<String>` | 空 | 优先处理的包（内部 `com/example/home/` 或点分 `com.example.home`）；只影响方法上限下的顺序 |
+
+## `dexControlFlow { }`
+
+R8 完成后对 DEX 做控制流混淆（`dexPerturb` 的实现已在 1.7.0 移除，这里真正改变指令序列）：
+
+- **L2 指令替换**：`add-int` / `sub-int`（23x，且目标 ≠ 第一个源）→ `not-int` + `sub/add-int` + `add-int/lit8` 三条等价指令；`add/sub/xor-int/2addr` → 同语义的 23x 形态。
+- **L1 不透明谓词**：在「只写不读」的常量指令前插入恒真的 `const/16 v,0; if-eqz v,:live; <死分支>; goto :live`，不改变任何结果。
+- 默认跳过 `<init>` / `<clinit>`、`move-result` 邻接点、带标签的汇合点（避免 ART 寄存器类型 merge 冲突）。
+
+| 选项 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `enabled` | `Boolean` | `false` | 控制流混淆开关 |
+| `intensity` | `String` | `light` | `light`：每方法 1 个谓词点 + 约一半可替换指令；`full`：最多 3 个谓词点 + 全部可替换指令 |
+| `predicateTier` | `String` | `xorShare` | L1 谓词形态：`xorShare`（默认，双 XOR share）或 `flt`（费马小定理；需要额外寄存器，可能跳过方法） |
+| `excludeMethods` | `List<String>` | 空 | 正则列表，匹配完整签名（如 `Lcom/x/Hot;->run()V`）；用于排除热点/校验/签名相关方法 |
+| `flatten` | `Boolean` | `false` | opt-in 的 post-R8 DEX 基本块平坦化；需同时开启 `enabled`，候选经 ART 类型验证，失败逐方法回退 |
+
+> 只在 post-R8 阶段生效，`minifyEnabled=false` 时意义有限。sample 全开档实测：L1 896 处 / L2 298 处，`classes.dex` +16%。
+
+> **dex 层基本块平坦化（`flatten`）** 是 opt-in 能力，由
+> `dexControlFlow { enabled.set(true); flatten.set(true) }` 控制；内部 Gradle 属性
+> `-Pmolt.dexControlFlow.flatten=true` 仍作为 CI 覆盖保留。候选先经过 ART verifier 类型检查，
+> 支持普通 throw、try/catch、monitor、保留直接 case 边与 switch-only 降级的 packed/sparse
+> switch、fill-array-data、Android 框架/基础类头与保留前驱的分区派发，并在失败时逐方法回退。
+> 当前 full-feature：282,703 次尝试 / 91,579 个成功（共享 45,672 + 分区 45,907）；Pixel 4
+> 全类 ART verify 与冷启动通过。保守准入仍限制覆盖（type-conflict 10,557；invalid-register
+> 5,774）。见 [design/DEX-FLATTEN.zh-CN.md](design/DEX-FLATTEN.zh-CN.md) §4。
+
+## `dexPerturb { }`（1.7.0 已移除实现）
+
+> **nop 注入实现已在 1.7.0 移除。** deprecated 的 `dexPerturb` 开关仅为源码兼容保留：
+> 设置 `enabled` 会输出告警，产物不变；`intensity` 只为兼容接受，不再生效（1.6 取值为
+> `light`/`medium`/`heavy`）。需要反编译阻力请改用 `dexControlFlow`。
 
 | 选项 | 类型 | 默认值 | 说明 | variant 可覆盖 |
 |------|------|--------|------|----------------|
-| `enabled` | `Boolean` | `false` | assets 扰动开关 | ✓ |
-| `filePatterns` | `List<String>` | `*.json`, `*.txt`, `*.properties`, `*.html`, `*.js`, `*.xml` | 参与扰动的文件名 glob；含 `/` 的 pattern 按完整 entry 路径匹配 | — |
-| `junkFileCount` | `Int` | `3` | 注入的假文件数量 | — |
-| `excludePatterns` | `List<String>` | 空 | 跳过的文件名/路径 glob | — |
-
-## `assetsEncrypt { }`
-
-产物阶段对 `assets/` 命中清单的文件**加密**：清单命中且非媒体扩展名的条目加密为密文，并把字节码中所有 `AssetManager.open` 常量调用点改写为 `FogAssets.open()` 解密调用（ContentProvider 自动初始化，无需手动注册）。**运行时路径判定**：FogAssets 内置编译后的 `filePatterns` glob + AAPT no-compress 媒体扩展名列表（jpg/mp4/mp3/ttf 等 35 个），"路径命中清单且非媒体 → 解密，否则透传"——动态参数读取（如 `loadJSONFromAsset(fileName)` 封装）的加密文件也能解密。
-
-**内置安全过滤：** openFd 常量调用自动排除（fd 无解密层）；媒体扩展名意图层排除（openFd 直读路径不经 Java 解密层）；加密条目强制 DEFLATED（openFd 遇压缩必抛 IOException，杜绝密文 fd）。动态拼接路径、反射读取的文件不加密（构建期告警提示）；WebView `file:///android_asset/` 建议迁移 `WebViewAssetLoader`（其 `open()` 调用点被自动覆盖）。
-
-| 选项 | 类型 | 默认值 | 说明 | variant 可覆盖 |
-|------|------|--------|------|----------------|
-| `enabled` | `Boolean` | `false` | assets 加密开关 | ✓ |
-| `filePatterns` | `List<String>` | 空 | 声明清单（文件名 glob，如 `*.json`）；命中的 assets 文件加密并走 FogAssets 解密 | — |
-| `includeRawResources` | `Boolean` | `false` | 把 `res/raw/` 下命中 `filePatterns` 的文件一并加密（APK 与 AAB 均支持）；运行期由生成的 `RawAssets.open(res,id)` 探测文件头解密。`openRawResource(int)` 与 `openRawResource(int, TypedValue)` 都会改写到 `RawAssets` overload；两参 overload 先让 framework 填好 TypedValue，再返回解密流。`openRawResourceFd(int)` 不在改写范围，后者若指向加密条目，构建期会扫描并告警 | — |
-
-## `componentRename { }`
-
-R8 完成后，将 Manifest / layout / navigation 等引用的组件完整类名（FQCN）映射为随机短名，并 patch DEX。
-
-```
-com.example.app.SplashActivity       →  a.b.c
-com.example.app.MainService          →  z0.re4.hu6
-```
-
-类名 simple name **也会变**，不是「只换包名」。
-
-| 选项 | 类型 | 默认值 | 说明 | variant 可覆盖 |
-|------|------|--------|------|----------------|
-| `enabled` | `Boolean` | `true` | Activity / Service / Receiver / Provider 改类名 | ✓ |
-| `excludePatterns` | `List<String>` | `*.debug.*`, `*Hilt_*`, `*_HiltModules*` | 不参与改名的 FQCN glob | — |
-
-## `viewRename { }`
-
-R8 完成后，替换 layout / navigation XML 中**自定义 View** 的类名（系统 / AndroidX 控件不改）。
-
-| 选项 | 类型 | 默认值 | 说明 | variant 可覆盖 |
-|------|------|--------|------|----------------|
-| `enabled` | `Boolean` | `true` | 自定义 View 改类名 | ✓ |
-| `excludePatterns` | `List<String>` | `*.debug.*`, `*Hilt_*`, `*_HiltModules*` | 不参与改名的类名 glob | — |
-| `excludeResXmlEntryPatterns` | `List<String>` | 内置广告 SDK layout 规则 | 跳过改写的 layout 路径 glob | — |
+| `enabled` | `Boolean` | `false` | deprecated no-op；开启时告警 | ✓ |
+| `intensity` | `String` | `light` | deprecated no-op；仅为兼容接受 | — |
 
 ## `aarPackage { }`
 
@@ -372,9 +368,29 @@ library 模块的整包（fat AAR）模式：把模块与运行时闭包里的�
 ./gradlew :library:moltPublishAarPackageReleaseToMavenLocal   # 发布 AAR + POM + 两份 mapping
 ```
 
+## 构建期扫描
+
+APK/AAB transform 末尾固定执行、只告警/写报告，不改变产物：
+
+- `native-scan.txt`：扫描 `lib/**/*.so` / `base/lib/**/*.so` 的可打印字符串，命中 URL、`api_key`、`secret`、Bearer token 时 warn。
+- `integrity-report.txt`：用 SDK `apksigner verify --print-certs` 验证签名并记录证书 SHA-256；配合 `expectedCertificateSha256` 可钉死证书。
+
+## Retrace 栈还原任务
+
+每个 app variant 注册一个 `retrace<Variant>DexStackTrace` 任务（如 `retraceGoogleReleaseDexStackTrace`）：
+读该 variant 的 R8 mapping，把崩溃堆栈还原（含内联帧）。实现复用 AGP 运行时里自带的 R8 Retrace，
+不额外引入 r8 依赖。
+
+用法：把堆栈放进 `build/molt/retrace/<variant>/stacktrace.txt`（或 `-Pmolt.stacktrace=<file>`），
+运行 `./gradlew :app:retrace<Variant>DexStackTrace`；输出在 `build/molt/retrace/<variant>/retraced.txt`。
+AAR package 变体另注册 `retrace<Variant>AarStackTrace`（如 `retraceReleaseAarStackTrace`），
+输入 `build/molt/retrace-aar/<variant>/stacktrace.txt`（或 `-Pmolt.aarStacktrace=<file>`），
+输出 `build/molt/retrace-aar/<variant>/retraced.txt`；使用 `build/molt-aar/<variant>/r8-mapping.txt`。
+未开 `minifyEnabled`（没有 mapping）或输入缺失时任务给出明确错误。
+
 ## `variantConfig { create("<variant>") { } }`
 
-按 variant 名（如 `googleRelease`）覆盖全局配置。variant 名 = flavor + buildType 拼接（全小写）。
+按 variant 名（如 `googleRelease`）覆盖全局配置。variant 名 = flavor + buildType 拼接（全小写）。在 variant 覆盖内，两个顶层 keep 校验开关归入 `verify { }` 子块。
 
 ```kotlin
 variantConfig {
@@ -397,12 +413,12 @@ variantConfig {
 |------|----------|
 | （顶层） | `seed` |
 | `junkCode` | `enabled`, `profile`, `packageCount`, `classCount`, `methodsPerClass`, `activityCountPerPackage`, `excludeActivityJavaFile`, `mergeJunkManifest`, `resPrefix` |
-| `resourceObfuscate` | `enabled`, `injectXmlJunk`, `imageAntiDetect`, `imagePngMicroCompress`, `imageJpegMicroCompress`, `incrementalOverlay` |
-| `bundleResourceObfuscate` | `enabled`, `obfuscateApk` |
 | `componentRename` | `enabled` |
-| `stringEncrypt` | `enabled` |
+| `viewRename` | `enabled` |
+| `resourceObfuscate` | `enabled`, `renameXmlFiles`（已废弃 no-op）, `injectXmlJunk`, `imageAntiDetect`, `imageMarkerPrefix`, `imagePngMicroCompress`, `imageJpegMicroCompress`, `incrementalOverlay` |
+| `bundleResourceObfuscate` | `enabled`, `obfuscateApk` |
 | `assetsProtect` | `enabled` |
 | `assetsEncrypt` | `enabled` |
+| `stringEncrypt` | `enabled` |
 | `dexPerturb` | `enabled`（deprecated no-op） |
-| `viewRename` | `enabled` |
 | `verify` | `verifyApkKeep`, `verifyBundleKeep` |

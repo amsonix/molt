@@ -8,33 +8,49 @@ See each table’s “variant override” column and the summary at the end for 
 
 ## Top-level
 
+All options below are direct children of `molt { }`; the subheadings are for navigation only. Only `seed` is overridable at the top level through `variantConfig`.
+
+### Execution and compatibility
+
 | Option | Type | Default | Description |
-|--------|------|---------|-------------|
+|---|---|---|---|
 | `enabled` | `Boolean` | `true` | Master switch |
 | `enabledBuildTypes` | `List<String>` | `release` | Apply only to listed build types; add custom types (e.g. `alpha`, `debug`) as needed |
 | `seed` | `Int` | app: `applicationId.hashCode()`; library: `namespace.hashCode()` | Obfuscation seed; stable per module identity |
+| `obfuscateAttrNames` | `Boolean` | `false` | Include `attr` resource names in renaming. Default keeps them because runtime `AttributeSet.getAttributeName()` and consumer XML refer by name, which static analysis cannot resolve; `style`/`styleable` continue to be renamed. With it on, APK/AAB/AAR all rename attrs; a consumer's hand-written `app:原名=` does not follow the rename |
+| `projectPackagePrefixes` | `List<String>` | derived from `applicationId` | Project package prefixes for DEX companion classes |
+| `allowUnsignedOutput` | `Boolean` | `false` | Allow unsigned output (local debug only) |
+| `failOnAgpToolchainMismatch` | `Boolean` | `false` | Fail when AGP version differs from plugin pin |
+| `axmlStrictMode` | `Boolean` | `false` | Fail when binary layout cannot rename View class |
+
+### Keep and artifact verification
+
+| Option | Type | Default | Description |
+|---|---|---|---|
 | `keepXmlFiles` | `FileCollection` | empty | Extra keep.xml files merged with auto-discovery |
 | `autoDiscoverKeepXml` | `Boolean` | `true` | Scan app/library keep files: `res/raw/keep.xml` plus any res/raw XML with `tools:keep` / `tools:discard` |
 | `mergeShrinkKeepXml` | `Boolean` | `false` | Merge keep from external shrink-resources plugin |
 | `shrinkKeepRelativePath` | `String` | `generated/shrink-resources/{variant}/res/raw/keep.xml` | Shrink keep path template |
 | `shrinkKeepGenerateTaskName` | `String` | `generateShrinkKeepXml{Variant}` | Shrink keep task name template |
+| `expectedCertificateSha256` | `String` | empty | Expected APK signing certificate SHA-256 (colons/case are optional). When set, the build verifies the actual APK certificate and fails on mismatch; when empty it verifies the signature and writes `integrity-report.txt` |
+| `useFirebaseArtifactVerifyBaseline` | `Boolean` | `false` | Use Firebase/google-services artifact verify baseline |
 | `verifyApkKeep` | `Boolean` | `false` | Verify kept resources after APK build |
 | `failOnMissingApkKeep` | `Boolean` | `true` | Fail build when `verifyApkKeep` finds missing resources |
 | `verifyBundleKeep` | `Boolean` | `false` | Verify kept resources after AAB build |
 | `failOnMissingBundleKeep` | `Boolean` | `true` | Fail build when `verifyBundleKeep` finds missing resources |
 | `verifyAarKeep` | `Boolean` | `false` | Verify kept resource names after the SDK package is produced (reads `R.txt` / res entries). No effect outside `aarPackage` mode |
 | `failOnMissingAarKeep` | `Boolean` | `true` | Fail build when `verifyAarKeep` finds missing resources |
-| `useFirebaseArtifactVerifyBaseline` | `Boolean` | `false` | Use Firebase/google-services artifact verify baseline |
+| `failOnEmptyArtifactVerifyBaseline` | `Boolean` | `true` | Fail when verify enabled but baseline is empty |
+| `failOnMissingShrinkKeepTask` | `Boolean` | `true` | Fail when `mergeShrinkKeepXml` enabled but task missing |
+
+### Release and build integration
+
+| Option | Type | Default | Description |
+|---|---|---|---|
 | `hookCrashlyticsMappingUpload` | `Boolean` | `true` | Hook Crashlytics upload to use merged mapping |
 | `failOnCrashlyticsHookFailure` | `Boolean` | `false` | Fail when Crashlytics upload hook fails |
 | `failOnReleaseMinifyDisabled` | `Boolean` | `false` | Fail when post-R8 features enabled but `minifyEnabled=false` |
-| `failOnEmptyArtifactVerifyBaseline` | `Boolean` | `true` | Fail when verify enabled but baseline is empty |
-| `failOnMissingShrinkKeepTask` | `Boolean` | `true` | Fail when `mergeShrinkKeepXml` enabled but task missing |
 | `failOnJunkManifestMergeFailure` | `Boolean` | `true` | Fail when junk Manifest merge fails |
-| `allowUnsignedOutput` | `Boolean` | `false` | Allow unsigned output (local debug only) |
-| `failOnAgpToolchainMismatch` | `Boolean` | `false` | Fail when AGP version differs from plugin pin |
-| `axmlStrictMode` | `Boolean` | `false` | Fail when binary layout cannot rename View class |
-| `projectPackagePrefixes` | `List<String>` | derived from `applicationId` | Project package prefixes for DEX companion classes |
 | `syncBaselineProfile` | `Boolean` | `true` | Recompile baseline profile from merged mapping |
 | `failOnBaselineProfileSyncFailure` | `Boolean` | `true` | Fail when profile recompile fails |
 | `baselineProfileHumanReadable` | `File` | variant default | Override `baseline-prof.txt` input |
@@ -65,6 +81,32 @@ Generates junk code in an isolated source set; compiled into DEX.
 | `heavy` | 30 | 1500 | 20 |
 | `custom` | Uses `packageCount` / `classCount` / `methodsPerClass` | | |
 
+## `componentRename { }`
+
+After R8, maps component FQCNs referenced in Manifest / layout / navigation to random short names and patches DEX.
+
+```
+com.example.app.SplashActivity  →  a.b.c
+com.example.app.MainService     →  z0.re4.hu6
+```
+
+Simple names change too — not package-only renames.
+
+| Option | Type | Default | Description | Variant override |
+|--------|------|---------|-------------|------------------|
+| `enabled` | `Boolean` | `true` | Rename Activity / Service / Receiver / Provider | ✓ |
+| `excludePatterns` | `List<String>` | `*.debug.*`, `*Hilt_*`, `*_HiltModules*` | FQCN globs to skip | — |
+
+## `viewRename { }`
+
+After R8, renames custom View classes in layout / navigation XML (system / AndroidX widgets unchanged).
+
+| Option | Type | Default | Description | Variant override |
+|--------|------|---------|-------------|------------------|
+| `enabled` | `Boolean` | `true` | Custom View rename | ✓ |
+| `excludePatterns` | `List<String>` | `*.debug.*`, `*Hilt_*`, `*_HiltModules*` | Class name globs to skip | — |
+| `excludeResXmlEntryPatterns` | `List<String>` | built-in ad SDK layout rules | Layout path globs to skip | — |
+
 ## `resourceObfuscate { }`
 
 Compile-time resource overlay (image rewrite, XML injection, etc.).
@@ -72,9 +114,11 @@ Compile-time resource overlay (image rewrite, XML injection, etc.).
 | Option | Type | Default | Description | Variant override |
 |--------|------|---------|-------------|------------------|
 | `enabled` | `Boolean` | `true` | Resource overlay switch | ✓ |
+| `renameXmlFiles` | `Boolean` | `false` | **Deprecated no-op.** Kept for source compatibility; setting it logs a warning and does not rename resources at compile time. Resource-name obfuscation happens in the artifact stage (APK `resources.arsc`, library `aarPackage`) | ✓ |
 | `renameResourceNames` | `Boolean` | `false` | **Not provided on library modules.** AAR `res/` stores symbolic names that are only validated by the consumer's `aapt2 link`, so per-module renaming breaks cross-module references. The setting is ignored with a warning; resource-name obfuscation happens only in the app's `resources.arsc` stage | — |
 | `injectXmlJunk` | `Boolean` | `false` | Inject comment placeholders at end of layouts | ✓ |
 | `imageAntiDetect` | `Boolean` | `true` | Rewrite image metadata at compile time | ✓ |
+| `imageMarkerPrefix` | `String` | `shell-obfuscate-` | Prefix used by the image metadata marker; set a neutral string to avoid a fixed transform fingerprint | ✓ |
 | `imageMicroCompress` | `Boolean` | `true` | Image micro-compress master switch | — |
 | `imagePngMicroCompress` | `Boolean` | `false` | PNG micro-compress | ✓ |
 | `imageJpegMicroCompress` | `Boolean` | `true` | JPEG micro-compress | ✓ |
@@ -121,10 +165,11 @@ Compile-time resource overlay (image rewrite, XML injection, etc.).
 > warning rather than failing the build.
 >
 > **Note (runtime name lookups):** resource-name obfuscation renames entries in the final `resources.arsc`.
-> Libraries that resolve resources **by name at runtime** (`Resources.getIdentifier("...")`, e.g. the DoKit tool panel)
-> break unless their resources are kept: list them in a `keep.xml` and pass it via `keepXmlFiles`.
-> Verified on a real project: DoKit kit strings were renamed and the panel crashed with
-> `Resources$NotFoundException: String resource ID #0x0`; keeping all `dk_*` resources fixed it.
+> Libraries that resolve resources **by name at runtime** (`Resources.getIdentifier("...")`) can
+> therefore fail unless their resources are kept: list them in a `keep.xml` and pass it via
+> `keepXmlFiles`. A real-project validation had such a library fail with
+> `Resources$NotFoundException` after its resource names were renamed; keeping the library's
+> resource names fixed it.
 
 ## `bundleResourceObfuscate { }`
 
@@ -138,129 +183,28 @@ Obfuscates `resources.arsc` and `res` paths inside APK/AAB.
 | `mappingFile` | `File` | auto | Reusable `resources-mapping.txt` | — |
 | `reuseIncrementalMapping` | `Boolean` | `true` | Reuse mapping from last transform. **Note**: with reuse enabled, changing `seed` does **not** re-roll resource names (existing entries keep their old names; only junk / component / view names follow the new seed). Delete `build/molt/<variant>/{apk,bundle}-resource/resources-mapping.txt` to force a full re-roll | — |
 
-## `componentRename { }`
+## `assetsProtect { }`
 
-After R8, maps component FQCNs referenced in Manifest / layout / navigation to random short names and patches DEX.
-
-```
-com.example.app.SplashActivity  →  a.b.c
-com.example.app.MainService     →  z0.re4.hu6
-```
-
-Simple names change too — not package-only renames.
+Lightweight `assets/` perturbation at transform time (APK `assets/`, AAB `base/assets/`): injects a junk field into JSON objects, appends a comment to XML-like text files, and adds seed-derived junk files (`assets/molt_junk_<seed>/`). No runtime changes, no encryption — breaks content / structure fingerprints while keeping every reader working. Binary files and non-text files are never touched; JSON injection only fires on structurally valid objects (no parsing, substring-level).
 
 | Option | Type | Default | Description | Variant override |
 |--------|------|---------|-------------|------------------|
-| `enabled` | `Boolean` | `true` | Rename Activity / Service / Receiver / Provider | ✓ |
-| `excludePatterns` | `List<String>` | `*.debug.*`, `*Hilt_*`, `*_HiltModules*` | FQCN globs to skip | — |
+| `enabled` | `Boolean` | `false` | Assets perturbation switch | ✓ |
+| `filePatterns` | `List<String>` | `*.json`, `*.txt`, `*.properties`, `*.html`, `*.js`, `*.xml` | File-name globs to perturb; patterns containing `/` match full entry paths | — |
+| `junkFileCount` | `Int` | `3` | Number of injected junk files | — |
+| `excludePatterns` | `List<String>` | empty | File-name / path globs to skip | — |
 
-## `cff { }` (opt-in, off by default)
+## `assetsEncrypt { }`
 
-Class-file-stage (before R8/D8) basic-block control-flow flattening. Constructors, try/catch,
-> **Line numbers are preserved** — each original instruction's source line follows it into the
-> rewritten method, and `LineNumberNode` is re-emitted at line boundaries, so flattened frames stay
-> retraceable (earlier versions stripped debug info entirely).
-switches, monitors, JSR/RET and oversized methods are skipped. Locals are initialized at entry using
-types from the ASM Analyzer (int/float/long/double/null) so dispatcher targets have valid stack maps.
-Off by default.
+Encrypts `assets/` entries matched by the declared manifest at transform time: matched non-media entries are encrypted, and all constant `AssetManager.open` call sites in bytecode are rewritten to `FogAssets.open()` decrypt calls (ContentProvider auto-init, no manual registration). **Runtime path decision**: FogAssets embeds the compiled `filePatterns` glob plus the AAPT no-compress media extension list (jpg/mp4/mp3/ttf etc., 35 entries) and decides at runtime — path matches glob && non-media → decrypt, otherwise transparent passthrough — so dynamic-parameter reads (e.g. a `loadJSONFromAsset(fileName)` wrapper) also decrypt.
 
-**Which classes get flattened**: if `includeClasses` is set, only those internal names (exact match).
-If it is **empty**, the plugin falls back to `projectPackagePrefixes` as package prefixes
-(`com/example/app/`), so a real project does not have to enumerate every business class.
-Prefix matching respects `/` boundaries, and the plugin's own generated packages
-(`{applicationId}.shell.junk/`, `.shell.fog/`, `.shell.fogassets/`) are excluded — flattening generated
-junk or crypto helpers buys nothing and costs build time.
-
-**Method budget and selection order**: `maxFlattenedMethods` caps flattened **methods**, not classes.
-When the cap is reached, later candidates are counted as `因上限未尝试` (`skippedBudget`) and the
-`候选` count includes them. Class processing order is deterministic: `priorityClasses` (list order),
-`priorityPackages` (list order), loop-bearing non-generated classes, top-level non-generated classes,
-nested/synthetic classes, then generated-like classes (`R`, `BuildConfig`, `ComposableSingletons`,
-Hilt/Databinding/synthetic patterns), with class name as the final tie-breaker. Loop presence is
-detected by a cheap pre-scan, so control-flow-heavy business classes are covered before simple
-accessors/DTOs. Generated classes are only deprioritized, never excluded. This replaces the old
-input-jar order and makes the cutoff predictable and configurable; use `priorityPackages` to name the
-business packages that must be flattened first. The build logs both the class-order tier counts
-(`CFF 类选择顺序 ... loop-bearing=...`) and the method-level candidate/skip reasons.
-A method whose local slot carries different primitive/reference kinds at different frames is skipped
-before flattening as `局部类型冲突`: the dispatcher makes blocks that originally had separate type
-flows reachable from each other. Each method that does get flattened is additionally verified with
-ASM `BasicVerifier`; invalid type/stack data restores the original method and counts it as
-`帧校验失败` instead of emitting broken frames. Both safeguards were added after the 1.7.0 real-project
-build exposed R8 stack-map rejections; no new keep rules were added.
-
-**Note on keep rules**: in explicit mode the plugin emits `-keep,allowobfuscation` for each listed
-class. In auto mode the set is only known at task execution time, so no precise keep is emitted and
-R8 may inline part of the state machine (known limitation; see releases/1.6.0.md).
-
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `enabled` | `Boolean` | `false` | Switch |
-| `includeClasses` | `List<String>` | empty | Internal names (`com/example/Foo`). **Empty = cover `projectPackagePrefixes` by package prefix** |
-| `excludeMethods` | `List<String>` | empty | Regexes matched against `com/example/Foo#method`; use for hot or verification methods |
-| `maxInstructions` | `Int` | `1000` | Skip methods above this instruction count (was 120 before 1.6.0 — that skipped nearly every real business method) |
-| `maxBlocks` | `Int` | `100` | Skip methods above this basic-block count (was 12 before 1.6.0) |
-| `skipLoops` | `Boolean` | `false` | **1.6.0: default changed from `true` to `false`.** Business methods almost always contain loops; skipping them made CFF nearly a no-op on real projects. Costs: loop bodies cross the dispatcher every iteration. Set back to `true` (or use `excludeMethods`) if that overhead is unacceptable |
-| `maxFlattenedMethods` | `Int` | `500` | Maximum flattened methods per build; reaching it logs the number of untried candidates and truncates by the class selection order |
-| `priorityClasses` | `List<String>` | empty | Classes to process first (internal names, dotted forms accepted); affects only the method-cap order |
-| `priorityPackages` | `List<String>` | empty | Packages to process first (internal `com/example/home/` or dotted `com.example.home`); affects only the method-cap order |
-
-> Requires AGP 8.0+ `ScopedArtifacts`/`CLASSES`; CFF smoke passes on the matrix
-> **AGP 8.0.2 / 8.5.1 / 8.13.2 / 9.3.1**, while the G32 sample build runs on AGP 8.0.2 / Gradle 8.0.
-> The plugin generates `-keep,allowobfuscation` rules for `includeClasses` (class may be renamed,
-> members are not inlined/removed); still avoid constant arguments.
-> Loop-bearing CFF methods trigger a warning listing `owner#method`; exclude them via
-> `excludeMethods` (each loop iteration crosses the dispatcher; measured ~4.7×).
-> Locals get type initialization only; runtime values are not reset. Methods whose local types
-> cannot be inferred by the Analyzer are skipped.
-
-## Build-time scans (always on)
-
-At the end of APK/AAB transforms, reports only (no artifact changes):
-
-- `native-scan.txt`: scans printable strings in `lib/**/*.so` / `base/lib/**/*.so`; warns on URLs, `api_key`, `secret`, Bearer tokens.
-- `integrity-report.txt`: runs SDK `apksigner verify --print-certs`, records the certificate SHA-256; pair with `expectedCertificateSha256` to pin the signer.
-
-## `dexPerturb { }` (removed in 1.7.0)
-
-> **The nop-injection implementation was removed in 1.7.0.** The deprecated `dexPerturb`
-> switches remain for source compatibility: setting `enabled` logs a warning and leaves the
-> artifact unchanged; `intensity` is accepted but ignored (v1.6 used `light`/`medium`/`heavy`).
-> Use `dexControlFlow` when decompilation resistance is wanted.
+**Built-in safety filters:** openFd constant calls are auto-excluded (fd has no decrypt layer); media extensions are excluded at intent level (openFd-direct reads bypass the Java decrypt layer); encrypted entries are forced DEFLATED (openFd always throws IOException on compressed entries — no ciphertext fd). Dynamically concatenated paths / reflection reads stay unencrypted (build-time warning); for WebView `file:///android_asset/`, migrate to `WebViewAssetLoader` (its `open()` calls are auto-rewritten).
 
 | Option | Type | Default | Description | Variant override |
 |--------|------|---------|-------------|------------------|
-| `enabled` | `Boolean` | `false` | Deprecated no-op; logs a warning when enabled | ✓ |
-| `intensity` | `String` | `light` | Deprecated no-op; accepted for compatibility | — |
-
-## `dexControlFlow { }`
-
-Post-R8 control-flow obfuscation (the `dexPerturb` implementation was removed in 1.7.0; this actually changes the instruction stream):
-
-- **L2 instruction substitution**: `add-int` / `sub-int` (23x with dest != first source) become the equivalent `not-int` + `sub/add-int` + `add-int/lit8` triple; `add/sub/xor-int/2addr` become their 23x equivalents.
-- **L1 opaque predicates**: before constants that only write a register, insert an always-true `const/16 v,0; if-eqz v,:live; <dead block>; goto :live`.
-- `<init>` / `<clinit>`, `move-result` adjacency, and labelled merge points are skipped by default (avoids ART register-type merge conflicts).
-
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `enabled` | `Boolean` | `false` | Control-flow obfuscation switch |
-| `intensity` | `String` | `light` | `light`: one predicate site per method + roughly half of eligible instructions; `full`: up to three sites + all eligible instructions |
-| `excludeMethods` | `List<String>` | empty | Regex list matched against full signatures (e.g. `Lcom/x/Hot;->run()V`) |
-| `flatten` | `Boolean` | `false` | Opt-in post-R8 DEX basic-block flattening. Requires `enabled`; candidates pass the ART type verifier and fall back per method on failure. |
-
-> Post-R8 only; of limited value when `minifyEnabled=false`. Sample with everything on: 896 L1 sites / 298 L2 sites, `classes.dex` +16%.
-
-> **DEX-level basic-block flattening (`flatten`)** is opt-in, controlled by
-> `dexControlFlow { enabled.set(true); flatten.set(true) }`. The internal Gradle property
-> `-Pmolt.dexControlFlow.flatten=true` remains as an explicit CI override. The D1 safe slice plus D2 coverage (throw, try/catch, monitor,
-> packed/sparse switch with direct case edges (and switch-only lowering), fill-array-data,
-> Android framework and basic-class hierarchy from the build boot classpath, resolved reference
-> mixes, conditional type-family admission, and a predecessor-preserving successor-set
-> partitioned dispatcher fallback) passed a full-feature real-project APK's cold start/first
-> screen and all-class ART verification; because dexlib2 still cannot fully model ART precise
-> constants and 32-bit float field/array reads, conservative admission guards limit coverage
-> (282,592 attempted / 83,249 flattened: 45,607 shared dispatcher + 37,642 partitioned on the
-> current real project). See [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md) §4.
+| `enabled` | `Boolean` | `false` | Assets encryption switch | ✓ |
+| `filePatterns` | `List<String>` | empty | Declared manifest (file-name globs, e.g. `*.json`); matched assets entries are encrypted and decrypted via FogAssets | — |
+| `includeRawResources` | `Boolean` | `false` | Also encrypt `res/raw/` entries matched by `filePatterns` (APK and AAB); decrypted at runtime by the generated `RawAssets.open(res,id)` via a file-header probe. Both `openRawResource(int)` and `openRawResource(int, TypedValue)` are rewritten to `RawAssets` overloads; the TypedValue overload lets the framework fill the value, then returns the decrypted stream. `openRawResourceFd(int)` is not rewritten; the build scans fd call sites targeting encrypted entries and warns | — |
 
 ## `stringEncrypt { }`
 
@@ -336,53 +280,107 @@ a value is also an encrypted literal, add it to `keepStrings` or the gate report
 
 The key is `stringEncrypt.key` (one per class). Within a class identical plaintexts yield identical ciphertexts; across classes they differ. **Set `stringEncrypt.key` explicitly for reproducible artifacts**; `seed` only affects class names and other randomization. Note: with Crashlytics enabled, per-build mapping file ids make builds non-byte-reproducible (see README note 8).
 
-## retrace task
+## `cff { }` (opt-in, off by default)
 
-Every app variant registers `retrace<Variant>DexStackTrace` (e.g. `retraceGoogleReleaseDexStackTrace`):
-it reads the variant's R8 mapping and retraces a crash stack (including inlined frames). It reuses the
-R8 Retrace shipped with AGP at runtime; no extra r8 dependency is added.
+Class-file-stage (before R8/D8) basic-block control-flow flattening. Constructors, try/catch,
+switches, monitors, JSR/RET and oversized methods are skipped. Locals are initialized at entry using
+types from the ASM Analyzer (int/float/long/double/null) so dispatcher targets have valid stack maps.
+Off by default.
 
-Usage: put the stack trace in `build/molt/retrace/<variant>/stacktrace.txt` (or pass
-`-Pmolt.stacktrace=<file>`), then run `./gradlew :app:retrace<Variant>DexStackTrace`; the output is
-`build/molt/retrace/<variant>/retraced.txt`.
+> **Line numbers are preserved** — each original instruction's source line follows it into the
+> rewritten method, and `LineNumberNode` is re-emitted at line boundaries, so flattened frames stay
+> retraceable (earlier versions stripped debug info entirely).
 
-AAR package variants also register `retrace<Variant>AarStackTrace` (e.g. `retraceReleaseAarStackTrace`).
-Input: `build/molt/retrace-aar/<variant>/stacktrace.txt` (or `-Pmolt.aarStacktrace=<file>`); output:
-`build/molt/retrace-aar/<variant>/retraced.txt`; it reads `build/molt-aar/<variant>/r8-mapping.txt`.
-Missing mapping (no minify) or missing input produces a clear error.
+**Which classes get flattened**: if `includeClasses` is set, only those internal names (exact match).
+If it is **empty**, the plugin falls back to `projectPackagePrefixes` as package prefixes
+(`com/example/app/`), so a real project does not have to enumerate every business class.
+Prefix matching respects `/` boundaries, and the plugin's own generated packages
+(`{applicationId}.shell.junk/`, `.shell.fog/`, `.shell.fogassets/`) are excluded — flattening generated
+junk or crypto helpers buys nothing and costs build time.
 
-## `assetsProtect { }`
+**Method budget and selection order**: `maxFlattenedMethods` caps flattened **methods**, not classes.
+When the cap is reached, later candidates are counted as `因上限未尝试` (`skippedBudget`) and the
+`候选` count includes them. Class processing order is deterministic: `priorityClasses` (list order),
+`priorityPackages` (list order), loop-bearing non-generated classes, top-level non-generated classes,
+nested/synthetic classes, then generated-like classes (`R`, `BuildConfig`, `ComposableSingletons`,
+Hilt/Databinding/synthetic patterns), with class name as the final tie-breaker. Loop presence is
+detected by a cheap pre-scan, so control-flow-heavy business classes are covered before simple
+accessors/DTOs. Generated classes are only deprioritized, never excluded. This replaces the old
+input-jar order and makes the cutoff predictable and configurable; use `priorityPackages` to name the
+business packages that must be flattened first. The build logs both the class-order tier counts
+(`CFF 类选择顺序 ... loop-bearing=...`) and the method-level candidate/skip reasons.
+A method whose local slot carries different primitive/reference kinds at different frames is skipped
+before flattening as `局部类型冲突`: the dispatcher makes blocks that originally had separate type
+flows reachable from each other. Each method that does get flattened is additionally verified with
+ASM `BasicVerifier`; invalid type/stack data restores the original method and counts it as
+`帧校验失败` instead of emitting broken frames. Both safeguards were added after the 1.7.0 real-project
+build exposed R8 stack-map rejections; no new keep rules were added.
 
-Lightweight `assets/` perturbation at transform time (APK `assets/`, AAB `base/assets/`): injects a junk field into JSON objects, appends a comment to XML-like text files, and adds seed-derived junk files (`assets/molt_junk_<seed>/`). No runtime changes, no encryption — breaks content / structure fingerprints while keeping every reader working. Binary files and non-text files are never touched; JSON injection only fires on structurally valid objects (no parsing, substring-level).
+**Note on keep rules**: in explicit mode the plugin emits `-keep,allowobfuscation` for each listed
+class. In auto mode the set is only known at task execution time, so no precise keep is emitted and
+R8 may inline part of the state machine (known limitation; see releases/1.6.0.md).
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `enabled` | `Boolean` | `false` | Switch |
+| `includeClasses` | `List<String>` | empty | Internal names (`com/example/Foo`). **Empty = cover `projectPackagePrefixes` by package prefix** |
+| `excludeMethods` | `List<String>` | empty | Regexes matched against `com/example/Foo#method`; use for hot or verification methods |
+| `maxInstructions` | `Int` | `1000` | Skip methods above this instruction count (was 120 before 1.6.0 — that skipped nearly every real business method) |
+| `maxBlocks` | `Int` | `100` | Skip methods above this basic-block count (was 12 before 1.6.0) |
+| `skipLoops` | `Boolean` | `false` | **1.6.0: default changed from `true` to `false`.** Business methods almost always contain loops; skipping them made CFF nearly a no-op on real projects. Costs: loop bodies cross the dispatcher every iteration. Set back to `true` (or use `excludeMethods`) if that overhead is unacceptable |
+| `maxFlattenedMethods` | `Int` | `500` | Maximum flattened methods per build; reaching it logs the number of untried candidates and truncates by the class selection order |
+| `priorityClasses` | `List<String>` | empty | Classes to process first (internal names, dotted forms accepted); affects only the method-cap order |
+| `priorityPackages` | `List<String>` | empty | Packages to process first (internal `com/example/home/` or dotted `com.example.home`); affects only the method-cap order |
+
+> Requires AGP 8.0+ `ScopedArtifacts`/`CLASSES`; CFF smoke passes on the matrix
+> **AGP 8.0.2 / 8.5.1 / 8.13.2 / 9.3.1**, while the G32 sample build runs on AGP 8.0.2 / Gradle 8.0.
+> The plugin generates `-keep,allowobfuscation` rules for `includeClasses` (class may be renamed,
+> members are not inlined/removed); still avoid constant arguments.
+> Loop-bearing CFF methods trigger a warning listing `owner#method`; exclude them via
+> `excludeMethods` (each loop iteration crosses the dispatcher; measured ~4.7×).
+> Locals get type initialization only; runtime values are not reset. Methods whose local types
+> cannot be inferred by the Analyzer are skipped.
+
+## `dexControlFlow { }`
+
+Post-R8 control-flow obfuscation (the `dexPerturb` implementation was removed in 1.7.0; this actually changes the instruction stream):
+
+- **L2 instruction substitution**: `add-int` / `sub-int` (23x with dest != first source) become the equivalent `not-int` + `sub/add-int` + `add-int/lit8` triple; `add/sub/xor-int/2addr` become their 23x equivalents.
+- **L1 opaque predicates**: before constants that only write a register, insert an always-true `const/16 v,0; if-eqz v,:live; <dead block>; goto :live`.
+- `<init>` / `<clinit>`, `move-result` adjacency, and labelled merge points are skipped by default (avoids ART register-type merge conflicts).
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `enabled` | `Boolean` | `false` | Control-flow obfuscation switch |
+| `intensity` | `String` | `light` | `light`: one predicate site per method + roughly half of eligible instructions; `full`: up to three sites + all eligible instructions |
+| `predicateTier` | `String` | `xorShare` | L1 predicate form: `xorShare` (default; dual-XOR shares) or `flt` (Fermat test; needs extra registers and may skip methods) |
+| `excludeMethods` | `List<String>` | empty | Regex list matched against full signatures (e.g. `Lcom/x/Hot;->run()V`) |
+| `flatten` | `Boolean` | `false` | Opt-in post-R8 DEX basic-block flattening. Requires `enabled`; candidates pass the ART type verifier and fall back per method on failure. |
+
+> Post-R8 only; of limited value when `minifyEnabled=false`. Sample with everything on: 896 L1 sites / 298 L2 sites, `classes.dex` +16%.
+
+> **DEX-level basic-block flattening (`flatten`)** is opt-in, controlled by
+> `dexControlFlow { enabled.set(true); flatten.set(true) }`. The internal Gradle property
+> `-Pmolt.dexControlFlow.flatten=true` remains as an explicit CI override. Candidates use the ART
+> verifier type check, keep the supported shapes (throw, try/catch, monitor, packed/sparse switch
+> with direct case edges and switch-only lowering, fill-array-data, Android framework/basic-class
+> headers, predecessor-preserving partitioned dispatch), and fall back per method. Current
+> full-feature: 282,703 attempted / 91,579 flattened (45,672 shared + 45,907 partitioned); Pixel 4
+> all-class ART verification and cold start pass. Conservative admission still limits coverage
+> (type-conflict 10,557; invalid-register 5,774). See
+> [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md) §4.
+
+## `dexPerturb { }` (removed in 1.7.0)
+
+> **The nop-injection implementation was removed in 1.7.0.** The deprecated `dexPerturb`
+> switches remain for source compatibility: setting `enabled` logs a warning and leaves the
+> artifact unchanged; `intensity` is accepted but ignored (v1.6 used `light`/`medium`/`heavy`).
+> Use `dexControlFlow` when decompilation resistance is wanted.
 
 | Option | Type | Default | Description | Variant override |
 |--------|------|---------|-------------|------------------|
-| `enabled` | `Boolean` | `false` | Assets perturbation switch | ✓ |
-| `filePatterns` | `List<String>` | `*.json`, `*.txt`, `*.properties`, `*.html`, `*.js`, `*.xml` | File-name globs to perturb; patterns containing `/` match full entry paths | — |
-| `junkFileCount` | `Int` | `3` | Number of injected junk files | — |
-| `excludePatterns` | `List<String>` | empty | File-name / path globs to skip | — |
-
-## `assetsEncrypt { }`
-
-Encrypts `assets/` entries matched by the declared manifest at transform time: matched non-media entries are encrypted, and all constant `AssetManager.open` call sites in bytecode are rewritten to `FogAssets.open()` decrypt calls (ContentProvider auto-init, no manual registration). **Runtime path decision**: FogAssets embeds the compiled `filePatterns` glob plus the AAPT no-compress media extension list (jpg/mp4/mp3/ttf etc., 35 entries) and decides at runtime — path matches glob && non-media → decrypt, otherwise transparent passthrough — so dynamic-parameter reads (e.g. a `loadJSONFromAsset(fileName)` wrapper) also decrypt.
-
-**Built-in safety filters:** openFd constant calls are auto-excluded (fd has no decrypt layer); media extensions are excluded at intent level (openFd-direct reads bypass the Java decrypt layer); encrypted entries are forced DEFLATED (openFd always throws IOException on compressed entries — no ciphertext fd). Dynamically concatenated paths / reflection reads stay unencrypted (build-time warning); for WebView `file:///android_asset/`, migrate to `WebViewAssetLoader` (its `open()` calls are auto-rewritten).
-
-| Option | Type | Default | Description | Variant override |
-|--------|------|---------|-------------|------------------|
-| `enabled` | `Boolean` | `false` | Assets encryption switch | ✓ |
-| `filePatterns` | `List<String>` | empty | Declared manifest (file-name globs, e.g. `*.json`); matched assets entries are encrypted and decrypted via FogAssets | — |
-| `includeRawResources` | `Boolean` | `false` | Also encrypt `res/raw/` entries matched by `filePatterns` (APK and AAB); decrypted at runtime by the generated `RawAssets.open(res,id)` via a file-header probe. Both `openRawResource(int)` and `openRawResource(int, TypedValue)` are rewritten to `RawAssets` overloads; the TypedValue overload lets the framework fill the value, then returns the decrypted stream. `openRawResourceFd(int)` is not rewritten; the build scans fd call sites targeting encrypted entries and warns | — |
-
-## `viewRename { }`
-
-After R8, renames custom View classes in layout / navigation XML (system / AndroidX widgets unchanged).
-
-| Option | Type | Default | Description | Variant override |
-|--------|------|---------|-------------|------------------|
-| `enabled` | `Boolean` | `true` | Custom View rename | ✓ |
-| `excludePatterns` | `List<String>` | `*.debug.*`, `*Hilt_*`, `*_HiltModules*` | Class name globs to skip | — |
-| `excludeResXmlEntryPatterns` | `List<String>` | built-in ad SDK layout rules | Layout path globs to skip | — |
+| `enabled` | `Boolean` | `false` | Deprecated no-op; logs a warning when enabled | ✓ |
+| `intensity` | `String` | `light` | Deprecated no-op; accepted for compatibility | — |
 
 ## `aarPackage { }`
 
@@ -409,9 +407,31 @@ Related tasks:
 ./gradlew :library:moltPublishAarPackageReleaseToMavenLocal   # publishes AAR + POM + two mappings
 ```
 
+## Build-time scans
+
+At the end of APK/AAB transforms, reports only (no artifact changes):
+
+- `native-scan.txt`: scans printable strings in `lib/**/*.so` / `base/lib/**/*.so`; warns on URLs, `api_key`, `secret`, Bearer tokens.
+- `integrity-report.txt`: runs SDK `apksigner verify --print-certs`, records the certificate SHA-256; pair with `expectedCertificateSha256` to pin the signer.
+
+## Retrace tasks
+
+Every app variant registers `retrace<Variant>DexStackTrace` (e.g. `retraceGoogleReleaseDexStackTrace`):
+it reads the variant's R8 mapping and retraces a crash stack (including inlined frames). It reuses the
+R8 Retrace shipped with AGP at runtime; no extra r8 dependency is added.
+
+Usage: put the stack trace in `build/molt/retrace/<variant>/stacktrace.txt` (or pass
+`-Pmolt.stacktrace=<file>`), then run `./gradlew :app:retrace<Variant>DexStackTrace`; the output is
+`build/molt/retrace/<variant>/retraced.txt`.
+
+AAR package variants also register `retrace<Variant>AarStackTrace` (e.g. `retraceReleaseAarStackTrace`).
+Input: `build/molt/retrace-aar/<variant>/stacktrace.txt` (or `-Pmolt.aarStacktrace=<file>`); output:
+`build/molt/retrace-aar/<variant>/retraced.txt`; it reads `build/molt-aar/<variant>/r8-mapping.txt`.
+Missing mapping (no minify) or missing input produces a clear error.
+
 ## `variantConfig { create("<variant>") { } }`
 
-Override global config per variant name (e.g. `googleRelease`). Variant name = flavor + buildType, lowercase.
+Override global config per variant name (e.g. `googleRelease`). Variant name = flavor + buildType, lowercase. Inside a variant override, the two keep-verification top-level flags are grouped under `verify { }`.
 
 ```kotlin
 variantConfig {
@@ -434,12 +454,12 @@ variantConfig {
 |-------|---------------------|
 | (top-level) | `seed` |
 | `junkCode` | `enabled`, `profile`, `packageCount`, `classCount`, `methodsPerClass`, `activityCountPerPackage`, `excludeActivityJavaFile`, `mergeJunkManifest`, `resPrefix` |
-| `resourceObfuscate` | `enabled`, `injectXmlJunk`, `imageAntiDetect`, `imagePngMicroCompress`, `imageJpegMicroCompress`, `incrementalOverlay` |
-| `bundleResourceObfuscate` | `enabled`, `obfuscateApk` |
 | `componentRename` | `enabled` |
-| `stringEncrypt` | `enabled` |
+| `viewRename` | `enabled` |
+| `resourceObfuscate` | `enabled`, `renameXmlFiles` (deprecated no-op), `injectXmlJunk`, `imageAntiDetect`, `imageMarkerPrefix`, `imagePngMicroCompress`, `imageJpegMicroCompress`, `incrementalOverlay` |
+| `bundleResourceObfuscate` | `enabled`, `obfuscateApk` |
 | `assetsProtect` | `enabled` |
 | `assetsEncrypt` | `enabled` |
+| `stringEncrypt` | `enabled` |
 | `dexPerturb` | `enabled` (deprecated no-op) |
-| `viewRename` | `enabled` |
 | `verify` | `verifyApkKeep`, `verifyBundleKeep` |
