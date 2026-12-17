@@ -439,6 +439,17 @@ internal object DexControlFlowFlattener {
             if (singleRegister is SafeFlattenResult.Ok && singleRegister.blocks > 0) {
                 return singleRegister
             }
+        } else if (verifier != null) {
+            // No completely unused register. A switch only needs one state register, so
+            // try an int-only register that is dead at every rewritten branch point before
+            // paying for widening (widening often fails on 4-bit register encodings).
+            val reused = verifier.findReusableDispatchRegister(method, impl, parameterRegisterCount)
+            if (reused != null) {
+                val singleRegister = run(DispatcherKind.SWITCH, impl, reused to -1, 0)
+                if (singleRegister is SafeFlattenResult.Ok && singleRegister.blocks > 0) {
+                    return singleRegister
+                }
+            }
         }
         val widened = DexRegisterRemapper.widen(impl, 2)
         if (widened != null) {

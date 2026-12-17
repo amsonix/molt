@@ -21,6 +21,7 @@ import org.jf.dexlib2.iface.reference.MethodReference
 import org.jf.dexlib2.iface.reference.Reference
 import org.jf.dexlib2.iface.reference.TypeReference
 import org.jf.dexlib2.util.MethodUtil
+import java.util.BitSet
 
 /**
  * 用 dexlib2 的类型分析验证平坦化后的方法。
@@ -155,6 +156,109 @@ internal class DexFlattenTypeVerifier(
         }
         return Result.Safe
     }
+
+    /**
+     * Find an int-only register whose value is dead at every branch point that the
+     * flattener rewrites. A switch dispatcher only needs one state register, so such a
+     * register can be reused without widening the whole method.
+     *
+     * Liveness is computed on the original CFG, including exception-handler successors
+     * from dexlib2's MethodAnalyzer. Only [RegisterType.INTEGER] observations qualify,
+     * which avoids reusing references, wide halves, floats, or precise boolean/byte
+     * constants; candidates are also disjoint from the parameter range. The caller still
+     * runs the full candidate type verifier, and anything rejected falls back to widening.
+     */
+    fun findReusableDispatchRegister(
+        base: Method,
+        impl: org.jf.dexlib2.iface.MethodImplementation,
+        parameterRegisterCount: Int,
+    ): Int? {
+        if (!DexArtMergeRules.installed) return null
+        val analyzer = analyze(base) ?: return null
+        val instructionCount = impl.instructions.count()
+        val analyzed = analyzer.analyzedInstructions
+        if (instructionCount <= 0 || analyzed.size != instructionCount) return null
+        val count = impl.registerCount
+        if (count <= 0) return null
+
+        val byIndex = arrayOfNulls<AnalyzedInstruction>(instructionCount)
+        for (ai in analyzed) {
+            val index = ai.instructionIndex
+            if (index !in 0 until instructionCount || byIndex[index] != null) return null
+            byIndex[index] = ai
+        }
+        if (byIndex.any { it == null }) return null
+
+        val use = Array(instructionCount) { BitSet(count) }
+        val def = Array(instructionCount) { BitSet(count) }
+        val successors = Array(instructionCount) { IntArray(0) }
+        val observed = BooleanArray(count)
+        val intOnly = BooleanArray(count) { true }
+
+        for (index in 0 until instructionCount) {
+            val ai = byIndex[index]!!
+            for (register in readRegisters(ai, count)) {
+                if (register !in 0 until count) return null
+                observed[register] = true
+                if (ai.getPreInstructionRegisterType(register).category != RegisterType.INTEGER) {
+                    intOnly[register] = false
+                }
+                use[index].set(register)
+            }
+            for (register in writeRegisters(ai)) {
+                if (register !in 0 until count) return null
+                observed[register] = true
+                if (ai.getPostInstructionRegisterType(register).category != RegisterType.INTEGER) {
+                    intOnly[register] = false
+                }
+                def[index].set(register)
+            }
+            successors[index] = ai.successors.map { it.instructionIndex }.toIntArray()
+        }
+        for (targets in successors) {
+            for (target in targets) {
+                if (target !in 0 until instructionCount) return null
+            }
+        }
+
+        val liveIn = Array(instructionCount) { BitSet(count) }
+        val liveOut = Array(instructionCount) { BitSet(count) }
+        var changed = true
+        while (changed) {
+            changed = false
+            for (index in instructionCount - 1 downTo 0) {
+                val out = BitSet(count)
+                for (target in successors[index]) out.or(liveIn[target])
+                val input = out.clone() as BitSet
+                input.andNot(def[index])
+                input.or(use[index])
+                if (out != liveOut[index] || input != liveIn[index]) {
+                    liveOut[index] = out
+                    liveIn[index] = input
+                    changed = true
+                }
+            }
+        }
+
+        val liveAtBranches = BitSet(count)
+        for (index in 0 until instructionCount) {
+            if (isDispatchBranch(byIndex[index]!!.instruction.opcode)) {
+                liveAtBranches.or(liveOut[index])
+            }
+        }
+
+        val parameterStart = (count - parameterRegisterCount).coerceAtLeast(0)
+        for (register in 0 until parameterStart) {
+            if (observed[register] && intOnly[register] && !liveAtBranches[register]) {
+                return register
+            }
+        }
+        return null
+    }
+
+    private fun isDispatchBranch(opcode: Opcode): Boolean =
+        opcode == Opcode.GOTO || opcode == Opcode.GOTO_16 || opcode == Opcode.GOTO_32 ||
+            opcode.name.startsWith("if-")
 
     private fun analyze(method: Method): MethodAnalyzer? {
         return try {

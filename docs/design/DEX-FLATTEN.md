@@ -123,9 +123,10 @@ float 字段/数组读取**不等价，因此当前生产路径仍叠加准入�
 寄存器避开方法参数和 wide 高半；dispatcher 只检查确实被原始分支引用的块（入口块 0 仅在原始分支
 指向它时加入）。改写完成后还必须把 dispatcher 的入口标签重绑定到最终块入口（GOTO 起始块要指向
 新插入的 state 赋值），并用 `MethodLocation` 而不是旧指令对象追踪被 dexlib2 自动加宽的分支。
-当前构建在真实工程上同时通过了全类 ART verify 和冷启动/首屏运行，安全口径为 83,249 个方法
-（共享 dispatcher 45,607 + 后继集合分组回退 37,642；D1 为 4,576，D2A 为 4,695，框架类层次
-后为 12,747，try/catch 首版为 41,140）。D2R 将没有其他分支的 switch-only 方法降为 if-eq 链，
+D3F/D3G 历史安全口径为 83,249 个方法（共享 dispatcher 45,607 + 后继集合分组回退 37,642）；
+D3I 的真实 D15 full-feature 构建达到 83,321（共享 45,672 + 分区 37,649），并再次通过全类
+ART verify 和冷启动/首屏运行。D1 为 4,576，D2A 为 4,695，框架类层次后为 12,747，
+try/catch 首版为 41,140。D2R 将没有其他分支的 switch-only 方法降为 if-eq 链，
 复用正式 dispatcher/类型校验；该类方法在正常路径下使用专门放宽到 64 的块预算（普通方法仍为
 24），并保留 v0/v1 做 selector 副本和 key 临时寄存器。try/catch 保留异常表并把 handler 作为额外入口块；
 handler 可省略未使用的 `move-exception`。monitor 已按普通可抛错指令支持，依赖保留的异常表
@@ -631,9 +632,21 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
   桶未见下降（D13/D14 逐 dex 统计基本一致，不声称覆盖提升）；Pixel 4 universal APK 安装后
   全类 ART verify 通过、启动 `Status: ok`（840ms）、进程存活、无 FATAL/VerifyError。
 
+- **D3I 状态寄存器活跃性复用（2026-12-17）**：此前只有"完全未被引用"的寄存器才算空闲；
+  无空闲寄存器的方法会先 widen，再被 4-bit 寄存器编码拒绝。D3I 在 `firstFree == null` 时对
+  原方法做带 dexlib2 异常处理后继的活跃性数据流：候选必须不属于参数范围、所有读写类型观察
+  都是 `RegisterType.INTEGER`，且在每一个会被改写的 GOTO/IF 分支点都不 live-out。只把它作为
+  单寄存器 switch 的 state 尝试（仍然经过完整候选类型验证），失败则回退原 widening；
+  if-chain/第二寄存器路径暂不复用活跃性候选。新增单测
+  `livenessReusesDeadIntRegisterWithoutWidening` 构造 3 个寄存器且无空闲寄存器、v0 在分支后
+  死亡的方法，断言不需要 widen。真实 D15 full-feature：282,705 attempted / 83,321 success /
+  37,649 partitioned，invalid-register 5,848→5,773（+75 success），其他 type-conflict 桶不变；
+  Pixel 4 universal APK 安装后全类 ART verify 通过、启动 `Status: ok`（835ms）、进程存活、
+  无 FATAL/VerifyError。
+
 ### 单元测试
 
-- 当前：**526 通过 / 0 失败 / 16 skipped**（含非 DEX 测试；D3H 新增 1 项）。
+- 当前：**527 通过 / 0 失败 / 16 skipped**（含非 DEX 测试；D3I 新增 1 项）。
 - 覆盖：ART merge table 安装与补丁；原方法↔候选的寄存器平移/读写类型比较；
   `const/high16` 扩容；21lh/22x/45cc/4rcc；空寄存器/参数/宽高半安全；dispatcher 目标过滤；
   GOTO 起始块的语义解释器回归；长 dispatcher 自动加宽回归；普通 throw 形态；try/catch 异常表
@@ -645,7 +658,7 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
   payload 重建与类型验证；Android 框架类头解析；基础类使用 boot 类头；已解析/未解析引用
   混用的保守准入；已解析的未初始化引用可通过；float 数组参数保留家族守卫；跨 dex superclass 映射；
   常量精度和引用类型保守守卫；type-analysis 诊断分桶；too-large、too-many-blocks、
-  invalid-register 的拒绝路径。
+  invalid-register 的拒绝路径；状态寄存器活跃性复用（无空闲寄存器、分支点 dead、不 widen）。
 - 临时跟踪真机失败方法的调试测试未纳入版本库。
 
 ### sample 数据（当前安全版本）
@@ -667,9 +680,9 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
 
 ### 尚缺
 
-1. **type-conflict 仍是主要覆盖瓶颈**：当前安全口径 83,249 个方法，type-conflict 18,818；
-   constant-precision 10,548、read-conflict 5,408、family-mix 1,845 是主要部分，read-type-ref
-   91、read-type-int 17。分组回退解决了大部分由全前驱合并导致的 type-analysis，但仍有
+1. **type-conflict 仍是主要覆盖瓶颈**：D3I 后安全口径 83,321 个方法，type-conflict 与 D14
+   相同（仍约 1.88 万）；constant-precision、read-conflict、family-mix 是主要部分，read-type-ref
+   与 read-type-int 为小桶。分组回退解决了大部分由全前驱合并导致的 type-analysis，但仍有
    5,505 个 read-conflict 尚未解释；D2J 也证明粗粒度整数精度放宽不可行，后续需要精确
    ART 常量/类型合并模型或进一步细化分组。monitor/switch/fill-array/switch-only 降级后新增
    候选也贡献了一部分 constant-precision/read-conflict。

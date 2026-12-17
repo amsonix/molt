@@ -181,6 +181,46 @@ class DexControlFlowFlattenerTest {
         assertTrue(serialize(m, ok.implementation) > 0)
     }
 
+    /**
+     * A register that is used before a branch but dead at every rewritten branch point is
+     * reusable as the switch state; it must not force widening.
+     */
+    @Test
+    fun livenessReusesDeadIntRegisterWithoutWidening() {
+        val m = ImmutableMethod(
+            "Lfixture/Probe;",
+            "probe",
+            listOf(ImmutableMethodParameter("I", null, null)),
+            "V",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            ImmutableMethodImplementation(
+                3,
+                listOf(
+                    org.jf.dexlib2.immutable.instruction.ImmutableInstruction23x(Opcode.ADD_INT, 0, 2, 2),
+                    ImmutableInstruction12x(Opcode.MOVE, 1, 2),
+                    ImmutableInstruction21t(Opcode.IF_EQZ, 0, 3),
+                    ImmutableInstruction10x(Opcode.RETURN_VOID),
+                    ImmutableInstruction10x(Opcode.RETURN_VOID),
+                ),
+                emptyList(),
+                emptyList(),
+            ),
+        )
+        val verifier = DexFlattenTypeVerifier(classPathFor(m))
+        val reusable = verifier.findReusableDispatchRegister(m, m.implementation!!, 1)
+        assertEquals("v0 is dead at the only branch and may hold the switch state", 0, reusable)
+
+        val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+
+        assertTrue("should flatten with a liveness-reusable register, got $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue("should flatten blocks", ok.blocks > 0)
+        assertEquals("liveness reuse must not widen", 3, ok.implementation.registerCount)
+        assertTrue(serialize(m, ok.implementation) > 0)
+    }
+
     /** Switch 的 case 目标是 GOTO 时，直接跳转会绕过该 GOTO 改写后的 state 赋值。 */
     @Test
     fun switchWithGotoCaseTargetIsSkipped() {
@@ -617,6 +657,28 @@ class DexControlFlowFlattenerTest {
             "new dispatcher instructions must not inherit source line numbers",
             lineNumbers.all { it.codeAddress < switchAddress },
         )
+    }
+
+    private fun classPathFor(method: Method): org.jf.dexlib2.analysis.ClassPath {
+        val classDef = org.jf.dexlib2.immutable.ImmutableClassDef(
+            method.definingClass,
+            AccessFlags.PUBLIC.value,
+            "Ljava/lang/Object;",
+            emptyList(),
+            null,
+            emptySet(),
+            emptyList(),
+            listOf(method),
+        )
+        val pool = org.jf.dexlib2.writer.pool.DexPool(org.jf.dexlib2.Opcodes.getDefault())
+        pool.internClass(classDef)
+        val store = org.jf.dexlib2.writer.io.MemoryDataStore()
+        pool.writeTo(store)
+        val dex = org.jf.dexlib2.dexbacked.DexBackedDexFile.fromInputStream(
+            null,
+            java.io.ByteArrayInputStream(store.data),
+        )
+        return org.jf.dexlib2.analysis.ClassPath(org.jf.dexlib2.analysis.DexClassProvider(dex))
     }
 
     private fun serialize(method: Method, implementation: org.jf.dexlib2.iface.MethodImplementation): Int {

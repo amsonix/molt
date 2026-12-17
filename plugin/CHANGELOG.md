@@ -20,8 +20,8 @@
 - **DEX flatten coverage and safety.** The opt-in post-R8 flattener supports plain `throw`,
   try/catch (preserving handlers), monitor, packed/sparse switch with direct case edges and
   switch-only lowering, fill-array-data, Android framework/basic class resolution, and
-  successor-set partitioned dispatch. Verified full-feature builds flatten 83,249 methods
-  (45,607 shared + 37,642 partitioned) and pass all-class ART verification; admission remains
+  successor-set partitioned dispatch. Verified full-feature builds flatten 83,321 methods
+  (45,672 shared + 37,649 partitioned) and pass all-class ART verification; admission remains
   conservative, with `type-conflict` and `invalid-register` methods skipped and reported.
 - **DEX flatten dispatcher switches to packed/sparse switches.** Each dispatcher group picks
   packed or sparse by payload cost and uses an explicit self-loop default; a switch candidate
@@ -37,6 +37,13 @@
   exactly one free register, that register is now tried as the switch state before widening; the
   if-chain fallback still uses the widening path. This avoids unnecessary register growth for
   that shape (covered by `singleFreeRegisterUsesSwitchWithoutWidening`).
+- **DEX flatten liveness-based register reuse.** When a method has no completely unused register,
+  a new liveness pass can reuse an int-only local that is dead at every rewritten branch point as
+  the switch state before widening; parameters, references, wide halves, float types, and precise
+  boolean/byte constants are excluded, and the candidate still goes through the full type
+  verifier. On the real full-feature build this recovered 75 methods (83,321 total; invalid-register
+  5,848→5,773) with all type-conflict buckets unchanged; the Pixel 4 all-class ART verify and launch
+  stayed green.
 - **String encryption source-residual gate.** `StringConcatFactory.makeConcatWithConstants`
   recipe literals and concat constants are encrypted through the normal string channel. The
   self-check manifest records pre-R8 source residuals (`resv:1` / `res:`), and APK/AAB reports
