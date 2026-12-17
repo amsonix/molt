@@ -93,7 +93,7 @@ execution time; only declared-level dependency reads remain at configuration tim
 
 ## Feature probe（功能维度）
 
-AGP 矩阵 **不** 覆盖全部 `molt {}` 配置组合。功能维度见 [FEATURE_PROBE.md](FEATURE_PROBE.md) 与 [`tools/feature-probe-matrix.txt`](../tools/feature-probe-matrix.txt)（`./tools/feature-probe.sh`）。
+AGP 矩阵 **不** 覆盖全部 `molt {}` 配置组合。功能维度见 [FEATURE-PROBE.md](FEATURE-PROBE.md) 与 [`tools/feature-probe-matrix.txt`](../tools/feature-probe-matrix.txt)（`./tools/feature-probe.sh`）。
 
 ## Upgrading AGP (checklist)
 

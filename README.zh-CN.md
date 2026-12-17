@@ -403,11 +403,24 @@ library 的输出根目录：`<library>/build/molt/<variant>/`（避免与 app �
 
 ## 更多文档
 
-| 文档 | 受众 |
-|------|------|
-| [docs/CONFIG.zh-CN.md](docs/CONFIG.zh-CN.md) | 全部配置项参考（中文） |
-| [docs/CONFIG.md](docs/CONFIG.md) | Full config reference (English) |
-| [sample/README.md](sample/README.md) | 接入示例 |
-| [docs/ROADMAP.md](docs/ROADMAP.md)（[中文](docs/ROADMAP.zh-CN.md)） | Roadmap / Backlog |
-| [plugin/CHANGELOG.md](plugin/CHANGELOG.md) | 版本变更 |
-| [plugin/README.md](plugin/README.md) | 插件开发与发布 |
+`docs/` 下的维护中主题文档都成对提供：英文 `NAME.md` 与中文 `NAME.zh-CN.md`。
+版本说明按版本命名：`docs/releases/<version>.md` 与对应的 `<version>.zh-CN.md`。
+一次性的调研、验证或规划快照并入所属主题文档，不再单独新增带日期或带版本号的文件。
+
+| 文档（中文 · English） | 内容 |
+|------------------------|------|
+| [验收标准](docs/ACCEPTANCE.zh-CN.md) · [English](docs/ACCEPTANCE.md) | 验收标准、验证覆盖与真机证据 |
+| [配置参考](docs/CONFIG.zh-CN.md) · [English](docs/CONFIG.md) | 全部配置项 |
+| [路线图](docs/ROADMAP.zh-CN.md) · [English](docs/ROADMAP.md) | 路线图、backlog 与 1.7.0 计划/交付记录 |
+| [调研汇总](docs/RESEARCH.zh-CN.md) · [English](docs/RESEARCH.md) | 调研、竞品定位与工程记录 |
+| [性能](docs/PERFORMANCE.zh-CN.md) · [English](docs/PERFORMANCE.md) | 构建开销与性能实测 |
+| [兼容性](docs/COMPATIBILITY.zh-CN.md) · [English](docs/COMPATIBILITY.md) | AGP/Gradle 兼容性 |
+| [Feature probe](docs/FEATURE-PROBE.zh-CN.md) · [English](docs/FEATURE-PROBE.md) | 功能探针矩阵设计与 CI 分层 |
+| [通道矩阵](docs/CHANNEL-MATRIX.zh-CN.md) · [English](docs/CHANNEL-MATRIX.md) | APK/AAB/AAR/JAR 通道能力矩阵 |
+| [Library/SDK 交付](docs/LIBRARY.zh-CN.md) · [English](docs/LIBRARY.md) | 独立 AAR 交付 |
+| [DEX-FLATTEN 设计](docs/design/DEX-FLATTEN.zh-CN.md) · [English](docs/design/DEX-FLATTEN.md) | DEX 层平坦化设计、安全与实测 |
+| [JAR 设计](docs/design/JAR-DESIGN.zh-CN.md) · [English](docs/design/JAR-DESIGN.md) | JAR 通道设计 |
+| [Library 设计](docs/design/LIBRARY-DESIGN.zh-CN.md) · [English](docs/design/LIBRARY-DESIGN.md) | AAR 整包模式设计 |
+| [1.7.0 发布说明](docs/releases/1.7.0.zh-CN.md) · [English](docs/releases/1.7.0.md) | 1.7.0 说明；1.3.0–1.7.0 在 `docs/releases/` 中使用同样的版本配对 |
+
+接入示例与插件开发文档：[sample/README.md](sample/README.md)、[plugin/README.md](plugin/README.md)；版本历史：[plugin/CHANGELOG.md](plugin/CHANGELOG.md)。

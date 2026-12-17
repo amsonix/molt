@@ -1123,7 +1123,7 @@ The 1.3.0 lesson was "sample stayed green for months; the first real project exp
 
 - **Compose and JNI-heavy shapes** (ROADMAP "Boundaries of completeness"): validated using the existing
   real project (Compose BOM, 192 `@Composable`/`setContent` source files; full-feature build, all-class
-  ART verify, Compose Categories screen; 25 `.so` libraries per ABI, 527 native method declarations,
+  ART verify, a Compose screen; 25 `.so` libraries per ABI, 527 native method declarations,
   native libraries unchanged and no JNI failure in logs). KMP remains unverified; the acceptance follows
   the five gates in ROADMAP "Admission criteria for new features".
 - **P2 backlog (unscheduled)**: Full L2 substitution (needs liveness analysis), consolidate 8 `java.util.logging` occurrences,

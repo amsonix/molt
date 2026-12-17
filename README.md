@@ -390,11 +390,24 @@ See [sample/README.md](sample/README.md).
 
 ## More docs
 
-| Doc | Audience |
-|-----|----------|
-| [docs/CONFIG.md](docs/CONFIG.md) | Full configuration reference |
-| [README.zh-CN.md](README.zh-CN.md) | Chinese documentation |
-| [sample/README.md](sample/README.md) | Integration sample |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Roadmap / backlog |
-| [plugin/CHANGELOG.md](plugin/CHANGELOG.md) | Release notes |
-| [plugin/README.md](plugin/README.md) | Plugin development & publishing |
+All maintained topic docs under `docs/` are bilingual: an English `NAME.md` and a Chinese `NAME.zh-CN.md`.
+Release notes are versioned under `docs/releases/<version>.md` with a matching `<version>.zh-CN.md`.
+One-off research, verification or plan snapshots are folded into their owning topic doc; do not add a separate dated file.
+
+| Doc (English · 中文) | Covers |
+|----------------------|--------|
+| [ACCEPTANCE](docs/ACCEPTANCE.md) · [中文](docs/ACCEPTANCE.zh-CN.md) | Acceptance criteria, verification coverage and device evidence |
+| [CONFIG](docs/CONFIG.md) · [中文](docs/CONFIG.zh-CN.md) | Full configuration reference |
+| [ROADMAP](docs/ROADMAP.md) · [中文](docs/ROADMAP.zh-CN.md) | Roadmap, backlog and the 1.7.0 plan/delivery record |
+| [RESEARCH](docs/RESEARCH.md) · [中文](docs/RESEARCH.zh-CN.md) | Research notes, competitive positioning and engineering records |
+| [PERFORMANCE](docs/PERFORMANCE.md) · [中文](docs/PERFORMANCE.zh-CN.md) | Build overhead and performance measurements |
+| [COMPATIBILITY](docs/COMPATIBILITY.md) · [中文](docs/COMPATIBILITY.zh-CN.md) | AGP/Gradle compatibility |
+| [FEATURE-PROBE](docs/FEATURE-PROBE.md) · [中文](docs/FEATURE-PROBE.zh-CN.md) | Feature-probe matrix design and CI tiers |
+| [CHANNEL-MATRIX](docs/CHANNEL-MATRIX.md) · [中文](docs/CHANNEL-MATRIX.zh-CN.md) | APK/AAB/AAR/JAR channel capability matrix |
+| [LIBRARY](docs/LIBRARY.md) · [中文](docs/LIBRARY.zh-CN.md) | Library / SDK delivery |
+| [DEX-FLATTEN design](docs/design/DEX-FLATTEN.md) · [中文](docs/design/DEX-FLATTEN.zh-CN.md) | DEX-level flatten design, safety and measurements |
+| [JAR design](docs/design/JAR-DESIGN.md) · [中文](docs/design/JAR-DESIGN.zh-CN.md) | JAR channel design |
+| [LIBRARY design](docs/design/LIBRARY-DESIGN.md) · [中文](docs/design/LIBRARY-DESIGN.zh-CN.md) | AAR package-mode design |
+| [1.7.0 release notes](docs/releases/1.7.0.md) · [中文](docs/releases/1.7.0.zh-CN.md) | 1.7.0 notes; 1.3.0–1.7.0 use the same versioned pairing in `docs/releases/` |
+
+Integration sample and plugin-development docs: [sample/README.md](sample/README.md), [plugin/README.md](plugin/README.md); release history: [plugin/CHANGELOG.md](plugin/CHANGELOG.md).

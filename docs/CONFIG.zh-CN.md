@@ -154,7 +154,7 @@ R8 完成后，替换 layout / navigation XML 中**自定义 View** 的类名（
 > **运行时查找的资源自动保留（APK 与 AAB 通道）。** 改名之前，molt 会扫描 dex 中
 > `Resources.getIdentifier("...")` 的调用点，并把对应的资源名加入保留列表（APK 用 `resources.arsc`、
 > AAB 用 `base/resources.pb` 反查类型）。没有这一步，这些查找在改名后返回 0，调用方抛
-> `Resources$NotFoundException`（见 releases/1.6.0.md）。扫描器会记录 name、defType、defPackage 与
+> `Resources$NotFoundException`（见 releases/1.6.0.zh-CN.md）。扫描器会记录 name、defType、defPackage 与
 > 调用方，并解析文档支持的 `package:type/name` 形态（仅当包名在应用资源表中）。未反查的名字不会
 > 被盲目保留：显式 `android` 包记为平台/框架，普通三方类调用记为三方，来自应用类但未反查的作为
 > `keep.xml` 告警候选。范围：只认得出**编译期常量**参数；扫描失败降级为告警而不阻塞构建。
@@ -234,7 +234,7 @@ class 文件阶段（R8 之前）ASM 字符串加密：`LDC` 字符串替换为 
 没有 `resv:1` 的旧清单退回工程包归因。运行时注解值与 Kotlin metadata 也是字符串常量，但无法被
 加密；如果它同时是被加密的明文，需要把它加入 `keepStrings`，否则门禁会报源残留。
 
-**能挡什么、挡不住什么。** 能挡住 `strings` / grep / 无目标搜索的批量离线解密。它**不是密码学强度的加密**：主密钥不在 dex，但每个类的 key 常量与解密函数都在 dex 里——定向分析把类 key 找出来一样能解；应把它当作"防 grep + 提高类间隔离"，而不是"抗有意分析"。白盒与 native 方案明确不做（见 `releases/1.6.0.md`）。
+**能挡什么、挡不住什么。** 能挡住 `strings` / grep / 无目标搜索的批量离线解密。它**不是密码学强度的加密**：主密钥不在 dex，但每个类的 key 常量与解密函数都在 dex 里——定向分析把类 key 找出来一样能解；应把它当作"防 grep + 提高类间隔离"，而不是"抗有意分析"。白盒与 native 方案明确不做（见 `releases/1.6.0.zh-CN.md`）。
 
 **内置安全过滤：** 类全名、dex 描述符（`L...;`）、纯标识符、含 `/` 的字符串（路径/URL）一律不加密——反射、Intent 组件名等不受影响。真实工程请结合 `keepStrings` 迭代并做运行时验证。
 
@@ -291,7 +291,7 @@ monitor、JSR/RET 与超限方法。局部变量在入口按 ASM Analyzer 推断
 
 **关于 keep 规则**：显式模式下插件为每个列出的类生成 `-keep,allowobfuscation`。自动模式下
 具体类集合只有任务执行期才知道，因此不生成精确 keep，R8 可能内联掉部分状态机
-（已知限制，见 releases/1.6.0.md）。
+（已知限制，见 releases/1.6.0.zh-CN.md）。
 
 | 选项 | 类型 | 默认 | 说明 |
 |------|------|------|------|

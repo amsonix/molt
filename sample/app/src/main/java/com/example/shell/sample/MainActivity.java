@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
         }
         long sumMs = (System.nanoTime() - sumStart) / 1_000_000L;
         android.util.Log.i(TAG, "cffsums=" + sumMs + "ms acc=" + sumAcc);
-        // 单次解密成本基准：ChaCha20 改造后必须知道每次 d() 的代价（docs/releases/1.6.0.md 的 P0-4）。
+        // 单次解密成本基准：ChaCha20 改造后必须知道每次 d() 的代价（docs/releases/1.6.0.zh-CN.md 的 P0-4）。
         // 循环调用一个含加密常量的方法：每次 = LDC(密文) + d() 解密。
         long fogStart = System.nanoTime();
         int fogAcc = 0;

@@ -1,6 +1,8 @@
 # Feature probe 设计
 
-English companion: this doc defines the **feature matrix**, orthogonal to [AGP compatibility probe](COMPATIBILITY.md).
+English: [FEATURE-PROBE.md](FEATURE-PROBE.md)
+
+本文定义**功能矩阵**，与 [AGP 兼容性探针](COMPATIBILITY.zh-CN.md) 正交。
 
 ## 两个矩阵的分工
 
@@ -57,7 +59,7 @@ Preset = 在 `AgpTestFixture.writeFixture` 之上的 **声明式覆盖**（`Feat
 
 固定 **AGP 8.13.2 / Gradle 8.13**，除非行内另指定。
 
-`F22-full-feature-apk` / `F23-full-feature-aab` are nightly rows with `required=1`; their assertions cover CFF, DEX flatten, per-site, attr, res/raw, Junk Manifest, images, keep verification, Baseline sync, Crashlytics wiring, and encrypted-artifact structure. The nightly job fails if either row fails. A tag-only `full-feature-probe` job runs the same two rows before `release-gate`.
+`F22-full-feature-apk` / `F23-full-feature-aab` 是 nightly 行且 `required=1`；断言覆盖 CFF、DEX flatten、per-site、attr、res/raw、Junk Manifest、图片、keep verification、Baseline sync、Crashlytics 接线与加密产物结构。nightly job 任一行失败即失败。仅 tag 运行的 `full-feature-probe` job 在 `release-gate` 前执行同样两行。
 
 ### Tier 说明
 
@@ -95,7 +97,7 @@ Preset = 在 `AgpTestFixture.writeFixture` 之上的 **声明式覆盖**（`Feat
 | F15-shrink-keep | Google / Samsung 两个 `generateShrinkKeepXml*Release` 任务存在，并输出到 `build/generated/shrink-resources/<variant>/res/raw/keep.xml` |
 | F16/F17 string-fog-assets | DEX 明文残留 0；Fog 解密类存在；assets JSON 假字段 + 假文件 |
 | F20 assets-encrypt | 命中 assets 密文；`AssetManager.open` 调用点改写；运行时可解密 |
-| F21 dex-perturb | 方法体含注入 nop；seed 确定性 |
+| F21 dex-perturb | 1.7.0 起为 deprecated no-op：构建告警、产物可构建且内容不变；不再注入 nop |
 | F22/F23 full-feature | CFF 平坦化方法数 > 0；DEX flatten 尝试与成功 > 0；per-site > 0；`res/raw` 单参/两参调用点均被改写；APK/AAB 中 raw 资源以 `MOLTRAW` 加密且无明文标记；attr 改名进入 resources-mapping；image anti-detect processed > 0 且 failed=0；Junk Manifest 非空且含 `<activity>`；APK/AAB keep verification 通过；APK `.profm` 变化、AAB `BUNDLE-METADATA` `.prof/.profm` 存在；Crashlytics 合成 mapping 上传任务断言通过 |
 
 ## 运行方式
@@ -158,7 +160,7 @@ flowchart TB
 
 ### Phase 1（文档 + 矩阵）✅
 
-- [x] `docs/FEATURE_PROBE.md`
+- [x] `docs/FEATURE-PROBE.zh-CN.md`
 - [x] `tools/feature-probe-matrix.txt`
 
 ### Phase 2（TestKit preset 层）✅

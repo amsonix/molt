@@ -1018,7 +1018,7 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
 
 ## 12. 1.6.0 工程记录
 
-> 1.6.0 的实现/升级/验证说明在 [releases/1.6.0.md](releases/1.6.0.md)；
+> 1.6.0 的实现/升级/验证说明在 [releases/1.6.0.zh-CN.md](releases/1.6.0.zh-CN.md)；
 > 这里保留规划中仍有价值的背景、调查与未完成项。
 
 ### 12.1 背景：真实工程暴露的问题
@@ -1084,7 +1084,7 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
 
 - **Compose 与 JNI-heavy 形态**（ROADMAP「完整度的边界」）：已用现有真实工程验证
   （Compose BOM、192 个 `@Composable`/`setContent` 源文件；full-feature 构建、全类 ART
-  verify、Compose Categories 页面；每 ABI 25 个 `.so`、527 个 native 方法声明、native 库
+  verify、Compose 页面；每 ABI 25 个 `.so`、527 个 native 方法声明、native 库
   未变且日志无 JNI 失败）。KMP 仍未验证；验收沿用 ROADMAP「新功能准入条件」的五条门槛。
 - **P2 backlog（未排期）**：Full L2 substitution（需活跃变量分析）、`java.util.logging` 8 处收敛、
   PNG lossless 压缩（纯体积）、per-replica（需 R4 数据）、3SAT 不透明常量（大概率不选）。

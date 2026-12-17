@@ -48,7 +48,7 @@ English: [COMPATIBILITY.md](COMPATIBILITY.md)
 
 ## CI
 
-18 行 AGP 并行；**8.13.2** 拦 PR。功能维度 probe 设计见 [FEATURE_PROBE.md](FEATURE_PROBE.md)。
+18 行 AGP 并行；**8.13.2** 拦 PR。功能维度 probe 设计见 [FEATURE-PROBE.md](FEATURE-PROBE.zh-CN.md)。
 
 ## 升级 AGP（checklist）
 

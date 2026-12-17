@@ -25,7 +25,7 @@ FEATURE_PROBE_TIER=gate ./tools/feature-probe.sh
 ./gradlew :plugin:moltObfuscateSampleAssemble
 ```
 
-详见 [docs/COMPATIBILITY.md](../docs/COMPATIBILITY.md)、[docs/FEATURE_PROBE.md](../docs/FEATURE_PROBE.md)。
+详见 [docs/COMPATIBILITY.md](../docs/COMPATIBILITY.md)、[docs/FEATURE-PROBE.md](../docs/FEATURE-PROBE.md)。
 
 ## 发布
 
