@@ -921,12 +921,14 @@ The 1.3.0 lesson was "sample stayed green for months; the first real project exp
   write its log and an annotation, and `12a72b0` adds a separate annotation for failing checks
   (logs are also kept in the artifact). The `continue-on-error` conclusion issue is covered by
   probe gate printing each step's outcome.
-- The decision remains: **do not add retries and do not move runtime-smoke/agp-matrix out of the release gate**; wait for more diagnostics on the intermittent failures.
+- Decision: **do not add retries and do not move runtime-smoke/agp-matrix out of the release gate**; the F06/AGP-smoke intermittent was diagnosed as fixture dependency Maven 429 and is addressed by the GCS mirror, with remote CI verification still pending.
 
 ### 12.4 P1-2 and backlog
 
-- **Third real project** (ROADMAP "Boundaries of completeness"): Compose / JNI-heavy / KMP not yet done; recommend Compose first.
-  Acceptance follows the five gates in ROADMAP "Admission criteria for new features".
+- **Compose shape** (ROADMAP "Boundaries of completeness"): validated using the existing real project
+  (Compose BOM, 192 `@Composable`/`setContent` source files; full-feature build, all-class ART verify,
+  Compose Categories screen). JNI-heavy / KMP shapes are still not separately covered; the acceptance
+  follows the five gates in ROADMAP "Admission criteria for new features".
 - **P2 backlog (unscheduled)**: Full L2 substitution (needs liveness analysis), consolidate 8 `java.util.logging` occurrences,
   PNG lossless compression (size only), per-replica (needs R4 data), 3SAT opaque constants (most likely not chosen).
 - **Out of 1.6 scope**: new obfuscation categories such as VMP / native / RASP (see ROADMAP "Explicitly not planned").

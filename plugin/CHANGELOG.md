@@ -20,8 +20,8 @@
 - **DEX flatten coverage and safety.** The opt-in post-R8 flattener supports plain `throw`,
   try/catch (preserving handlers), monitor, packed/sparse switch with direct case edges and
   switch-only lowering, fill-array-data, Android framework/basic class resolution, and
-  successor-set partitioned dispatch. Verified full-feature builds flatten 83,321 methods
-  (45,672 shared + 37,649 partitioned) and pass all-class ART verification; admission remains
+  successor-set partitioned dispatch. Verified full-feature builds flatten 91,579 methods
+  (45,672 shared + 45,907 partitioned) and pass all-class ART verification; admission remains
   conservative, with `type-conflict` and `invalid-register` methods skipped and reported.
 - **DEX flatten dispatcher switches to packed/sparse switches.** Each dispatcher group picks
   packed or sparse by payload cost and uses an explicit self-loop default; a switch candidate
@@ -44,6 +44,12 @@
   verifier. On the real full-feature build this recovered 75 methods (83,321 total; invalid-register
   5,848→5,773) with all type-conflict buckets unchanged; the Pixel 4 all-class ART verify and launch
   stayed green.
+- **DEX flatten constant-precision recovery.** Partitioned dispatchers preserve each target's
+  original predecessor set, so the guard that rejected registers mixing constant and non-constant
+  definitions used as float/wide is bypassed only for that fallback; shared dispatch still enforces
+  it and every per-instruction type check remains. On the real full-feature build this recovered
+  8,258 methods (constant-precision 10,540→2,283), all partitioned (91,579 total); the Pixel 4
+  all-class ART verify and launch stayed green.
 - **String encryption source-residual gate.** `StringConcatFactory.makeConcatWithConstants`
   recipe literals and concat constants are encrypted through the normal string channel. The
   self-check manifest records pre-R8 source residuals (`resv:1` / `res:`), and APK/AAB reports

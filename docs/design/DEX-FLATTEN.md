@@ -124,8 +124,9 @@ float 字段/数组读取**不等价，因此当前生产路径仍叠加准入�
 指向它时加入）。改写完成后还必须把 dispatcher 的入口标签重绑定到最终块入口（GOTO 起始块要指向
 新插入的 state 赋值），并用 `MethodLocation` 而不是旧指令对象追踪被 dexlib2 自动加宽的分支。
 D3F/D3G 历史安全口径为 83,249 个方法（共享 dispatcher 45,607 + 后继集合分组回退 37,642）；
-D3I 的真实 D15 full-feature 构建达到 83,321（共享 45,672 + 分区 37,649），并再次通过全类
-ART verify 和冷启动/首屏运行。D1 为 4,576，D2A 为 4,695，框架类层次后为 12,747，
+D3I 的 D15 full-feature 为 83,321（共享 45,672 + 分区 37,649）；D3M 的 D18 full-feature
+达到 91,579（共享 45,672 + 分区 45,907），并再次通过全类 ART verify 和冷启动/首屏运行。
+D1 为 4,576，D2A 为 4,695，框架类层次后为 12,747，
 try/catch 首版为 41,140。D2R 将没有其他分支的 switch-only 方法降为 if-eq 链，
 复用正式 dispatcher/类型校验；该类方法在正常路径下使用专门放宽到 64 的块预算（普通方法仍为
 24），并保留 v0/v1 做 selector 副本和 key 临时寄存器。try/catch 保留异常表并把 handler 作为额外入口块；
@@ -134,9 +135,10 @@ handler 可省略未使用的 `move-exception`。monitor 已按普通可抛错�
 边（不经过 state dispatch），因此这是比普通分支更弱的一种形态；case 目标是 GOTO 时跳过。
 fill-array-data 保留指令和 ArrayPayload，作为普通直线指令处理。共享 dispatcher 被类型验证
 拒绝时，按分支源块的精确后继集合分组重试，避免全前驱类型合并；这使覆盖明显提高，但分区
-派发是比共享 dispatcher 更弱的形态。剩余最大瓶颈是 constant-precision 10,540、
-read-conflict 5,505、too-many-blocks 4,062 和 no-dispatch-target 4,696；下一阶段应做
-活跃性/常量模型与剩余形态，而不是继续放宽类型族。实现与真机数据见 §10。
+派发是比共享 dispatcher 更弱的形态。D3M/D18 当前最大瓶颈是 read-conflict 5,410、
+constant-precision 2,283、family-mix 1,848、reference-mix 530、too-many-blocks 4,021
+和 no-dispatch-target 4,698；下一阶段应做精确常量/活跃性模型与剩余形态，而不是继续
+放宽类型族。实现与真机数据见 §10/§11。
 
 ### 4.3 覆盖率工程
 
@@ -645,9 +647,22 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
   Pixel 4 universal APK 安装后全类 ART verify 通过、启动 `Status: ok`（835ms）、进程存活、
   无 FATAL/VerifyError。
 
+- **D3M 分区候选的常量精度准入（2026-12-17）**：`constant-precision` guard（同一寄存器既有
+  数值常量定义又有非恒定定义、随后用于 float/wide）在共享 dispatcher 上保持不变。D2L 的
+  分区 dispatcher 对每个目标块只保留原始后继集合、不增加 verifier 前驱，因此分区重试时
+  允许跳过这一 guard，继续由逐指令 `typeKey` 比较和真机 ART 裁决；family-mix/reference-mix
+  等其余 guard 不放宽。新增 `partitionedDispatcherCanRecoverConstantPrecisionGuard` 单测
+  （带 guard 的 long 局部；shared-only 仍返回 `type-conflict:constant-precision`，默认分区
+  配置则成功）。真实 D18 full-feature：282,703 attempted / 91,579 success / 45,907
+  partitioned（shared 45,672 不变），constant-precision 10,540→2,283，+8,258 方法全部
+  为分区派发，其余 type-conflict 桶不变。Pixel 4 全类 ART verify `Success`、启动
+  `Status: ok`（878ms 首测）、Compose Categories 页显示 `AndroidComposeView`、无
+  FATAL/VerifyError。这是分区前驱保持的准入放宽，不是完整的 ART 常量模型；remaining
+  constant-precision 2,283 仍跳过。
+
 ### 单元测试
 
-- 当前：**527 通过 / 0 失败 / 16 skipped**（含非 DEX 测试；D3I 新增 1 项）。
+- 当前：**528 通过 / 0 失败 / 16 skipped**（含非 DEX 测试；D3I/D3M 各新增 1 项）。
 - 覆盖：ART merge table 安装与补丁；原方法↔候选的寄存器平移/读写类型比较；
   `const/high16` 扩容；21lh/22x/45cc/4rcc；空寄存器/参数/宽高半安全；dispatcher 目标过滤；
   GOTO 起始块的语义解释器回归；长 dispatcher 自动加宽回归；普通 throw 形态；try/catch 异常表
@@ -681,12 +696,12 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
 
 ### 尚缺
 
-1. **type-conflict 仍是主要覆盖瓶颈**：D3I 后安全口径 83,321 个方法，type-conflict 与 D14
-   相同（仍约 1.88 万）；constant-precision、read-conflict、family-mix 是主要部分，read-type-ref
-   与 read-type-int 为小桶。分组回退解决了大部分由全前驱合并导致的 type-analysis，但仍有
-   5,505 个 read-conflict 尚未解释；D2J 也证明粗粒度整数精度放宽不可行，后续需要精确
-   ART 常量/类型合并模型或进一步细化分组。monitor/switch/fill-array/switch-only 降级后新增
-   候选也贡献了一部分 constant-precision/read-conflict。
+1. **type-conflict 仍是主要覆盖瓶颈**：D3M 后 D18 安全口径 91,579 个方法，type-conflict
+   10,557；read-conflict 5,410、family-mix 1,848、constant-precision 2,283、reference-mix
+   530、base-conflict 240、register-shape 139、read-type-ref 89、read-type-int 16、
+   read-type-other 2。D3M 用分区前驱保持绕过 constant-precision guard，额外恢复 8,258 个
+   方法，但没有实现完整的 ART 常量模型；read-conflict 5,410、family-mix 1,848 仍是主要
+   后续项。D2J 也证明粗粒度整数精度放宽不可行。
 2. **框架类层次的 API 版本边界**：层次来自 compileSdk 的 boot classpath；除 Pixel 4
    (API 33) 外，D2R 已在 API 37.1 / arm64 / 16KB 页大小模拟器上完成安装、启动和全类 ART
    验证，AAB universal 和 split 集合也都已完成安装/启动；第二台物理真机（OnePlus /
@@ -696,8 +711,8 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
    StressProbe 已在 Pixel 4 与 API 37.1 模拟器完成 off/on 差分，第二台真机当时未连接。
 3. D3I 已实现单状态寄存器的基础活跃性复用（只复用分支点 dead 的 `INTEGER` 寄存器作
    switch state）。后续 D3K 尝试把 liveness 候选用于 if-chain 双寄存器、D3L 尝试低寄存器
-   优先，两者在 D16/D17 均未提高覆盖（success 83,321/83,320），已回退。寄存器分裂、精确
-   常量模型仍未实现。
+   优先，两者在 D16/D17 均未提高覆盖（success 83,321/83,320），已回退。寄存器分裂、完整的
+   ART 常量模型仍未实现；D3M 的分区 constant-precision 例外补上了其中 8,258 个方法。
    dispatcher 已改为 packed/sparse switch（类型验证拒绝时 if-chain fallback）并加入方法
    种子 state 排列。分区派发回退使部分方法使用局部 group dispatcher（弱于全局共享），
    另有 1,301 个方法保留直接 switch 边；XOR share/更强状态强度仍待补，需要评估强度/覆盖/
@@ -717,7 +732,7 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
 6. 全类 ART verify 目前是手工验证步骤，需要 CI 或可复现脚本；`type-conflict` 细分已进入
    构建日志。
 
-## 11. 性能/强度实测（2026-12-17，D15）
+## 11. 性能/强度实测（2026-12-17，D15–D18）
 
 ### 11.1 真实工程 full-feature（仅切换 flatten）
 
@@ -749,8 +764,7 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
   fresh-install 序列中位 775ms / 774ms（n=10）；on 三组 665ms / 809ms / 793ms（n=15）。
   合并中位数 off 774.5ms、on 779ms（+4.5ms，+0.6%）；序列间方差大于差值，未观察到
   一致启动回退。on/off 都通过全类 ART verify、启动 `Status: ok`、无 FATAL/VerifyError。
-- 方法级单次执行时间与单次 dispatch 的运行期耗时未隔离；当前只量化了静态开销、构建任务
-  耗时和聚合冷启动。
+- D3J 这一轮没有隔离单 dispatch 的运行期成本；方法级微基准与 D3M/D18 增量见 §11.3。
 
 ### 11.2 强度：current sample 上 class CFF vs DEX flatten
 
@@ -772,3 +786,23 @@ jadx `--no-res --no-debug-info`。
 - flatten 构建的 jadx 运行报告 6 个类反编译错误（rc=3；baseline/CFF 为 0），但仍产出
   102 个 Java 文件。对 switch dispatcher 而言，`if (` 计数本身不是充分强度指标，需与
   switch 数、反编译错误、CFG/Java 行一起报告。
+
+### 11.3 D3M/D18 增量与方法级微基准
+
+- D3M 仅放宽分区候选的 `constant-precision` guard。与 D15-on 相比，D18 full-feature：
+  success 83,321→91,579，partitioned 37,649→45,907（shared 45,672 不变），
+  constant-precision 10,540→2,283，其余 type-conflict 桶不变；+8,258 方法全部为分区派发。
+  invalid-register 5,773→5,774、too-many-blocks 4,021（运行间噪声/不变）。
+- 体积：D18 DEX 94,302,804 字节（D15-off 90,682,684，+3.99%；D15-on 94,051,024，+0.27%），
+  AAB 95,772,959、universal APK 92,303,086（相对 D15-off 分别 +4.08% / +4.24%）。
+- 全部 8 DEX 的指令/块/分支/switch：D18 为 8,163,509 / 2,667,681 / 1,800,589 / 198,909；
+  相对 D15-off 为 +31.49% / +85.62% / +135.76% / +192,294。D3M 新增的 8,258 个方法带来
+  +216,078 指令、+136,283 块、+113,578 分支、+22,680 switch，约 +26.16 指令/方法。
+- Pixel 4 上 D18 全类 ART verify `Success`；启动 `Status: ok`。D18 安装后的 5 次冷启动
+  TotalTime 为 685/674/690/654/694ms（中位 685ms）；不是受控的同版本 off/on 对照，不能直接
+  与 D3J 的 D15 数值混比。
+- 方法级微基准（sample，插件 1.7.0-D18）：`FlattenProbe.sum(6)` 与
+  `FlattenProbe.classify((i&15)-8)` 各 1,000,000 次（共 2M 次方法调用）。默认 off 中位
+  15ms（14/15/15/15/14），flatten-on 中位 60ms（61/60/60/60/61）；两侧累计值均为
+  -3062500。绝对增量 +45ms、约 4×（+22.5ns/调用）。这是紧凑夹具上的开销，不是应用启动
+  或所有方法的通用比例；也说明默认保持 opt-in 是必要的。

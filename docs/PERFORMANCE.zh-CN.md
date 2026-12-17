@@ -156,25 +156,31 @@
 
 ---
 
-## 附 B：DEX flatten 成本（1.7.0）
+## 附 B：DEX flatten 成本（1.7.0，D3M/D18）
 
-D15 真实工程 full-feature，仅切换 `dexControlFlow.flatten` 的 A/B：
+D18 真实工程 full-feature 的 A/B；flatten-off 路径与 D15 相同，因此使用 D15-off 作为基线：
 
-| 指标 | 关闭 | 开启 | Δ |
+| 指标 | 关闭 | 开启（D18） | Δ |
 |---|---:|---:|---:|
-| DEX 未压缩字节（8 个 DEX） | 90,682,684 | 94,051,024 | +3.71% |
-| AAB 字节 | 92,019,922 | 95,392,883 | +3.67% |
-| universal APK 字节 | 88,551,150 | 91,926,254 | +3.81% |
-| 全部 DEX 指令数 | 6,208,355 | 7,947,431 | +28.01% |
-| if/goto 分支 | 763,738 | 1,687,011 | +120.89% |
-| packed + sparse switch | 6,615 | 176,229 | +169,614 |
+| DEX 未压缩字节（8 个 DEX） | 90,682,684 | 94,302,804 | +3.99% |
+| AAB 字节 | 92,019,922 | 95,772,959 | +4.08% |
+| universal APK 字节 | 88,551,150 | 92,303,086 | +4.24% |
+| 全部 DEX 指令数 | 6,208,355 | 8,163,509 | +31.49% |
+| 基本块 | 1,437,160 | 2,667,681 | +85.62% |
+| if/goto 分支 | 763,738 | 1,800,589 | +135.76% |
+| packed + sparse switch | 6,615 | 198,909 | +192,294 |
 
 全部 DEX 数字由 `dexdump`/`scripts/dex_cfg.py` 汇总 8 个 DEX；该脚本不把 switch payload 目标
-计入基本块/分支，因此 CFG 增量是下界。共 83,321 个 flatten 成功方法，指令净增 1,739,076
-（平均约 +20.87 条/方法；按净 switch 数作为 dispatch 站点代理约 +10.25 条/站点）。`--profile`
-下 `:app:moltObfuscateTransformBundleGoogleRelease` 任务从 1m38.35s 到 2m11.26s。Pixel 4 保留
-数据的 `force-stop` 后 `am start -W` 冷启动合并中位：关闭 774.5ms（n=10，两组）vs 开启
-779ms（n=15，三组）；组间波动大于差值。两种构建均通过全类 ART verify，无 FATAL/VerifyError。
+计入基本块/分支，因此 CFG 增量是下界。共 91,579 个 flatten 成功方法（共享 45,672 + 分区
+45,907）；D3M 通过分区派发恢复 8,258 个 constant-precision 方法（constant-precision
+10,540→2,283），新增 +216,078 指令、+136,283 块、+113,578 分支、+22,680 switch。全部成功
+方法静态增量约 +21.35 指令/方法、+2.10 switch/方法。
 
-current sample 上 class CFF 与 flatten 的强度对照、jadx 反编译错误注意事项见
-[design/DEX-FLATTEN.md §11](design/DEX-FLATTEN.md)。
+D3J 的 D15 `--profile` 快照为 1m38.35s（off）→2m11.26s（on）；D18 未另做 profile。Pixel 4
+D15 受控启动中位为 774.5ms off（n=10）/779ms on（n=15）；D18-on 安装后实测 685ms（n=5），
+不是受控 off/on 对照。D18 两种构建均通过全类 ART verify，无 FATAL/VerifyError。
+
+方法级微基准（sample，D18）：1,000,000 次 `FlattenProbe.sum(6)` 与
+`FlattenProbe.classify((i&15)-8)` 循环（共 2M 次调用）在默认构建中位 15ms、flatten-on
+60ms；两侧累计值相同。这是紧凑夹具上的结果，不代表应用启动或所有方法的比例。详细设置、
+class CFF 对照与 jadx 反编译错误见 [design/DEX-FLATTEN.md §11](design/DEX-FLATTEN.md)。

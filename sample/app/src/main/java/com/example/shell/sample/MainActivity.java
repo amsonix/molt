@@ -85,6 +85,17 @@ public class MainActivity extends Activity {
         int so1 = FlattenProbe.switchOnlyProbe(1);
         int so16 = FlattenProbe.switchOnlyProbe(16);
         int sod = FlattenProbe.switchOnlyProbe(999);
+        // DEX flatten method-level benchmark: same kept methods, compare default build
+        // with the -PflattenDsl build. Keep the result live through the log line.
+        long flatStart = System.nanoTime();
+        int flatAcc = 0;
+        for (int i = 0; i < 1_000_000; i++) {
+            flatAcc += FlattenProbe.sum(6);
+            flatAcc += FlattenProbe.classify((i & 15) - 8);
+        }
+        long flatMs = (System.nanoTime() - flatStart) / 1_000_000L;
+        android.util.Log.i(TAG, "flatbench=" + flatMs + "ms acc=" + flatAcc);
+
         android.util.Log.i(TAG, "flatprobe=" + (fl1 == 2 && fl2 == 1 && fl3 == -1 && fl4 == 0
                 && fl5 == 41 && fl6 == -7 && fl7 == 41 && fl8 == -9 && !fl9
                 && sw1 == 11 && sw2 == 22 && sw3 == 33 && sw4 == 44

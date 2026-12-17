@@ -164,27 +164,35 @@ delta is `MainActivity.onCreate` 20→26 blocks. This metric is wired into `regr
 
 ---
 
-## Appendix B: DEX flatten cost (1.7.0)
+## Appendix B: DEX flatten cost (1.7.0, D3M/D18)
 
-D15 full-feature real-project A/B with only `dexControlFlow.flatten` toggled:
+D18 full-feature real-project A/B; the flatten-off path is unchanged from D15, so the D15-off
+artifact is used as baseline:
 
-| Metric | Off | On | Δ |
+| Metric | Off | On (D18) | Δ |
 |---|---:|---:|---:|
-| DEX uncompressed bytes (8 DEX) | 90,682,684 | 94,051,024 | +3.71% |
-| AAB bytes | 92,019,922 | 95,392,883 | +3.67% |
-| universal APK bytes | 88,551,150 | 91,926,254 | +3.81% |
-| All-DEX instructions | 6,208,355 | 7,947,431 | +28.01% |
-| if/goto branches | 763,738 | 1,687,011 | +120.89% |
-| packed + sparse switch | 6,615 | 176,229 | +169,614 |
+| DEX uncompressed bytes (8 DEX) | 90,682,684 | 94,302,804 | +3.99% |
+| AAB bytes | 92,019,922 | 95,772,959 | +4.08% |
+| universal APK bytes | 88,551,150 | 92,303,086 | +4.24% |
+| All-DEX instructions | 6,208,355 | 8,163,509 | +31.49% |
+| All-DEX blocks | 1,437,160 | 2,667,681 | +85.62% |
+| if/goto branches | 763,738 | 1,800,589 | +135.76% |
+| packed + sparse switch | 6,615 | 198,909 | +192,294 |
 
 All-DEX figures are aggregated from `dexdump`/`scripts/dex_cfg.py` across the 8 DEX files;
 switch payload targets are not counted in the block/branch totals, so CFG growth is a lower bound.
-Coverage was 83,321 flattened methods with +1,739,076 instructions overall (about +20.87 static
-instructions per flattened method; +10.25 per net switch as dispatch-site proxy). Under
-`--profile`, the `:app:moltObfuscateTransformBundleGoogleRelease` task went from 1m38.35s to
-2m11.26s. Pixel 4 cold starts (`am start -W` after `force-stop`, project data retained) had pooled
-medians of 774.5ms off (n=10, two series) and 779ms on (n=15, three series); series variance was
-larger than the difference. Both modes passed all-class ART verify with no FATAL/VerifyError.
+Coverage is 91,579 flattened methods (45,672 shared + 45,907 partitioned); D3M recovered 8,258
+constant-precision methods through partitioned dispatch (constant-precision 10,540→2,283),
+adding +216,078 instructions, +136,283 blocks, +113,578 branches and +22,680 switches. Across
+all flattened methods the static deltas are about +21.35 instructions and +2.10 switches each.
 
-The current-sample class CFF-vs-flatten strength comparison and the jadx error caveat are in
-[design/DEX-FLATTEN.md §11](design/DEX-FLATTEN.md).
+The D3J D15 snapshot of the transform task (`--profile`) was 1m38.35s off → 2m11.26s on; D18 was
+not separately profiled. Pixel 4 cold-start medians in the D15 controlled series were 774.5ms off
+(n=10) and 779ms on (n=15); D18-on measured 685ms (n=5) after installation, but that is not a
+matched off/on series. All D18 modes passed all-class ART verify with no FATAL/VerifyError.
+
+Method-level microbenchmark (sample, D18): 1,000,000 iterations of `FlattenProbe.sum(6)` plus
+`FlattenProbe.classify((i&15)-8)` (2M calls) took a median 15ms in the default build and 60ms
+with flatten enabled; the accumulator was identical. This is a compact fixture, not a general
+application-startup ratio. Details, the class CFF-vs-flatten strength comparison and the jadx
+caveat are in [design/DEX-FLATTEN.md §11](design/DEX-FLATTEN.md).

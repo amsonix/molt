@@ -917,12 +917,13 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
   `4f12bb8` 让 runtime-smoke 各子命令日志落盘并写
   annotation，`12a72b0` 让失败项单独写入 annotation（并在 artifact 保留日志）。
   `continue-on-error` 掩盖 conclusion 的问题已由 probe gate 打印 outcome 补齐。
-- 决策仍为：**不加重试、不把 runtime-smoke/agp-matrix 移出 release-gate**；偶发问题等有进一步诊断再动。
+- 决策：**不加重试、不把 runtime-smoke/agp-matrix 移出 release-gate**；F06/AGP smoke 已定位为 fixture 依赖解析的 Maven 429，并已改用 GCS 镜像，远端 CI 复验仍待执行。
 
 ### 12.4 P1-2 与 backlog
 
-- **第三个真实工程**（ROADMAP「完整度的边界」）：Compose / JNI-heavy / KMP 尚未做；建议优先 Compose。
-  验收沿用 ROADMAP「新功能准入条件」的五条门槛。
+- **Compose 形态**（ROADMAP「完整度的边界」）：已用现有真实工程验证（Compose BOM、192 个
+  `@Composable`/`setContent` 源文件；full-feature 构建、全类 ART verify、Compose Categories
+  页面）。JNI-heavy / KMP 仍未单独覆盖；验收沿用 ROADMAP「新功能准入条件」的五条门槛。
 - **P2 backlog（未排期）**：Full L2 substitution（需活跃变量分析）、`java.util.logging` 8 处收敛、
   PNG lossless 压缩（纯体积）、per-replica（需 R4 数据）、3SAT 不透明常量（大概率不选）。
 - **不在 1.6 范围**：VMP / native / RASP 等新混淆类别（见 ROADMAP「明确不做的方向」）。
