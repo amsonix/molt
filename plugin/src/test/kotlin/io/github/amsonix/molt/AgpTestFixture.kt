@@ -830,7 +830,12 @@ object AgpTestFixture {
         )
     }
 
-    fun configureApkTransformFixture(root: File, enableRename: Boolean, syncBaselineProfile: Boolean = false) {
+    fun configureApkTransformFixture(
+        root: File,
+        enableRename: Boolean,
+        syncBaselineProfile: Boolean = false,
+        writeLauncher: Boolean = true,
+    ) {
         val appGradle = File(root, "app/build.gradle")
         var text = appGradle.readText()
         if (!enableRename) {
@@ -859,10 +864,15 @@ object AgpTestFixture {
             """.trimIndent()
         }
         appGradle.writeText("$text\n\n$renameBlock\n")
-        writeLauncherActivity(root)
+        if (writeLauncher) writeLauncherActivity(root)
     }
 
-    fun configureAabTransformFixture(root: File, enableRename: Boolean) {
+    fun configureAabTransformFixture(
+        root: File,
+        enableRename: Boolean,
+        syncBaselineProfile: Boolean = false,
+        writeLauncher: Boolean = true,
+    ) {
         val appGradle = File(root, "app/build.gradle")
         var text = appGradle.readText()
         if (!enableRename) {
@@ -877,7 +887,7 @@ object AgpTestFixture {
             """
             molt {
                 allowUnsignedOutput.set(true)
-                syncBaselineProfile.set(false)
+                syncBaselineProfile.set($syncBaselineProfile)
             }
             """.trimIndent()
         } else {
@@ -891,6 +901,6 @@ object AgpTestFixture {
             """.trimIndent()
         }
         appGradle.writeText("$text\n\n$renameBlock\n")
-        writeLauncherActivity(root)
+        if (writeLauncher) writeLauncherActivity(root)
     }
 }

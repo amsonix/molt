@@ -113,13 +113,13 @@ class FeatureProbeTest {
             FeatureProbeProfiles.apply(context.projectDir, row.preset)
             configureTransformFixture(context.projectDir, row, enableRename, apk = true)
 
+            val probeArgs = AgpTestFixture.defaultProbeBuildArgs(
+                ":app:assembleGoogleRelease",
+                *(if (enableRename) arrayOf(AgpTestFixture.CRASHLYTICS_ASSERT_AFTER_MERGE) else emptyArray()),
+            ).toMutableList()
+            if (row.preset == "full-feature") probeArgs.add("--info")
             val result = AgpTestFixture.build(
-                AgpTestFixture.createRunner(context).withArguments(
-                    *AgpTestFixture.defaultProbeBuildArgs(
-                        ":app:assembleGoogleRelease",
-                        *(if (enableRename) arrayOf(AgpTestFixture.CRASHLYTICS_ASSERT_AFTER_MERGE) else emptyArray()),
-                    ),
-                ),
+                AgpTestFixture.createRunner(context).withArguments(*probeArgs.toTypedArray()),
                 config,
             )
 
@@ -148,18 +148,18 @@ class FeatureProbeTest {
             FeatureProbeProfiles.apply(context.projectDir, row.preset)
             configureTransformFixture(context.projectDir, row, enableRename, apk = false)
 
+            val probeArgs = AgpTestFixture.defaultProbeBuildArgs(
+                ":app:bundleGoogleRelease",
+                *(if (enableRename) arrayOf(AgpTestFixture.CRASHLYTICS_ASSERT_AFTER_MERGE) else emptyArray()),
+            ).toMutableList()
+            if (row.preset == "full-feature") probeArgs.add("--info")
             val result = AgpTestFixture.build(
-                AgpTestFixture.createRunner(context).withArguments(
-                    *AgpTestFixture.defaultProbeBuildArgs(
-                        ":app:bundleGoogleRelease",
-                        *(if (enableRename) arrayOf(AgpTestFixture.CRASHLYTICS_ASSERT_AFTER_MERGE) else emptyArray()),
-                    ),
-                ),
+                AgpTestFixture.createRunner(context).withArguments(*probeArgs.toTypedArray()),
                 config,
             )
 
             assertAabTransformSuccess(result, context.projectDir, config, enableRename)
-            FeatureProbeAssertions.assertAfterAab(row, context.projectDir, config.agpVersion)
+            FeatureProbeAssertions.assertAfterAab(row, context.projectDir, config.agpVersion, result.output)
             FeatureProbeAssertions.assertStringGateReport(row, context.projectDir)
         } finally {
             AgpTestFixture.cleanup(context)
@@ -397,6 +397,22 @@ class FeatureProbeTest {
         apk: Boolean,
     ) {
         when {
+            row.preset == "full-feature" ->
+                if (apk) {
+                    AgpTestFixture.configureApkTransformFixture(
+                        root,
+                        enableRename = true,
+                        syncBaselineProfile = true,
+                        writeLauncher = false,
+                    )
+                } else {
+                    AgpTestFixture.configureAabTransformFixture(
+                        root,
+                        enableRename = true,
+                        syncBaselineProfile = true,
+                        writeLauncher = false,
+                    )
+                }
             row.preset == "rename-full" || row.preset == "baseline-sync" ->
                 if (apk) {
                     AgpTestFixture.configureApkTransformFixture(root, enableRename = true, syncBaselineProfile = row.preset == "baseline-sync")

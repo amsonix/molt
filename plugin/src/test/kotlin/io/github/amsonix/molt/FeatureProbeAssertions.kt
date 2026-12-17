@@ -34,11 +34,12 @@ object FeatureProbeAssertions {
         }
     }
 
-    fun assertAfterAab(row: FeatureProbeMatrix.Row, root: File, agpVersion: String) {
+    fun assertAfterAab(row: FeatureProbeMatrix.Row, root: File, agpVersion: String, buildOutput: String = "") {
         when (row.preset) {
             "keep-verify" -> assertKeepVerifyAab(root, agpVersion)
             "assets-encrypt" -> assertAssetsEncryptAab(root)
             "string-fog-assets" -> assertStringFogAssetsAab(root)
+            "full-feature" -> assertFullFeature(root, agpVersion, buildOutput, bundle = true)
         }
     }
 
@@ -48,6 +49,9 @@ object FeatureProbeAssertions {
         }
         if (row.featureId == "F16-string-fog-assets") {
             assertStringFogAssets(root)
+        }
+        if (row.preset == "full-feature") {
+            assertFullFeature(root, row.agp, buildOutput, bundle = false)
         }
         val shellMapping = File(root, "app/build/outputs/mapping/googleRelease/molt-mapping.txt")
         assertTrue("merged mapping should exist after rename APK probe", shellMapping.isFile)
@@ -240,9 +244,14 @@ object FeatureProbeAssertions {
             "string gate report should never be FAIL for ${row.featureId}: ${reports.joinToString { it.readText().take(200) }}",
             reports.none { it.readText().contains("status=FAIL") },
         )
+        val passStatuses = if (row.preset == "full-feature") {
+            listOf("status=PASS", "status=PASS_WITH_WARNINGS")
+        } else {
+            listOf("status=PASS")
+        }
         assertTrue(
-            "string gate report should have status=PASS for ${row.featureId}",
-            reports.any { it.readText().contains("status=PASS") },
+            "string gate report should have ${passStatuses.joinToString(" or ")} for ${row.featureId}",
+            reports.any { report -> passStatuses.any { status -> report.readText().contains(status) } },
         )
     }
 
@@ -428,6 +437,179 @@ object FeatureProbeAssertions {
             assertTrue(
                 "AAB dex 必须有 FogAssets.open 调用（加密文件 + 改写必须对齐）",
                 fogRefs > 0,
+            )
+        }
+    }
+
+    private fun assertFullFeature(root: File, agpVersion: String, buildOutput: String, bundle: Boolean) {
+        if (buildOutput.isNotEmpty()) {
+            assertFullFeatureBuildEvidence(buildOutput)
+        }
+        assertFullFeatureImages(root)
+        assertFullFeatureAttrMapping(root, bundle)
+        assertFullFeatureArchive(root, agpVersion, bundle)
+        assertJunkActivitySmoke(root, buildOutput)
+        if (bundle) {
+            assertTrue(
+                "full-feature AAB should pass AAB keep verification",
+                buildOutput.isBlank() || buildOutput.contains("AAB keep verification passed"),
+            )
+            assertTrue(
+                "full-feature AAB should run baseline profile sync",
+                buildOutput.isBlank() || buildOutput.contains("baseline profile recompiled"),
+            )
+            assertFullFeatureAabBaseline(root, agpVersion)
+        } else {
+            assertTrue(
+                "full-feature APK should pass APK keep verification",
+                buildOutput.contains("APK keep verify passed"),
+            )
+            assertBaselineSyncApk(root, agpVersion, buildOutput)
+        }
+    }
+
+    private fun assertFullFeatureBuildEvidence(buildOutput: String) {
+        val cffCounts = Regex("""CFF 平坦化方法数=(\d+)""")
+            .findAll(buildOutput)
+            .map { it.groupValues[1].toInt() }
+            .toList()
+        assertTrue(
+            "full-feature must flatten at least one CFF method (counts=$cffCounts)",
+            cffCounts.any { it > 0 },
+        )
+        val perSite = Regex("""perSite=(\d+)""")
+            .findAll(buildOutput)
+            .map { it.groupValues[1].toInt() }
+            .toList()
+        assertTrue("full-feature per-site encryption should run (counts=$perSite)", perSite.any { it > 0 })
+        val flatten = Regex("""DEX flatten 尝试=(\d+) 成功=(\d+)""")
+            .findAll(buildOutput)
+            .map { it.groupValues[1].toInt() to it.groupValues[2].toInt() }
+            .toList()
+        assertTrue("DEX flatten should be attempted (stats=$flatten)", flatten.any { it.first > 0 })
+        assertTrue("DEX flatten should flatten at least one method (stats=$flatten)", flatten.any { it.second > 0 })
+        assertTrue(
+            "DEX structural verification should run in full-feature",
+            buildOutput.contains("DEX 结构校验通过"),
+        )
+        val oneArg = Regex("""res/raw 调用点已改写 (\d+) 处""")
+            .findAll(buildOutput)
+            .map { it.groupValues[1].toInt() }
+            .toList()
+        assertTrue("res/raw one-arg call sites should be rewritten (counts=$oneArg)", oneArg.any { it > 0 })
+        val twoArg = Regex("""res/raw 两参 openRawResource\(int, TypedValue\) 已改写到解密入口 (\d+) 处""")
+            .findAll(buildOutput)
+            .map { it.groupValues[1].toInt() }
+            .toList()
+        assertTrue("res/raw two-arg call sites should be rewritten (counts=$twoArg)", twoArg.any { it > 0 })
+    }
+
+    private fun assertFullFeatureImages(root: File) {
+        val reports = listOf(
+            "image-anti-detect-report.txt",
+            "apk-image-anti-detect-report.txt",
+            "bundle-image-anti-detect-report.txt",
+        ).map { File(root, "app/build/molt/googleRelease/$it") }.filter { it.isFile }
+        assertTrue("image anti-detect report should exist (reports=$reports)", reports.isNotEmpty())
+        val processed = reports.sumOf { report ->
+            Regex("""processed=(\d+)""").find(report.readText())?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        }
+        assertTrue("image anti-detect should process probe images (processed=$processed)", processed > 0)
+        assertTrue(
+            "image anti-detect must not fail: ${reports.joinToString { it.name + ":" + it.readText().take(160) }}",
+            reports.all { report -> report.readText().contains("failed=0") },
+        )
+    }
+
+    private fun assertFullFeatureAttrMapping(root: File, bundle: Boolean) {
+        val relative = if (bundle) {
+            "build/molt/googleRelease/bundle-resource/resources-mapping.txt"
+        } else {
+            "build/molt/googleRelease/apk-resource/resources-mapping.txt"
+        }
+        val mapping = File(root, relative)
+        assertTrue("resource mapping should exist: $mapping", mapping.isFile)
+        val line = mapping.readLines().firstOrNull {
+            it.contains("attr/fullProbeAttr") || it.contains("R.attr.fullProbeAttr")
+        }
+        assertTrue(
+            "attr/fullProbeAttr should appear in the resource mapping (head=${mapping.readText().take(400)})",
+            line != null,
+        )
+        val target = line!!.substringAfter("->").trim()
+        assertTrue(
+            "attr/fullProbeAttr should be renamed when obfuscateAttrNames=true (line=$line)",
+            target.isNotEmpty() && target.substringAfterLast('.') != "fullProbeAttr",
+        )
+    }
+
+    private fun assertFullFeatureArchive(root: File, agpVersion: String, bundle: Boolean) {
+        val archive = if (bundle) {
+            AgpTestFixture.findReleaseAab(root, agpVersion)
+        } else {
+            AgpTestFixture.findReleaseApk(root, agpVersion)
+        }
+        assertTrue("full-feature archive should exist (bundle=$bundle)", archive != null)
+        ZipFile(archive!!).use { zf ->
+            var rawMagic = false
+            var rawPlain = false
+            var assetPlain = false
+            val dexBytes = java.io.ByteArrayOutputStream()
+            zf.entries().asSequence().forEach { entry ->
+                val bytes = zf.getInputStream(entry).use { it.readBytes() }
+                if (bytes.size >= 8 &&
+                    bytes.copyOfRange(0, 8).contentEquals(
+                        io.github.amsonix.molt.internal.bundle.RawAssetCodec.MAGIC,
+                    )
+                ) {
+                    rawMagic = true
+                }
+                if (bytes.containsBytes("molt-raw-plain:raw-probe-ok".encodeToByteArray())) rawPlain = true
+                if (bytes.containsBytes("molt-asset-plain:asset-probe-ok".encodeToByteArray())) assetPlain = true
+                if (entry.name.endsWith(".dex")) dexBytes.write(bytes)
+            }
+            assertTrue("encrypted res/raw entry (MOLTRAW magic) should exist", rawMagic)
+            assertFalse("res/raw probe plaintext must be encrypted out of the archive", rawPlain)
+            assertFalse("assets probe plaintext must be encrypted out of the archive", assetPlain)
+            val dex = dexBytes.toByteArray()
+            assertFalse(
+                "string marker must be encrypted out of DEX",
+                dex.containsBytes("molt fog probe marker".encodeToByteArray()),
+            )
+            assertFalse(
+                "ConstantValue probe plaintext must be encrypted out of DEX",
+                dex.containsBytes("feature-probe-constant-24680".encodeToByteArray()),
+            )
+            assertFalse(
+                "per-site probe plaintext must be encrypted out of DEX",
+                dex.containsBytes("feature-per-site-probe-value".encodeToByteArray()),
+            )
+            val rawAssets = io.github.amsonix.molt.internal.bundle.RawAssetsSource.descriptor(
+                io.github.amsonix.molt.internal.bundle.FogAssetsSource.fogAssetsPackagePrefix("fixture.app"),
+            )
+            assertTrue("RawAssets helper should be present ($rawAssets)", dex.containsBytes(rawAssets.encodeToByteArray()))
+            val fogDescriptor = StringEncryptor.fogDescriptor("fixture.app", 7)
+            assertTrue("Fog decryption class should be present ($fogDescriptor)", dex.containsBytes(fogDescriptor.encodeToByteArray()))
+            val fogAssetsDescriptor =
+                io.github.amsonix.molt.internal.bundle.FogAssetsSource.fogAssetsDescriptor("fixture.app", 7)
+            assertTrue(
+                "FogAssets class should be present ($fogAssetsDescriptor)",
+                dex.containsBytes(fogAssetsDescriptor.encodeToByteArray()),
+            )
+        }
+    }
+
+    private fun assertFullFeatureAabBaseline(root: File, agpVersion: String) {
+        val aab = AgpTestFixture.findReleaseAab(root, agpVersion)
+        assertTrue("AAB should exist for baseline check", aab != null)
+        ZipFile(aab!!).use { zf ->
+            assertTrue(
+                "AAB should carry BUNDLE-METADATA baseline.prof",
+                zf.getEntry("BUNDLE-METADATA/com.android.tools.build.profiles/baseline.prof") != null,
+            )
+            assertTrue(
+                "AAB should carry BUNDLE-METADATA baseline.profm",
+                zf.getEntry("BUNDLE-METADATA/com.android.tools.build.profiles/baseline.profm") != null,
             )
         }
     }

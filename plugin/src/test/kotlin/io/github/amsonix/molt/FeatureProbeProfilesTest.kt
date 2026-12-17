@@ -114,4 +114,56 @@ class FeatureProbeProfilesTest {
             root.deleteRecursively()
         }
     }
+    @Test
+    fun fullFeaturePresetCombinesAllAssertedSwitches() {
+        val root = Files.createTempDirectory("molt-probe-full-feature").toFile()
+        try {
+            File(root, "app").mkdirs()
+            File(root, "app/build.gradle").writeText("android { defaultConfig { } }")
+            File(root, "app/src/main").mkdirs()
+            File(root, "app/src/main/AndroidManifest.xml").writeText("<manifest />")
+
+            FeatureProbeProfiles.apply(root, "full-feature")
+
+            val gradle = File(root, "app/build.gradle").readText()
+            listOf(
+                "cff.enabled.set(true)",
+                "dexControlFlow.enabled.set(true)",
+                "dexControlFlow.flatten.set(true)",
+                "stringEncrypt.perSitePatterns.set(['feature-per-site-probe'])",
+                "obfuscateAttrNames.set(true)",
+                "assetsEncrypt.includeRawResources.set(true)",
+                "full_probe_raw.txt",
+                "junkCode.activityCountPerPackage.set(1)",
+                "junkCode.mergeJunkManifest.set(true)",
+                "resourceObfuscate.imageAntiDetect.set(true)",
+                "resourceObfuscate.imagePerceptualNoise.set(true)",
+                "syncBaselineProfile.set(true)",
+                "verifyApkKeep.set(true)",
+                "verifyBundleKeep.set(true)",
+                "hookCrashlyticsMappingUpload.set(true)",
+            ).forEach { needle ->
+                assertTrue("full-feature build.gradle missing: $needle", gradle.contains(needle))
+            }
+
+            assertTrue("raw probe file is missing", File(root, "app/src/main/res/raw/full_probe_raw.txt").isFile)
+            assertTrue("keep.xml is missing", File(root, "app/src/main/res/raw/keep.xml").isFile)
+            assertTrue("attr fixture is missing", File(root, "app/src/main/res/values/full_probe_attrs.xml").isFile)
+            assertTrue("baseline profile input is missing", File(root, "app/src/main/baseline-prof.txt").isFile)
+            assertTrue("png probe is missing", File(root, "app/src/google/res/drawable/full_probe.png").isFile)
+            assertTrue("jpg probe is missing", File(root, "app/src/google/res/drawable/full_probe_jpg.jpg").isFile)
+
+            val manifest = File(root, "app/src/main/AndroidManifest.xml").readText()
+            assertTrue("launcher must remain", manifest.contains(".MainActivity"))
+            assertTrue("second activity must remain", manifest.contains(".SecondActivity"))
+            assertTrue("attr style must be referenced", manifest.contains("@style/FullProbeStyle"))
+
+            val main = File(root, "app/src/main/java/fixture/app/MainActivity.java").readText()
+            assertTrue("raw one-arg read is missing", main.contains("openRawResource(R.raw.full_probe_raw)"))
+            assertTrue("raw typed read is missing", main.contains("openRawResource(R.raw.full_probe_raw, typed)"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
 }

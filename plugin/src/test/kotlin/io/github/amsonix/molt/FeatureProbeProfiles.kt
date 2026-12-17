@@ -28,6 +28,7 @@ object FeatureProbeProfiles {
             "string-fog-assets" -> applyStringFogAssets(root)
             "assets-encrypt" -> applyAssetsEncrypt(root)
             "dex-perturb" -> applyDexPerturb(root)
+            "full-feature" -> applyFullFeature(root)
             else -> error("Unknown feature probe preset: $preset")
         }
     }
@@ -461,6 +462,183 @@ object FeatureProbeProfiles {
         )
         // read() 必须存活：调用点改写才有目标。
         File(root, "app/proguard-rules.pro").appendText("\n-keep class fixture.app.MainActivity { *; }\n")
+    }
+
+    /**
+     * P1-1: one build with all major opt-ins at once.
+     *
+     * This is intentionally a separate preset from the single-purpose probes: it catches
+     * wiring order/duplicate-task interactions (string gate + CFF + DEX flatten + raw +
+     * assets + attr + junk manifest + images + keep verify + Baseline sync + Crashlytics).
+     */
+    private fun applyFullFeature(root: File) {
+        // Reuse the string/asset/reflection/SPI fixture: it already supplies the encrypted
+        // asset, per-site strings, ConstantValue probe and the shared sample material.
+        applyStringFogAssets(root)
+        AgpTestFixture.configureCffFixture(root)
+
+        AgpTestFixture.write(
+            root,
+            "app/src/main/res/raw/full_probe_raw.txt",
+            "molt-raw-plain:raw-probe-ok\n",
+        )
+        AgpTestFixture.write(
+            root,
+            "app/src/main/res/raw/keep.xml",
+            KEEP_XML.trimIndent(),
+        )
+        AgpTestFixture.write(
+            root,
+            "app/src/main/res/values/full_probe_attrs.xml",
+            """
+            <resources>
+                <attr name="fullProbeAttr" format="string" />
+                <style name="FullProbeStyle" parent="android:Theme.Material.Light.NoActionBar">
+                    <item name="fullProbeAttr">probe</item>
+                </style>
+            </resources>
+            """.trimIndent(),
+        )
+        AgpTestFixture.write(
+            root,
+            "app/src/main/baseline-prof.txt",
+            "Lfixture/app/MainActivity;\n",
+        )
+        writeMinimalPng(root, "app/src/google/res/drawable/full_probe.png")
+        writeMinimalJpeg(root, "app/src/google/res/drawable/full_probe_jpg.jpg")
+
+        AgpTestFixture.write(
+            root,
+            "app/src/main/java/fixture/app/FlattenProbe.java",
+            """
+            package fixture.app;
+
+            public final class FlattenProbe {
+                private FlattenProbe() {
+                }
+
+                public static int compute(int value) {
+                    int result = 0;
+                    if (value > 0) {
+                        result = value * 2;
+                    } else {
+                        result = -value;
+                    }
+                    for (int i = 0; i < 2; i++) {
+                        result += i;
+                    }
+                    return result;
+                }
+            }
+            """.trimIndent(),
+        )
+        File(root, "app/proguard-rules.pro").appendText(
+            "\n-keep class fixture.app.FlattenProbe { *; }\n",
+        )
+
+        // Preserve the launcher and SecondActivity; write the manifest ourselves because the
+        // normal transform helper would replace it with a launcher-only manifest.
+        AgpTestFixture.write(
+            root,
+            "app/src/main/AndroidManifest.xml",
+            """
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                <application android:theme="@style/FullProbeStyle">
+                    <activity android:name=".MainActivity" android:exported="true">
+                        <intent-filter>
+                            <action android:name="android.intent.action.MAIN" />
+                            <category android:name="android.intent.category.LAUNCHER" />
+                        </intent-filter>
+                    </activity>
+                    <activity android:name=".SecondActivity" android:exported="true" />
+                </application>
+            </manifest>
+            """.trimIndent(),
+        )
+
+        val mainActivity = File(root, "app/src/main/java/fixture/app/MainActivity.java")
+        var main = mainActivity.readText()
+        val probeRuntime = "com.example.shell.res.ProbeRuntime.run(\"MoltProbe\");"
+        check(main.contains(probeRuntime)) { "full-feature preset expects ProbeRuntime call in MainActivity" }
+        main = main.replace(
+            probeRuntime,
+            """
+            probeRaw();
+            android.util.Log.i("MoltProbe", "flatten=" + FlattenProbe.compute(7));
+            $probeRuntime
+            """.trimIndent(),
+        )
+        val methodMarker = "    private static String readAll("
+        check(!main.contains(methodMarker)) { "full-feature preset already has raw reader" }
+        val helper = """
+                private void probeRaw() {
+                    try {
+                        java.io.InputStream one = getResources().openRawResource(R.raw.full_probe_raw);
+                        android.util.TypedValue typed = new android.util.TypedValue();
+                        java.io.InputStream two = getResources().openRawResource(R.raw.full_probe_raw, typed);
+                        android.util.Log.i("MoltProbe", "raw=" + readAll(one) + ":" + readAll(two));
+                    } catch (Throwable error) {
+                        android.util.Log.e("MoltProbe", "raw-read-failed", error);
+                    }
+                }
+
+                private static String readAll(java.io.InputStream input) throws java.io.IOException {
+                    try (java.io.InputStream stream = input) {
+                        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                        byte[] buffer = new byte[256];
+                        int count;
+                        while ((count = stream.read(buffer)) > 0) {
+                            out.write(buffer, 0, count);
+                        }
+                        return out.toString("UTF-8").trim();
+                    }
+                }
+            """.trimIndent()
+        val close = main.lastIndexOf('}')
+        check(close > 0) { "unexpected MainActivity source shape" }
+        main = main.substring(0, close) + "\n" + helper + "\n" + main.substring(close)
+        mainActivity.writeText(main)
+
+        appendMoltBlock(
+            root,
+            """
+            componentRename.enabled.set(true)
+            viewRename.enabled.set(true)
+            obfuscateAttrNames.set(true)
+            allowUnsignedOutput.set(true)
+            stringEncrypt.enabled.set(true)
+            stringEncrypt.key.set('6a09e667f3bcc908b2fb1366ea957d3e')
+            stringEncrypt.perSitePatterns.set(['feature-per-site-probe'])
+            stringEncrypt.leakGate.set('fail')
+            assetsEncrypt.enabled.set(true)
+            assetsEncrypt.filePatterns.set(['probe_secret.txt', 'full_probe_raw.txt'])
+            assetsEncrypt.includeRawResources.set(true)
+            assetsProtect.enabled.set(true)
+            assetsProtect.filePatterns.set(['*.json'])
+            resourceObfuscate.injectXmlJunk.set(true)
+            resourceObfuscate.imageAntiDetect.set(true)
+            resourceObfuscate.imagePngMicroCompress.set(true)
+            resourceObfuscate.imageJpegMicroCompress.set(true)
+            resourceObfuscate.imagePerceptualNoise.set(true)
+            bundleResourceObfuscate.enabled.set(true)
+            bundleResourceObfuscate.obfuscateApk.set(true)
+            junkCode.profile.set('light')
+            junkCode.activityCountPerPackage.set(1)
+            junkCode.mergeJunkManifest.set(true)
+            verifyApkKeep.set(true)
+            verifyBundleKeep.set(true)
+            syncBaselineProfile.set(true)
+            failOnBaselineProfileSyncFailure.set(true)
+            baselineProfileHumanReadable.set(file('src/main/baseline-prof.txt'))
+            hookCrashlyticsMappingUpload.set(true)
+            failOnCrashlyticsHookFailure.set(true)
+            dexPerturb.enabled.set(true)
+            dexPerturb.intensity.set('medium')
+            dexControlFlow.enabled.set(true)
+            dexControlFlow.flatten.set(true)
+            dexControlFlow.intensity.set('full')
+            """.trimIndent(),
+        )
     }
 
     /** dexPerturb 兼容开关：1.7.0 起 no-op，用于验证 deprecated 开关告警与产物可构建。 */

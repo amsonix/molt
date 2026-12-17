@@ -51,17 +51,20 @@ Preset = 在 `AgpTestFixture.writeFixture` 之上的 **声明式覆盖**（`Feat
 | `string-fog-assets` | `stringEncrypt=true` + `assetsProtect=true`（F16/F17） | DEX 明文残留 0、Fog 类存在、assets JSON 假字段 |
 | `assets-encrypt` | `assetsEncrypt{ filePatterns }` + marker 明文（F20 APK/AAB） | 命中文件密文、AssetManager 调用点改写、运行时解密 |
 | `dex-perturb` | deprecated `dexPerturb{ enabled; intensity }`（F21） | 1.7.0 起 no-op：构建告警、产物可构建；不再注入 nop |
+| `full-feature` | P1-1: all major opt-ins in one build: CFF, DEX flatten, per-site, attr, res/raw encryption, assetsProtect/assetsEncrypt, images, Junk Activity + Manifest, keep verify, Baseline sync, Crashlytics hook (F22/F23) | combined wiring/order interactions; build-level structure assertions |
 
 ## 功能矩阵（`tools/feature-probe-matrix.txt`）
 
 固定 **AGP 8.13.2 / Gradle 8.13**，除非行内另指定。
+
+`F22-full-feature-apk` / `F23-full-feature-aab` are nightly rows with `required=1`; their assertions cover CFF, DEX flatten, per-site, attr, res/raw, Junk Manifest, images, keep verification, Baseline sync, Crashlytics wiring, and encrypted-artifact structure. The nightly job fails if either row fails. A tag-only `full-feature-probe` job runs the same two rows before `release-gate`.
 
 ### Tier 说明
 
 | tier | CI | 说明 |
 |------|-----|------|
 | `gate` | PR 必过 | 核心功能，约 5 行 |
-| `nightly` | nightly job | 全功能 preset |
+| `nightly` | nightly job | 全部 nightly preset；F22/F23 为 required |
 | `cross-agp` | release/weekly | 在 **9.3.0 / 9.5.0** 上复跑 gate 子集 |
 | `weekly` | weekly job | sample / 宿主 integration smoke（缺目录时 SKIP） |
 
@@ -93,6 +96,7 @@ Preset = 在 `AgpTestFixture.writeFixture` 之上的 **声明式覆盖**（`Feat
 | F16/F17 string-fog-assets | DEX 明文残留 0；Fog 解密类存在；assets JSON 假字段 + 假文件 |
 | F20 assets-encrypt | 命中 assets 密文；`AssetManager.open` 调用点改写；运行时可解密 |
 | F21 dex-perturb | 方法体含注入 nop；seed 确定性 |
+| F22/F23 full-feature | CFF 平坦化方法数 > 0；DEX flatten 尝试与成功 > 0；per-site > 0；`res/raw` 单参/两参调用点均被改写；APK/AAB 中 raw 资源以 `MOLTRAW` 加密且无明文标记；attr 改名进入 resources-mapping；image anti-detect processed > 0 且 failed=0；Junk Manifest 非空且含 `<activity>`；APK/AAB keep verification 通过；APK `.profm` 变化、AAB `BUNDLE-METADATA` `.prof/.profm` 存在；Crashlytics 合成 mapping 上传任务断言通过 |
 
 ## 运行方式
 

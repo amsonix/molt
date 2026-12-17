@@ -239,6 +239,14 @@
 
 验收：全功能 fixture 在 push/PR 或 nightly 稳定运行；单项 preset 仍保留。集成夹具不能替代真实工程和真机验收。
 
+**状态（2026-12-17）：已实现并进入 CI（nightly required + release tag gate）。**
+
+- 新增 `full-feature` preset，在一个构建中组合 CFF、DEX flatten、per-site、attr、`res/raw` 加密（单参/两参调用点）、assetsProtect/assetsEncrypt、Junk Activity + Junk Manifest、图片 anti-detect/压缩/噪声、keep verification、Baseline sync、Crashlytics hook、组件/View 改名和资源混淆；单项 preset 未删除。
+- APK 行 `F22-full-feature-apk` 与 AAB 行 `F23-full-feature-aab` 都断言 CFF 平坦化、DEX flatten 尝试/成功、per-site、两参 raw 改写、raw `MOLTRAW` 密文与明文消失、attr 改名、图片报告、非空 Junk Manifest（含 `<activity>`）、keep verification、Baseline sync，以及已有 Crashlytics 合成 mapping 任务断言；AAB 还断言 `BUNDLE-METADATA` 中的 `.prof/.profm` 和 `bundle-resource` mapping。
+- 两行在 nightly 为 `required=1`；nightly job 会因此变红。release tag 另有 `full-feature-probe` job 跑同一对行，并加入 `release-gate` 的依赖。
+- 探针是 build/structure 级，不声称 CI 自动启动 APK/AAB；真实工程的启动证据在本文件其他 P0 记录中保留。
+- 验证：`moltObfuscateFeatureProbeTest -PmoltFeature=F22-full-feature-apk` 与 `F23-full-feature-aab` 本地通过；新增 `FeatureProbeProfilesTest.fullFeaturePresetCombinesAllAssertedSwitches` 单测。全量 525 项（`:plugin:test` 517 + `:resource-keep:test` 8），0 失败、16 skipped。
+
 ### P1-2 第三个真实工程（Compose，优先）
 
 - 目标是 Compose / JNI-heavy / KMP 形态中的至少一种，优先 Compose；按 `ROADMAP` 五条准入条件执行。
