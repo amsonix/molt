@@ -695,7 +695,9 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
    外网和完整 Play 环境，第二台 OnePlus 的 Play 不完整，不适合作为购买/三方登录环境。
    StressProbe 已在 Pixel 4 与 API 37.1 模拟器完成 off/on 差分，第二台真机当时未连接。
 3. D3I 已实现单状态寄存器的基础活跃性复用（只复用分支点 dead 的 `INTEGER` 寄存器作
-   switch state，if-chain/第二寄存器复用仍未实现）；寄存器分裂、精确常量模型仍未实现。
+   switch state）。后续 D3K 尝试把 liveness 候选用于 if-chain 双寄存器、D3L 尝试低寄存器
+   优先，两者在 D16/D17 均未提高覆盖（success 83,321/83,320），已回退。寄存器分裂、精确
+   常量模型仍未实现。
    dispatcher 已改为 packed/sparse switch（类型验证拒绝时 if-chain fallback）并加入方法
    种子 state 排列。分区派发回退使部分方法使用局部 group dispatcher（弱于全局共享），
    另有 1,301 个方法保留直接 switch 边；XOR share/更强状态强度仍待补，需要评估强度/覆盖/
