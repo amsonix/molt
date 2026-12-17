@@ -143,7 +143,7 @@ Obfuscates `resources.arsc` and `res` paths inside APK/AAB.
 After R8, maps component FQCNs referenced in Manifest / layout / navigation to random short names and patches DEX.
 
 ```
-com.example.app.SplashActivity  →  e3.gj1
+com.example.app.SplashActivity  →  a.b.c
 com.example.app.MainService     →  z0.re4.hu6
 ```
 

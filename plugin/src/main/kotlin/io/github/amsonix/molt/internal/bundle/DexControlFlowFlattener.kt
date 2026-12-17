@@ -353,7 +353,7 @@ internal object DexControlFlowFlattener {
 
         // 共享 dispatcher（主路径）让**所有块**都成为**所有块**的前驱，ART 在每个 label 处合并
         // 所有路径的寄存器类型；分组回退只缓解此问题，不改变这个保守准入问题。同一个寄存器在不同块里类型不同（例如 int 与 long 的低半）
-        // 合并后就是 Conflict，再当 int 用就 VerifyError。真机实测：Fog.ks0 的 v11 既是
+        // 合并后就是 Conflict，再当 int 用就 VerifyError。真机实测：某个被混淆类中的 v11 既是
         // `or-int/2addr v10, v11` 的 int，又是 `const-wide/16 v11` 的低半。
         // 保守做法：一个寄存器在整个方法里只允许一种"种类"（narrow / wide / ref）。
         // 没有类型验证器时保留旧的粗粒度保护；生产路径会传入 D1 的 dexlib2

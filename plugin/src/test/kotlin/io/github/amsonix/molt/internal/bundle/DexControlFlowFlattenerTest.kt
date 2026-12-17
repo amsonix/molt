@@ -282,7 +282,7 @@ class DexControlFlowFlattenerTest {
      * 同一寄存器既当 int 又当 wide 的低半 → 跳过。
      *
      * 共享 dispatcher 让所有块互为前驱，ART 在各 label 处合并类型；真机实测
-     * Fog.ks0 的 v11 就是这样变成 Conflict 的（`or-int/2addr` + `const-wide/16 v11`）。
+     * 某个被混淆类的 v11 就是这样变成 Conflict 的（`or-int/2addr` + `const-wide/16 v11`）。
      */
     @Test
     fun mixedRegisterKindsAreSkipped() {

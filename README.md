@@ -29,7 +29,7 @@ Use cases: raise the cost of reverse engineering / repackaging, protect resource
 | Junk Code | Generates [utility classes](#glossary) to add DEX complexity (`light` / `medium` / `heavy`); optional Activities require `activityCountPerPackage` + `mergeJunkManifest` to register in the Manifest |
 | Resource overlay | Rewrites image metadata and optional XML comments at compile time (pre-packaging source set) |
 | Resource table obfuscation | Rewrites `resources.arsc` and `res` paths inside APK/AAB after packaging |
-| Component rename | Maps four component types to random short FQCNs (e.g. `SplashActivity` → `e3.gj1`); patches DEX / Manifest |
+| Component rename | Maps four component types to random short FQCNs (e.g. `SplashActivity` → `a.b.c`); patches DEX / Manifest |
 | View rename | Replaces custom View FQCNs in layouts |
 | String encryption | Class-file stage (pre-R8) ASM: `LDC` string → ChaCha20 ciphertext + `Fog.d(...)` decrypt; `static final String` uses the ConstantValue channel; project packages; 128-bit master key random per build unless `stringEncrypt.key` is set; one key per class, master key never enters the dex; optional per-site keys; R8 then handles dex splitting |
 | DEX nop perturbation (removed) | The 1.6 `dexPerturb` nop-injection implementation was removed in 1.7.0. Deprecated `enabled`/`intensity` remain for compatibility, warn when set, and do not change artifacts — see `dexControlFlow` |
@@ -263,7 +263,7 @@ molt {
 Post-R8 class renames (see [Glossary](#glossary)). Example:
 
 ```
-com.example.app.SplashActivity  →  e3.gj1
+com.example.app.SplashActivity  →  a.b.c
 ```
 
 Simple names change too — not package-only renames. Both blocks default to `enabled = true`; disable per variant if needed.

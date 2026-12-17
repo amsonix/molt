@@ -29,7 +29,7 @@
 | Junk Code | 生成 [utility 类](#术语说明) 增加 DEX 复杂度（`light` / `medium` / `heavy`）；可选生成 Activity，需 `activityCountPerPackage` + `mergeJunkManifest` 才写入 Manifest |
 | 资源 Overlay | 编译期 source set 改写图片 metadata、可选 XML 注释（打包前） |
 | 资源表混淆 | 产物打包后改写 APK/AAB 内 `resources.arsc` 与 res 路径；`style`/`styleable` 改名，`attr` 名默认保留（`obfuscateAttrNames=false`，可显式打开） |
-| Component 改类名 | 将四大组件完整类名映射为随机短名（如 `SplashActivity` → `e3.gj1`），改写 DEX / Manifest |
+| Component 改类名 | 将四大组件完整类名映射为随机短名（如 `SplashActivity` → `a.b.c`），改写 DEX / Manifest |
 | View 改类名 | 替换 layout 中自定义 View 的完整类名 |
 | 字符串加密 | class 文件阶段（R8 之前）ASM 改写：`LDC` 字符串 → ChaCha20 密文 + `Fog.d(...)` 解密；`static final String` 走 ConstantValue 通道；工程包内；128-bit 主密钥默认每次构建随机、`stringEncrypt.key` 可固定；每类一份 key，主密钥不进 dex；per-site 可选；dex 拆分交给 R8 |
 | DEX nop 扰动（已移除） | 1.7.0 移除了 1.6 的 `dexPerturb` nop 注入实现；deprecated 的 `enabled`/`intensity` 仅为兼容保留，设置时告警且不改变产物；请改用 `dexControlFlow` |
@@ -266,7 +266,7 @@ molt {
 R8 完成后改类名（见 [术语说明](#术语说明)）。组件表示例：
 
 ```
-com.example.app.SplashActivity       →  e3.gj1
+com.example.app.SplashActivity       →  a.b.c
 ```
 
 类名 simple name **也会变**，不是「只换包名」。两子块默认均为 `enabled = true`，可按 variant 关闭。
