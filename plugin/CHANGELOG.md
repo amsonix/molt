@@ -240,7 +240,7 @@
 ### 文档
 
 - 新增 `JAR-DESIGN.md` / `.zh-CN.md`、`docs/releases/1.5.0.md`；
-  `COMPETITIVE-ANALYSIS.zh-CN.md` 补字符串加密切入点竞品调研（class 层 vs post-R8 dex）。
+  `docs/RESEARCH.md` 补字符串加密切入点竞品调研（class 层 vs post-R8 dex；现合并至 §8.5）。
 - `COMPATIBILITY.md` / `.zh-CN.md` 说清 JDK 边界：下限 17 是插件硬约束，上限由 Gradle 版本决定。
 
 ## 1.4.0

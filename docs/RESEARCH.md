@@ -514,9 +514,9 @@ gate three states + report + evidence reuse (`leakGate`), retrace task, per-site
 
 ---
 
-## 8. Competitor research (2026-12): CFF and string key protection
+## 8. Competitor research and capability positioning
 
-> This section is a summary of the conclusions of two English competitor reports (the original files were merged and deleted; item-by-item sources in §11).
+> This section consolidates the CFF/key deep-dives, capability positioning, the 2026-12-16 capability refresh, and the entry-point investigation (the previously separate reports are folded in; sources are in §11). Update this section in place instead of creating dated snapshot files.
 > P = primary (docs/source/AOSP/paper original), S = secondary (independent analysis).
 > All are desk research on docs/source/papers; no commercial tools were run, and no independent benchmark of current versions was performed.
 
@@ -546,8 +546,10 @@ and proposed type separation (abstract only available); CaDeCFF is a **binary** 
 DexGuard's opaque predicates, not flattening.
 
 **For molt**: `v11` is the expected consequence of a shared dispatcher, not an oversight in some guard; narrow/wide/reference kind guards
-cannot cover class-hierarchy merging. Class-level CFF is the production path supported by commercial evidence; DEX-level flatten remains an internal opt-in,
-and reopening it first requires a "measurable reason" (demonstrating R8 breaking class-level CFF, or an explicit post-R8 requirement).
+cannot cover class-hierarchy merging. Class-level CFF is the production path supported by commercial evidence.
+**1.7.0 update:** DEX-level flatten is now an opt-in path in molt (`dexControlFlow { enabled; flatten }`),
+following D1–D3M validation; design and limits are in [DEX-FLATTEN](design/DEX-FLATTEN.md). The observation
+about public commercial evidence is unchanged.
 
 ### 8.2 Key protection for string encryption
 
@@ -586,15 +588,200 @@ real device `fogbench=3105ns`).
 per-site is only worth it for a few high-value strings); (3) native only when the threat model escalates (DexProtector does not stop hooking either);
 (4) do not treat white-box as a string-protection target; if done at all, do it as a separate "cryptographic key protection" feature.
 
-### 8.3 Uncertainty
+### 8.3 Competitive tiers and capability positioning
 
-- There is no public information on the current internal implementation of closed-source products such as DexGuard / DexProtector / LIAPP (KDF, key length, native involvement,
-  whether WBC is integrated); the 2018–2023 analyses are of specific version samples, not product documentation.
-- No evidence was found of commercial tools doing post-R8 DEX flattening — "no evidence" does not mean "does not exist".
+Capability comparison is meaningful only within a layer. Molt is an L2 build-time transformer;
+it is not a runtime protection product. Products are grouped by where protection happens:
+
+| Layer | Examples | Essence |
+|---|---|---|
+| **L3 runtime protection** | DexGuard (commercial), fourth-generation domestic packers | VMP / native protection / RASP / anti-debugging / anti-tampering; runtime adversarial defense |
+| **L2 build-time deep obfuscation** | **molt**, the static pipeline of DexGuard | build-time rewriting of DEX/class/resources; the artifact is the defense and there is no runtime dependency |
+| **L1 single-dimension resource tools** | AndResGuard, AabResGuard | resource names/arsc only, no code |
+| **Baseline** | R8 (bundled with AGP) | shrink + renaming; the foundation |
+
+Molt is in L2 and is one of the broader open-source implementations in that layer. It does not
+participate in L3; that is deliberate (see "Explicitly not planned" in [ROADMAP](ROADMAP.md)), not a
+hidden capability gap. Build-time and cold-start overhead are measured separately; recent runs show
+no consistent regression (see [PERFORMANCE](PERFORMANCE.md)).
+
+**Capability matrix.** Legend: ● explicit official capability; ◐ partial/limited or constrained by
+configuration; ○ not offered or outside the product's positioning; ? not confirmed from official
+material. The external columns are the 2026-12-16 official-source snapshot (sources in §11); the
+molt column is updated to 1.7.0.
+
+| Dimension | molt 1.7.0 | DexGuard | Codename One Hardening | StringFogPro | AndResGuard | AabResGuard | Obfuscapk | R8 |
+|---|---|---|---|---|---|---|---|---|
+| Class/method/field renaming | ● | ● | ● | ○ | ○ | ○ | ◐ | ● (baseline) |
+| Component / View / Kotlin Metadata renaming | ● | ? | ? | ○ | ○ | ○ | ? | ○ |
+| Resource names / arsc / styleable / style | ● APK+AAB | ● resource names/files/XML attributes | ? | ○ | ● APK | ● AAB (archived) | ◐ | ◐ resource shrink |
+| String encryption | ● class-level, ChaCha20, per-class key, optional per-site, ConstantValue | ● data encryption / strings | ● | ● class-level AES/XOR/custom, ConstantValue, per-string key | ○ | ○ | ◐ | ○ |
+| assets / res-raw encryption | ● assets + res/raw (limits below) | ● asset/resource/native encryption | ○ | ○ | ○ | ○ | ? | ○ |
+| Control flow / CFF | ◐ class-level CFF production; DEX flatten opt-in, 91.6k methods in the current real full-feature run, default cap 500 | ● control flow / code virtualization | ● control-flow transforms | ○ | ○ | ○ | ? | ○ |
+| VMP / code virtualization | ○ | ● | ○ | ○ | ○ | ○ | ? | ○ |
+| RASP / anti-debugging / anti-tampering | ○ | ● | ○ | ○ | ○ | ○ | ? | ○ |
+| native `.so` protection | ○ | ● (NDK add-on) | ○ | ○ | ○ | ○ | ? | ○ |
+| Artifact channels | APK/AAB/AAR/JAR | APK/AAB (AAR/JAR not confirmed here) | cross-platform app outputs | APK/AAR | APK | AAB | APK | APK/AAB |
+| Engineering / AGP compatibility | ● 8.0.2–9.3.1 matrix, Baseline/Crashlytics, real-project checks | ● commercial toolchain | ● enterprise framework | ◐ string plugin | ◐ community fork | ○ archived | ○ | ● official |
+| Verifiability / public test evidence | ● unit/TestKit, artifact assertions, device runs, matrix, real-project validation | ○ closed, limited public detail | ? | ◐ README claims 24/24 | ○ | ○ | ○ | ● official tests |
+| Maintenance / license | active, Apache-2.0 | commercial, paid support | enterprise framework | active, open source | community fork active; upstream old | archived | archived | official |
+
+**Capability changes since 1.5.0**
+
+| Dimension | 1.5.0 or earlier | Now (1.6.0/1.7.0) | Effect on the gap |
+|---|---|---|---|
+| String-key location | **in the ciphertext prefix** (copying it decrypts; strength 0) | 128-bit master key + per-class derived key (master key not in dex); ChaCha20 + stream diffusion; optional per-site key | from "far weaker than any competitor" to on par with StringFog; still weaker than DexGuard white-box |
+| Same plaintext → same ciphertext | yes | same layer/class yields the same ciphertext (deduplication within class); across classes the per-class key differs; per-site sites differ | cross-class/site differentiation improved; frequency analysis within a class remains visible |
+| Decryptor entries | single `d()` | **four entries (`d0..d3`) by default**, configurable; JAR follows; rotation only reduces single-entry hooking, it does not split the secret | improved, but not white-box; hooking one entry reaches about 36% of the deduplicated sample plaintext |
+| CFF method cap | 120 instructions / 12 blocks | **1000 / 100** | old values caused nearly every real business method to be skipped; this was the main part of the gap |
+| CFF class coverage | internal names had to be listed | **empty `includeClasses` uses `projectPackagePrefixes`** | sample: 5 explicit methods / 77 automatic methods (after junk exclusion, 5 methods out of 30 candidates) |
+| CFF loop methods | skipped by default | processed by default, with a warning | business methods almost always have loops; the old default made coverage approach zero |
+| DEX-level flattening | none | 1.7.0 opt-in path, real full-feature 91,579 methods, conservative admission; see [DEX-FLATTEN](design/DEX-FLATTEN.md) | closes the class-vs-post-R8 gap where enabled, but it is not on by default and still skips many shapes |
+
+**Honest conclusion**
+
+- String encryption is now on par with open-source products in the same track (per-class key +
+  ChaCha20 + ConstantValue + optional per-site), but still clearly weaker than DexGuard's white-box
+  approach; per-site is off by default and resistance to dynamic analysis is limited.
+- Much of the control-flow gap came from old defaults rather than missing capability. After those
+  defaults were fixed, class-level CFF became usable; 1.7.0 additionally exposes DEX-level flatten as
+  an opt-in path with conservative admission, not a guarantee for every method.
+- The fundamental difference from commercial L3 (DexGuard and domestic hardening) is unchanged:
+  VMP, native protection and RASP are still out of scope.
+
+**Why verifiability is the real differentiator.** Most competitors are black boxes: it is hard to
+know whether disabling a switch changes the artifact, whether it introduces a VerifyError, or whether
+it keeps working across AGP versions. Molt turns each capability into a falsifiable assertion:
+
+- the current unit/TestKit suite is 528 tests (0 failures, 16 skipped at the 2026-12-17 snapshot), plus
+  artifact assertions, device runs, the AGP matrix and real-project checks;
+- each new capability has a negative assertion: switching it off must restore the baseline, otherwise
+  it is not considered delivered;
+- deterministic DEX output (SHA-256) and cross-AGP runs make regressions visible.
+
+This addresses "can the obfuscator be trusted?", which is the one place where molt has a clear lead
+over closed commercial products; it is also usually missing from open-source competitors such as
+AndResGuard and Obfuscapk.
+
+**Boundaries.** If the requirement is resistance against professional reverse engineering, dynamic
+instrumentation, Frida, or repackaging detection, molt is not that layer; DexGuard or domestic L3
+hardening is. That is not "not implemented yet" but an explicit ROADMAP decision:
+
+- VMP: person-years of investment and a commercial moat;
+- `.so` encryption plus runtime decryption: third-party SDK load paths are not controllable, and Play
+  review risk exists;
+- transparent AssetManager hooking: the three Android generations differ in entry offsets,
+  ART Mainline from 12+ makes device behavior unpredictable, and it is a policy grey area with
+  unrecoverable native crashes.
+
+Molt's value proposition is **free, build-time, verifiable, engineering-friendly**; it should not be
+compared with VMP on "who is stronger".
+
+### 8.4 External capability refresh (2026-12-16)
+
+> This subsection keeps the 2026-12-16 official-source refresh. Product capabilities can change;
+> the sources are listed in §11. The current molt delivery status is in the 1.7.0 release notes.
+
+| Product | Official status on 2026-12-16 | Key capabilities (official wording) |
+|---|---|---|
+| **DexGuard** | commercial product, continuously released | official pages list data encryption, control-flow obfuscation, code virtualization and name obfuscation; the discovery page adds reflection/virtualization and RASP checks (emulator/root/certificate/hook detection). Official material also describes resource-name, resource-file, asset, XML-attribute and native-library protection; app bundles supported since 8.3, improved in 9.1 |
+| **AndResGuard** | the original WeChat project is old; the active implementation is the community fork `lalakii/AndResGuard` | APK resource obfuscation; the fork's 2.0.4 (2026-09-24) supports Gradle 8.14.5 / AGP 8.13.2 and v3/v4 signing. AAB is not its primary use |
+| **AabResGuard** | **archived** (2025-04-08) | AAB resource obfuscation and size reduction; read-only; no class/string/CFF capability |
+| **Obfuscapk** | **archived** (2024-07-27) | research-oriented black-box Android APK obfuscator; not an AAB or modern AGP solution |
+| **StringFogPro** | active (README updated 2026-11) | class-level ASM string-literal encryption; APK/AAR, Java/Kotlin, AES/XOR/custom algorithms, ConstantValue path, per-string key, package filters; README claims 24/24 tests. It is not a resource/CFF suite |
+| **Codename One Hardening** | Codename One enterprise layer; documentation maintained | official docs describe class/member renaming, string encryption and control-flow transforms before the cross-platform build. It is not an Android resource/four-channel tool |
+| **R8** | Google/AGP built-in, active | shrink, optimize, class/member renaming, resource shrinking; not resource-name/string/asset encryption or CFF |
+
+**Evidence from the 1.6.0-era full-feature validation.** On 2026-12-16, all opt-in capabilities were
+enabled on a real multi-module project (APK and AAB; Pixel 4 / Android 13 and OnePlus / Android 16):
+
+- CFF: 500 methods flattened (5043 candidates; the default cap was reached); 28 loop-bearing methods.
+- per-site: 9 call sites; `obfuscateAttrNames`: 2231 attrs renamed.
+- Junk Activity: 5 generated and merged into the Manifest.
+- String self-check: 141 residual strings among 6499 encrypted plaintext entries; 3 ConstantValue
+  entries still in `static_values` (default `warn`).
+- Dynamic `getIdentifier`: 57 resource names scanned, 36 kept, 21 unresolved and typed.
+- res/raw: 1 file encrypted; one `openRawResource(int, TypedValue)` call site was still not rewritten.
+- Crashlytics merged-mapping upload wiring and Baseline Profile `.prof/.profm` synchronization were
+  both confirmed.
+- APK and AAB both started on devices; the AAB universal APK started on the Pixel 4; no
+  FATAL/VerifyError. The boundaries above still required business-path checks.
+
+This shows that molt's verifiability is not marketing talk, and also that molt is not yet a
+"white-box" product whose every runtime path has been proven safe. **Since this snapshot, 1.7.0 has
+closed the strict string gate (P0-1), dynamic lookup and typed raw (P0-2), and the CFF budget
+(P0-3);** the release notes are the current record, and the remaining limits are listed there.
+
+**How to choose**
+
+| Requirement | More suitable tool |
+|---|---|
+| Runtime defense against professional reverse engineering, Frida/dynamic debugging, repackaging, VMP/native/RASP | DexGuard or domestic L3 hardening |
+| Unified Android APK/AAB/AAR/JAR build-time obfuscation with resources, strings, assets, control flow and verification in one place | **molt** |
+| String encryption only, with class-level AES/ConstantValue | StringFogPro |
+| Cross-platform unified renaming/strings/control flow | Codename One Hardening (evaluate its commercial/enterprise offering) |
+| APK resource obfuscation only | AndResGuard community fork (note upstream maintenance risk) |
+| New AAB resource obfuscation | AabResGuard is not recommended for new projects (archived) |
+| Research or historical samples | Obfuscapk is archived and not for production |
+
+**Recommendations from that review**
+
+1. **Positioning:** emphasize "L2 coverage + engineering + verifiability", not "stronger than
+   DexGuard" or "dynamic protection".
+2. **Technical priorities at the time:** global CFF coverage/default cap, dynamic resource lookup and
+   TypedValue raw reads, string self-check residuals, full-flavor/business-path validation. 1.7.0
+   addressed several of these; current open items are in the release notes.
+3. **Still not doing:** VMP, native runtime protection, RASP, anti-debugging. These are product
+   boundaries, not hidden defects.
+4. **Support risk:** commercial products come with support contracts; molt is Apache-2.0 community
+   software. A commercial release must assign maintainers and upgrade responsibility internally.
+
+### 8.5 String-encryption entry-point investigation (historical)
+
+In December 2026 a real project (AGP 9.3.1 / Gradle 9.5, seven dex after R8, some dex at 65535/65536
+method ids) failed during full string-encryption integration: `InstructionWriter.writeUshort` threw
+`Unsigned short value out of range: 65536`. R8 allows method_ids to reach 65535; molt's post-R8 stage
+added a decryptor reference and pushed an already-full dex over the 16-bit method-index limit. DEX
+has no jumbo method-index instruction, so the problem cannot be patched at the dex stage.
+
+Most public and commercial implementations avoid this by encrypting string literals at the
+class/R8-pre stage, so the decryptor call is included when R8 calculates dex splitting: StringFog and
+StringFogPro use class-level ASM; Codename One uses class-level ASM and skips oversized literals;
+DexGuard historically runs inside the class/R8 pipeline and advises limiting encryption scope when
+limits are hit; patents CN114741715A / CN111400736A describe class-level Transform API interception.
+At the time molt was the only one working post-R8 — hence the failure.
+
+**Resolution.** Class-level encryption is the correct architecture. On 2026-12-09 the app-channel
+string encryption moved to the class layer (ASM, `Scope.ALL`); R8 now accounts for the added decrypt
+calls during dex splitting, and post-R8 string encryption was disabled. The 1.6.0 key model and
+ConstantValue path, and the 1.7.0 strict leak gate, were built on that class-level implementation.
+See §3 and §6 in this document.
+
+**Related runtime-name-lookup finding.** Resource-name obfuscation conflicts with libraries that
+look resources up by name at runtime. In one real project a third-party debug-panel library called
+`getIdentifier`, and after resource renaming `getString(0)` threw `Resources$NotFoundException`; the
+panel could not open. This is an inherent cost of resource renaming, not a bug; the standard fix is
+to keep the affected resources in `keep.xml` (molt's `keepXmlFiles`). 1.6.0 P0-1 added automatic
+scanning of `getIdentifier` constants for APK/AAB; libraries needing stronger guarantees can still
+declare `keep.xml`.
+
+### 8.6 Uncertainty and unverified claims
+
+- There is no public information about the current internal implementation of closed-source products
+  such as DexGuard / DexProtector / LIAPP (KDF, key length, native involvement, whether WBC is
+  integrated); the 2018–2023 analyses examined specific version samples, not product documentation.
+- No evidence was found of commercial tools doing post-R8 DEX flattening — "no evidence" does not
+  mean "does not exist".
 - DexCfgObfuscator's type analysis is dexlib2's, with no ART-side verification or coverage data;
-  BlackObfuscator's coverage/stability statistics are also absent.
-- These conclusions come from desk research on docs/source/papers: no commercial tool was run, and no independent benchmark of current versions was performed.
+  BlackObfuscator's coverage and stability statistics are also absent.
+- These conclusions come from desk research on documentation/source/papers: no commercial tool was
+  run, and no independent benchmark of current versions was performed.
 - Most public technical details predate 2024; current versions may differ.
+- DexGuard's current version, pricing, AAR/JAR support and internal implementation were not
+  independently verified here; AndResGuard's upstream history was not separately confirmed; the
+  StringFogPro JAR support and test evidence rely on its README; Codename One's control-flow strength
+  and Android resource coverage are not described by official material; there is no same-app,
+  same-build, same-device benchmark against any competitor.
 
 ## 9. Conclusions and disposition of the first-round research (2026-12-11)
 
@@ -851,6 +1038,15 @@ and `tools/agp-compat.sh` reports R6 for AGP 9.1+. No silent skip or downgrade w
 - apk-obfuscation-triage.sh — https://github.com/harshdhamaniya/android-security-handbook/blob/main/40-Obfuscation/scripts/apk-obfuscation-triage.sh
 - Moser 2007 3SAT opaque constants — https://www.aspire-fp7.eu/sites/default/files/D2.08-ASPIRE-Offline-Code-Protection-Report.pdf
 - Volcano Engine article — https://www.volcengine.com/article/3398424
+
+**Competitive-refresh sources folded into §8.3/§8.4 (2026-12-16)**
+- Discover DexGuard — https://www.guardsquare.com/discover-dexguard
+- Guardsquare Android/iOS updates (app-bundle support) — https://www.guardsquare.com/blog/guardsquare-announces-updates-to-android-and-ios-mobile-app-security-solutions
+- DexGuard 8.7 / NDK Add-on 4.0 — https://www.guardsquare.com/blog/dexguard-87-and-ndk-addon-40-released
+- DexGuard datasheet — https://www.entrust.cn/sites/default/files/documentation/datasheets/iam-dexguard-ds.pdf
+- AabResGuard (archived) — https://github.com/bytedance/AabResGuard
+- Codename One App Hardening product note — https://beta.codenameone.com/blog/app-hardening-cross-platform/
+- DexGuard method-index overflow discussion — https://stackoverflow.com/questions/40217563
 
 ---
 
