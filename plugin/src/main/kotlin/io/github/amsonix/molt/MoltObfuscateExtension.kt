@@ -564,9 +564,29 @@ abstract class CffExtension @Inject constructor(
     val skipLoops: Property<Boolean> =
         project.objects.property(Boolean::class.java).convention(false)
 
-    /** 全工程最多平坦化多少个方法；0 表示不限制。 */
+    /**
+     * 全工程最多平坦化多少个方法；0 表示不限制。
+     *
+     * 达到上限时按 [priorityClasses] → [priorityPackages] → 含循环的非生成业务类 → 顶层业务类 →
+     * 嵌套/合成类 → 生成类（R / BuildConfig / Compose / Hilt / Databinding）的顺序截断，
+     * 同组内按类名排序；不再依赖输入 jar 的遍历顺序。
+     */
     val maxFlattenedMethods: Property<Int> =
         project.objects.property(Int::class.java).convention(500)
+
+    /**
+     * 优先平坦化的类（内部名 `com/example/Foo`；也接受点分写法）。
+     * 不影响是否包含，只影响 `maxFlattenedMethods` 上限下的处理顺序。
+     */
+    val priorityClasses: ListProperty<String> =
+        project.objects.listProperty(String::class.java).convention(emptyList())
+
+    /**
+     * 优先平坦化的包（内部写法 `com/example/home/` 或点分 `com.example.home`）。
+     * 泛化于类名匹配，同样只影响上限下的顺序。
+     */
+    val priorityPackages: ListProperty<String> =
+        project.objects.listProperty(String::class.java).convention(emptyList())
 }
 
 @Deprecated("dexPerturb 的实现已在 1.7.0 移除；请改用 dexControlFlow。")

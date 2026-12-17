@@ -145,8 +145,20 @@ monitor、JSR/RET 与超限方法。局部变量在入口按 ASM Analyzer 推断
 
 **覆盖哪些类**：`includeClasses` 非空时只处理这些内部名（精确匹配）。**留空时**回退到
 `projectPackagePrefixes` 作为包前缀（`com/example/app/`），真实工程因此不必逐个列举业务类。
-前缀匹配遵守 `/` 边界，且会排除插件自己生成的 junk 包（`{applicationId}.shell.junk/`）——
-平坦化垃圾代码零收益，只白耗构建时间。
+前缀匹配遵守 `/` 边界，且会排除插件自己生成的包（`{applicationId}.shell.junk/`、
+`.shell.fog/`、`.shell.fogassets/`）——平坦化垃圾代码或加解密 helper 零收益，只白耗构建时间。
+
+**方法预算与选择顺序**：`maxFlattenedMethods` 限制的是平坦化的**方法数**，不是类数。达到上限后，
+后续候选计为 `因上限未尝试`（`skippedBudget`），日志里的 `候选` 包含这部分。类处理顺序固定为：
+`priorityClasses`（列表顺序）→ `priorityPackages`（列表顺序）→ 含循环的非生成类 → 顶层非生成类 →
+嵌套/合成类 → 生成类（`R`、`BuildConfig`、`ComposableSingletons`、Hilt/Databinding/合成类等），最后按类名排序。
+是否含循环由一次低成本预扫描判断，让控制流密集的业务类排在简单 accessor/DTO 之前。
+生成类只降权、不排除。这替代了旧的输入 jar 顺序，让截断可预期、可配置；需要优先处理哪些业务包时
+用 `priorityPackages` 明确指定。构建日志同时打印类选择分档统计（`CFF 类选择顺序 ... loop-bearing=...`）
+和方法级的候选/跳过原因。同一个局部变量槽在不同位置承载不同种类类型的方法会在平坦化前跳过，
+计入 `局部类型冲突`：扁平化后的 dispatcher 会让原本类型流分离的块互相可达。真正进入平坦化的方法
+还会用 ASM `BasicVerifier` 校验；若判定类型/栈数据无效，则恢复原方法并计入 `帧校验失败`，不输出
+损坏的栈帧——这两道保护都是在 1.7.0 真实工程构建暴露 R8 拒绝栈映射后加入的，没有新增 keep 规则。
 
 **关于 keep 规则**：显式模式下插件为每个列出的类生成 `-keep,allowobfuscation`。自动模式下
 具体类集合只有任务执行期才知道，因此不生成精确 keep，R8 可能内联掉部分状态机
@@ -160,7 +172,9 @@ monitor、JSR/RET 与超限方法。局部变量在入口按 ASM Analyzer 推断
 | `maxInstructions` | `Int` | `1000` | 超过该指令数则跳过（1.6.0 前为 120，几乎跳过全部真实业务方法） |
 | `maxBlocks` | `Int` | `100` | 超过该基本块数则跳过（1.6.0 前为 12） |
 | `skipLoops` | `Boolean` | `false` | **1.6.0 起默认值由 `true` 改为 `false`。** 业务方法几乎都有循环，跳过它们等于让 CFF 在真实工程上趋近于没开。代价：循环体每轮都要穿过 dispatcher。若无法接受该开销，设回 `true` 或用 `excludeMethods` |
-| `maxFlattenedMethods` | `Int` | `500` | 每次构建最多平坦化的方法数；超出部分跳过并告警 |
+| `maxFlattenedMethods` | `Int` | `500` | 每次构建最多平坦化的方法数；达到上限会记录未尝试候选数，并按类选择顺序截断 |
+| `priorityClasses` | `List<String>` | 空 | 优先处理的类（内部名，也接受点分）；只影响方法上限下的顺序 |
+| `priorityPackages` | `List<String>` | 空 | 优先处理的包（内部 `com/example/home/` 或点分 `com.example.home`）；只影响方法上限下的顺序 |
 
 ## 构建期扫描（无开关）
 

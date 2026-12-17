@@ -11,6 +11,18 @@ class MoltObfuscateDefaultsTest {
     }
 
     @Test
+    fun cffAutoExcludedPackages_coversPluginGeneratedPackages() {
+        assertEquals(
+            listOf(
+                "com/myapp/shell/junk/",
+                "com/myapp/shell/fog/",
+                "com/myapp/shell/fogassets/",
+            ),
+            MoltObfuscateDefaults.cffAutoExcludedPackages("com.myapp"),
+        )
+    }
+
+    @Test
     fun projectPackagePrefixes_normalizesTrailingDot() {
         assertEquals(listOf("com.myapp."), MoltObfuscateDefaults.projectPackagePrefixes("com.myapp"))
     }

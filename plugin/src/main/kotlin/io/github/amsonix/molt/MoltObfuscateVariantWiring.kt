@@ -161,17 +161,15 @@ internal object MoltObfuscateVariantWiring {
                         }
                     },
                 )
-                // 自动覆盖会扫进 molt 自己生成的 junk 包；平坦化垃圾代码零收益，
-                // 白耗构建时间与 dex 体积，必须排除。
+                // 自动覆盖会扫进 molt 自己生成的 junk / fog / fogassets 包；平坦化垃圾
+                // 代码或加解密 helper 零收益，还会白耗预算与构建时间，必须排除。
                 excludePackages.set(
                     extension.cff.includeClasses.map { explicit ->
                         if (explicit.isNotEmpty()) {
                             emptyList()
                         } else {
                             io.github.amsonix.molt.internal.util.MoltObfuscateDefaults
-                                .junkPackagePrefix(variantIdentity)
-                                .replace('.', '/')
-                                .let { listOf("$it/") }
+                                .cffAutoExcludedPackages(variantIdentity)
                         }
                     },
                 )
@@ -180,6 +178,8 @@ internal object MoltObfuscateVariantWiring {
                 maxBlocks.set(extension.cff.maxBlocks)
                 skipLoops.set(extension.cff.skipLoops)
                 maxFlattenedMethods.set(extension.cff.maxFlattenedMethods)
+                priorityClasses.set(extension.cff.priorityClasses)
+                priorityPackages.set(extension.cff.priorityPackages)
                 flattenedClassesFile.set(
                     project.layout.buildDirectory.file("intermediates/molt-cff/$variantName/flattened-classes.txt"),
                 )

@@ -19,13 +19,17 @@ import org.objectweb.asm.tree.TableSwitchInsnNode
 import org.objectweb.asm.tree.VarInsnNode
 import org.objectweb.asm.tree.analysis.Analyzer
 import org.objectweb.asm.tree.analysis.BasicInterpreter
+import org.objectweb.asm.tree.analysis.BasicVerifier
+import org.objectweb.asm.tree.analysis.AnalyzerException
 import org.objectweb.asm.tree.analysis.BasicValue
 
 /**
  * ASM 层的块级控制流平坦化（P3 的正确实现层：class 文件，有完整栈图与局部变量槽）。
  *
- * 只处理 **显式 include 的类**，且跳过：构造器、try/catch、switch、monitor、JSR/RET、
- * 指令数超过 120 或基本块超过 12 的方法。做法：
+ * 处理 [transform] 中 includeClasses / includePackages 命中的类，且跳过构造器、
+ * try/catch、switch、monitor、JSR/RET、超过 maxInstructions（默认 1000）或
+ * maxBlocks（默认 100）的方法。方法预算不超过 maxMethods；达到预算的剩余候选记为
+ * [Result.skippedBudget]。做法：
  *
  * ```
  * state = 0
@@ -50,6 +54,7 @@ internal object CffClassTransformer {
         val bytes: ByteArray,
         val methods: Int,
         val loopMethods: List<String> = emptyList(),
+        /** 非构造器候选数；包含因 maxFlattenedMethods 未尝试的 [skippedBudget]。 */
         val candidates: Int = 0,
         val skippedLoops: Int = 0,
         val skippedOther: Int = 0,
@@ -58,6 +63,12 @@ internal object CffClassTransformer {
         val skippedAnalysis: Int = 0,
         val skippedTooManyBlocks: Int = 0,
         val skippedStack: Int = 0,
+        /** 达到 maxFlattenedMethods 后没有尝试的方法；已计入 [candidates]。 */
+        val skippedBudget: Int = 0,
+        /** 平坦化后未通过 ASM 类型校验、已回退为原方法的方法数。 */
+        val skippedVerification: Int = 0,
+        /** 同一局部变量槽在方法不同位置承载了不同种类类型；扁平化会破坏类型流。 */
+        val skippedLocalTypes: Int = 0,
     )
 
     fun transform(
@@ -75,8 +86,9 @@ internal object CffClassTransformer {
         val reader = ClassReader(classBytes)
         val node = ClassNode()
         reader.accept(node, ClassReader.SKIP_FRAMES)
-        if (excludePackages.any { matchesPackage(node.name, it) }) return Result(classBytes, 0)
-        if (!isIncluded(node.name, includeClasses, includePackages)) return Result(classBytes, 0)
+        if (!isTargetClass(node.name, includeClasses, includePackages, excludePackages)) {
+            return Result(classBytes, 0)
+        }
 
         var count = 0
         var candidates = 0
@@ -87,38 +99,81 @@ internal object CffClassTransformer {
         var skippedAnalysis = 0
         var skippedTooManyBlocks = 0
         var skippedStack = 0
+        var skippedBudget = 0
+        var skippedVerification = 0
+        var skippedLocalTypes = 0
         val loopMethods = mutableListOf<String>()
-        node.methods.forEach { method ->
-            if (count >= maxMethods) return@forEach
-            if (method.name == "<init>" || method.name == "<clinit>") return@forEach
+        var originalNode: ClassNode? = null
+        fun restoreOriginalMethod(index: Int, method: MethodNode) {
+            val original = originalNode ?: ClassNode().also {
+                ClassReader(classBytes).accept(it, ClassReader.SKIP_FRAMES)
+                originalNode = it
+            }
+            val replacement = original.methods.getOrNull(index)?.takeIf {
+                it.name == method.name && it.desc == method.desc
+            } ?: original.methods.firstOrNull { it.name == method.name && it.desc == method.desc }
+            if (replacement != null) node.methods[index] = replacement
+        }
+        node.methods.forEachIndexed { index, method ->
+            if (method.name == "<init>" || method.name == "<clinit>") return@forEachIndexed
             candidates++
+            if (count >= maxMethods) {
+                skippedBudget++
+                return@forEachIndexed
+            }
             val key = "${node.name}#${method.name}"
             if (excludeMethods.any { it.containsMatchIn(key) }) {
                 skippedOther++
-                return@forEach
+                return@forEachIndexed
             }
             // 必须在 flatten 前判断：ASM `InsnList.toArray()` 对刚重建的列表会越界。
             when (classifySkip(method, maxInstructions, maxBlocks)) {
-                "unsupported" -> { skippedUnsupported++; return@forEach }
-                "tooLarge" -> { skippedTooLarge++; return@forEach }
-                "analysis" -> { skippedAnalysis++; return@forEach }
-                "blocks" -> { skippedTooManyBlocks++; return@forEach }
-                "stack" -> { skippedStack++; return@forEach }
+                "unsupported" -> { skippedUnsupported++; return@forEachIndexed }
+                "tooLarge" -> { skippedTooLarge++; return@forEachIndexed }
+                "analysis" -> { skippedAnalysis++; return@forEachIndexed }
+                "blocks" -> { skippedTooManyBlocks++; return@forEachIndexed }
+                "stack" -> { skippedStack++; return@forEachIndexed }
+                "locals" -> { skippedLocalTypes++; return@forEachIndexed }
                 else -> Unit
             }
             val loop = hasBackwardJump(method)
             if (skipLoops && loop) {
                 skippedLoops++
-                return@forEach
+                return@forEachIndexed
             }
             if (flatten(method, maxInstructions, maxBlocks)) {
+                // The dispatcher makes blocks that were originally sequential reachable in
+                // arbitrary order. A local slot reused with different types can therefore
+                // become verifier-invalid (real project exposed an R8 rejection). Verify the
+                // flattened method and fall back to the original method instead of emitting it.
+                if (!verifyFlattened(node.name, method)) {
+                    skippedVerification++
+                    restoreOriginalMethod(index, method)
+                    return@forEachIndexed
+                }
                 count++
                 if (loop) loopMethods += key
             } else {
                 skippedOther++
             }
         }
-        if (count == 0) return Result(classBytes, 0, candidates = candidates, skippedLoops = skippedLoops, skippedOther = skippedOther, skippedUnsupported = skippedUnsupported, skippedTooLarge = skippedTooLarge, skippedAnalysis = skippedAnalysis, skippedTooManyBlocks = skippedTooManyBlocks, skippedStack = skippedStack)
+        if (count == 0) {
+            return Result(
+                bytes = classBytes,
+                methods = 0,
+                candidates = candidates,
+                skippedLoops = skippedLoops,
+                skippedOther = skippedOther,
+                skippedUnsupported = skippedUnsupported,
+                skippedTooLarge = skippedTooLarge,
+                skippedAnalysis = skippedAnalysis,
+                skippedTooManyBlocks = skippedTooManyBlocks,
+                skippedStack = skippedStack,
+                skippedBudget = skippedBudget,
+                skippedVerification = skippedVerification,
+                skippedLocalTypes = skippedLocalTypes,
+            )
+        }
 
         val writer = object : ClassWriter(COMPUTE_FRAMES) {
             override fun getCommonSuperClass(type1: String, type2: String): String =
@@ -130,7 +185,86 @@ internal object CffClassTransformer {
         }
         node.accept(writer)
         flattenedClasses?.add(node.name)
-        return Result(writer.toByteArray(), count, loopMethods, candidates, skippedLoops, skippedOther, skippedUnsupported, skippedTooLarge, skippedAnalysis)
+        return Result(
+            bytes = writer.toByteArray(),
+            methods = count,
+            loopMethods = loopMethods,
+            candidates = candidates,
+            skippedLoops = skippedLoops,
+            skippedOther = skippedOther,
+            skippedUnsupported = skippedUnsupported,
+            skippedTooLarge = skippedTooLarge,
+            skippedAnalysis = skippedAnalysis,
+            skippedTooManyBlocks = skippedTooManyBlocks,
+            skippedStack = skippedStack,
+            skippedBudget = skippedBudget,
+            skippedVerification = skippedVerification,
+            skippedLocalTypes = skippedLocalTypes,
+        )
+    }
+
+    private fun verifyFlattened(owner: String, method: MethodNode): Boolean {
+        // ClassWriter(COMPUTE_FRAMES) will compute the final maxStack. During verification
+        // raise the temporary bound so the analyzer does not reject the inserted state pushes
+        // merely because the original method's maxStack was smaller.
+        val originalMaxStack = method.maxStack
+        method.maxStack = 0xFFFF
+        return try {
+            Analyzer(BasicVerifier()).analyze(owner, method)
+            true
+        } catch (_: AnalyzerException) {
+            // A real type/stack error in the flattened method; fall back to the original.
+            false
+        } catch (_: Throwable) {
+            // ASM's BasicVerifier can throw internal out-of-bounds errors on otherwise valid
+            // transformed code (observed on an AGP-compiled Java fixture). That is not a type
+            // error; let R8's verifier be the final authority for this method.
+            true
+        } finally {
+            method.maxStack = originalMaxStack
+        }
+    }
+
+    /** Cheap pre-scan used only by the class orderer (no transformation, no verification). */
+    internal fun hasLoopingMethod(classBytes: ByteArray): Boolean {
+        val node = ClassNode()
+        ClassReader(classBytes).accept(node, ClassReader.SKIP_FRAMES)
+        return node.methods.any { method ->
+            method.name != "<init>" && method.name != "<clinit>" && hasBackwardJump(method)
+        }
+    }
+
+    /**
+     * Heuristic used only to *order* class candidates under the method cap, never to exclude.
+     * Generated resource/Hilt/Compose/Databinding classes are processed after hand-written
+     * business classes when `maxFlattenedMethods` is reached.
+     */
+    internal fun isLikelyGeneratedClass(internalName: String): Boolean {
+        val simple = internalName.substringAfterLast('/')
+        return simple == "R" ||
+            simple.startsWith("R$") ||
+            simple == "BuildConfig" ||
+            simple.startsWith("ComposableSingletons") ||
+            simple.contains("\$\$ExternalSynthetic") ||
+            simple.contains("Hilt_") ||
+            simple.contains("_HiltModules") ||
+            simple.endsWith("_Factory") ||
+            simple.endsWith("_MembersInjector") ||
+            simple.endsWith("_GeneratedInjector") ||
+            simple.endsWith("\$DefaultImpls") ||
+            internalName.contains("/databinding/") ||
+            simple.startsWith("DataBinderMapperImpl")
+    }
+
+    /** Keep the transform and task-side ordering on exactly the same inclusion rules. */
+    internal fun isTargetClass(
+        internalName: String,
+        includeClasses: Set<String>,
+        includePackages: Set<String>,
+        excludePackages: Set<String> = emptySet(),
+    ): Boolean {
+        if (excludePackages.any { matchesPackage(internalName, it) }) return false
+        return isIncluded(internalName, includeClasses, includePackages)
     }
 
     /**
@@ -167,7 +301,8 @@ internal object CffClassTransformer {
         // 带局部变量的方法：在入口按类型初始化，保证 dispatcher 目标块里 locals 不是 top。
         // 只初始化类型，不重置运行中的值；后续跳转仍保留真实值。
         val paramSlots = parameterSlots(method)
-        val localTypes = localTypes(method, paramSlots) ?: return false
+        val localTypes = localTypes(method, paramSlots)
+        if (localTypes == null || localTypes.mixedSorts) return false
         // 行号先记下来再移除节点：平坦化会重排指令，行号节点自身的位置不再成立，
         // 但**行号值**必须跟着原指令走——否则线上堆栈还原不到源码行（AGP 默认配置
         // 已让绝大多数方法没有行号，这里再丢就彻底没救了）。
@@ -226,7 +361,7 @@ internal object CffClassTransformer {
             if (dispatchLabels.size == 1 || blockId < splitAt) dispatchLabels[0] else dispatchLabels[1]
         val out = InsnList()
         for (slot in paramSlots until stateA) {
-            val type = localTypes[slot] ?: continue
+            val type = localTypes.types[slot] ?: continue
             when (type.sort) {
                 Type.BOOLEAN, Type.BYTE, Type.CHAR, Type.SHORT, Type.INT -> {
                     out.add(InsnNode(Opcodes.ICONST_0))
@@ -352,7 +487,9 @@ internal object CffClassTransformer {
         if (method.instructions.any { it is TableSwitchInsnNode || it is LookupSwitchInsnNode }) return "unsupported"
         if (method.instructions.any { it.opcode in UNSUPPORTED }) return "unsupported"
         if (method.instructions.size() > maxInstructions) return "tooLarge"
-        if (localTypes(method, parameterSlots(method)) == null) return "analysis"
+        val localTypes = localTypes(method, parameterSlots(method))
+        if (localTypes == null) return "analysis"
+        if (localTypes.mixedSorts) return "locals"
         if (blockCount(method) > maxBlocks) return "blocks"
         // 块边界处栈非空时，插入的 `push(state); istore; goto dispatch` 会破坏栈深一致性，
         // ASM COMPUTE_FRAMES 的 Frame.merge 会崩（真实工程暴露）。这种结构跳过。
@@ -412,17 +549,35 @@ internal object CffClassTransformer {
         }
     }
 
-    private fun localTypes(method: MethodNode, paramSlots: Int): Array<Type?>? {
+    private data class LocalTypeInfo(
+        val types: Array<Type?>,
+        /** True when one slot carried different primitive/reference kinds across frames. */
+        val mixedSorts: Boolean,
+    )
+
+    private fun localTypes(method: MethodNode, paramSlots: Int): LocalTypeInfo? {
         val frames = try {
             Analyzer(BasicInterpreter()).analyze("java/lang/Object", method)
         } catch (_: Throwable) {
             return null
         }
         val types = arrayOfNulls<Type>(method.maxLocals)
+        val sorts = Array(method.maxLocals) { mutableSetOf<Int>() }
         frames.filterNotNull().forEach { frame ->
             for (slot in paramSlots until method.maxLocals) {
                 val value = frame.getLocal(slot)
-                if (value is BasicValue && value.type != null) types[slot] = value.type
+                if (value is BasicValue && value.type != null) {
+                    val type = value.type
+                    types[slot] = type
+                    // Reference kinds are interchangeable for initialization: null works for
+                    // both object and array uses. Mixing int with a reference (or different
+                    // primitive kinds) is what breaks the flattened dispatcher's type flow.
+                    sorts[slot] += if (type.sort == Type.OBJECT || type.sort == Type.ARRAY) {
+                        Type.OBJECT
+                    } else {
+                        type.sort
+                    }
+                }
             }
         }
         // 宽类型只初始化一次（第二个 slot 是占位）。
@@ -430,7 +585,7 @@ internal object CffClassTransformer {
             val type = types[slot] ?: continue
             if (type.size == 2 && slot + 1 < method.maxLocals) types[slot + 1] = null
         }
-        return types
+        return LocalTypeInfo(types, sorts.any { it.size > 1 })
     }
 
     private fun parameterSlots(method: MethodNode): Int {

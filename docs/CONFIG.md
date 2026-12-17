@@ -167,8 +167,27 @@ Off by default.
 **Which classes get flattened**: if `includeClasses` is set, only those internal names (exact match).
 If it is **empty**, the plugin falls back to `projectPackagePrefixes` as package prefixes
 (`com/example/app/`), so a real project does not have to enumerate every business class.
-Prefix matching respects `/` boundaries, and the plugin's own junk package
-(`{applicationId}.shell.junk/`) is excluded — flattening generated junk buys nothing and costs build time.
+Prefix matching respects `/` boundaries, and the plugin's own generated packages
+(`{applicationId}.shell.junk/`, `.shell.fog/`, `.shell.fogassets/`) are excluded — flattening generated
+junk or crypto helpers buys nothing and costs build time.
+
+**Method budget and selection order**: `maxFlattenedMethods` caps flattened **methods**, not classes.
+When the cap is reached, later candidates are counted as `因上限未尝试` (`skippedBudget`) and the
+`候选` count includes them. Class processing order is deterministic: `priorityClasses` (list order),
+`priorityPackages` (list order), loop-bearing non-generated classes, top-level non-generated classes,
+nested/synthetic classes, then generated-like classes (`R`, `BuildConfig`, `ComposableSingletons`,
+Hilt/Databinding/synthetic patterns), with class name as the final tie-breaker. Loop presence is
+detected by a cheap pre-scan, so control-flow-heavy business classes are covered before simple
+accessors/DTOs. Generated classes are only deprioritized, never excluded. This replaces the old
+input-jar order and makes the cutoff predictable and configurable; use `priorityPackages` to name the
+business packages that must be flattened first. The build logs both the class-order tier counts
+(`CFF 类选择顺序 ... loop-bearing=...`) and the method-level candidate/skip reasons.
+A method whose local slot carries different primitive/reference kinds at different frames is skipped
+before flattening as `局部类型冲突`: the dispatcher makes blocks that originally had separate type
+flows reachable from each other. Each method that does get flattened is additionally verified with
+ASM `BasicVerifier`; invalid type/stack data restores the original method and counts it as
+`帧校验失败` instead of emitting broken frames. Both safeguards were added after the 1.7.0 real-project
+build exposed R8 stack-map rejections; no new keep rules were added.
 
 **Note on keep rules**: in explicit mode the plugin emits `-keep,allowobfuscation` for each listed
 class. In auto mode the set is only known at task execution time, so no precise keep is emitted and
@@ -182,7 +201,9 @@ R8 may inline part of the state machine (known limitation; see releases/1.6.0.md
 | `maxInstructions` | `Int` | `1000` | Skip methods above this instruction count (was 120 before 1.6.0 — that skipped nearly every real business method) |
 | `maxBlocks` | `Int` | `100` | Skip methods above this basic-block count (was 12 before 1.6.0) |
 | `skipLoops` | `Boolean` | `false` | **1.6.0: default changed from `true` to `false`.** Business methods almost always contain loops; skipping them made CFF nearly a no-op on real projects. Costs: loop bodies cross the dispatcher every iteration. Set back to `true` (or use `excludeMethods`) if that overhead is unacceptable |
-| `maxFlattenedMethods` | `Int` | `500` | Maximum flattened methods per build; further methods are skipped with a warning |
+| `maxFlattenedMethods` | `Int` | `500` | Maximum flattened methods per build; reaching it logs the number of untried candidates and truncates by the class selection order |
+| `priorityClasses` | `List<String>` | empty | Classes to process first (internal names, dotted forms accepted); affects only the method-cap order |
+| `priorityPackages` | `List<String>` | empty | Packages to process first (internal `com/example/home/` or dotted `com.example.home`); affects only the method-cap order |
 
 > Requires AGP 8.0+ `ScopedArtifacts`/`CLASSES`; CFF smoke passes on the matrix
 > **AGP 8.0.2 / 8.5.1 / 8.13.2 / 9.3.1**, while the G32 sample build runs on AGP 8.0.2 / Gradle 8.0.

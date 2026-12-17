@@ -1,6 +1,7 @@
 package io.github.amsonix.molt.internal.cff
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.objectweb.asm.ClassReader
@@ -10,7 +11,9 @@ import org.objectweb.asm.tree.ClassNode
 import org.objectweb.asm.tree.InsnNode
 import org.objectweb.asm.tree.JumpInsnNode
 import org.objectweb.asm.tree.LabelNode
+import org.objectweb.asm.tree.LdcInsnNode
 import org.objectweb.asm.tree.LineNumberNode
+import org.objectweb.asm.tree.MethodInsnNode
 import org.objectweb.asm.tree.MethodNode
 import org.objectweb.asm.tree.VarInsnNode
 
@@ -155,6 +158,90 @@ class CffClassTransformerTest {
     }
 
     @Test
+    fun localSlotReuseWithMixedKindsIsSkipped() {
+        val node = ClassNode()
+        ClassReader(fixture()).accept(node, 0)
+        val conflict = MethodNode(
+            Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC,
+            "conflict",
+            "(I)I",
+            null,
+            null,
+        )
+        val intLabel = LabelNode()
+        val joinLabel = LabelNode()
+        conflict.instructions.add(VarInsnNode(Opcodes.ILOAD, 0))
+        conflict.instructions.add(JumpInsnNode(Opcodes.IFLE, intLabel))
+        conflict.instructions.add(LdcInsnNode("x"))
+        conflict.instructions.add(VarInsnNode(Opcodes.ASTORE, 1))
+        conflict.instructions.add(JumpInsnNode(Opcodes.GOTO, joinLabel))
+        conflict.instructions.add(joinLabel)
+        conflict.instructions.add(VarInsnNode(Opcodes.ALOAD, 1))
+        conflict.instructions.add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/lang/String", "length", "()I", false))
+        conflict.instructions.add(InsnNode(Opcodes.IRETURN))
+        conflict.instructions.add(intLabel)
+        // 方法末尾只写 int，localTypes 因此选 int 初始化；但 join 块的 aload 1
+        // 不先赋值，扁平化后的 dispatcher 能直接跳到该块（真实工程暴露的形态）。
+        conflict.instructions.add(InsnNode(Opcodes.ICONST_0))
+        conflict.instructions.add(VarInsnNode(Opcodes.ISTORE, 1))
+        conflict.instructions.add(InsnNode(Opcodes.ICONST_1))
+        conflict.instructions.add(InsnNode(Opcodes.IRETURN))
+        conflict.maxLocals = 2
+        conflict.maxStack = 1
+        node.methods.add(conflict)
+
+        val result = CffClassTransformer.transform(
+            classBytesOf(node),
+            setOf("fixture/CffFixture"),
+        )
+
+        assertEquals(3, result.methods)
+        assertEquals(1, result.skippedLocalTypes)
+        assertEquals(0, result.skippedVerification)
+        assertEquals(4, result.candidates)
+        val out = ClassNode()
+        ClassReader(result.bytes).accept(out, 0)
+        assertEquals("conflict", out.methods.first { it.name == "conflict" }.name)
+        assertTrue(
+            out.methods.first { it.name == "conflict" }.instructions.none {
+                it.opcode == Opcodes.TABLESWITCH
+            },
+        )
+        assertTrue(
+            out.methods.first { it.name == "run" }.instructions.any {
+                it.opcode == Opcodes.TABLESWITCH
+            },
+        )
+    }
+
+    @Test
+    fun generatedClassHeuristicCoversCommonAndroidPatterns() {
+        listOf(
+            "sample/app/R",
+            "sample/app/R\$id",
+            "sample/app/BuildConfig",
+            "sample/ui/ComposableSingletons\$HomeScreenKt",
+            "sample/app/App_HiltModules",
+            "sample/app/Home_Factory",
+            "sample/app/Home_MembersInjector",
+            "sample/app/Home_GeneratedInjector",
+            "sample/app/Home\$DefaultImpls",
+            "sample/databinding/HomeBinding",
+            "sample/app/Home\$\$ExternalSyntheticLambda0",
+            "sample/app/DataBinderMapperImpl",
+        ).forEach { name ->
+            assertTrue("应识别为生成/合成类：$name", CffClassTransformer.isLikelyGeneratedClass(name))
+        }
+        listOf(
+            "sample/ui/HomeScreen",
+            "sample/ui/HomeScreen\$lambda\$1",
+            "sample/app/HomeFactory",
+        ).forEach { name ->
+            assertFalse("业务类不应被降权：$name", CffClassTransformer.isLikelyGeneratedClass(name))
+        }
+    }
+
+    @Test
     fun reportsFlattenedClasses() {
         val flattened = sortedSetOf<String>()
         CffClassTransformer.transform(
@@ -190,6 +277,33 @@ class CffClassTransformerTest {
         assertEquals(3, result.methods)
         assertEquals(6, invokeLocal(result.bytes, 5))
         assertEquals(0, invokeLocal(result.bytes, -5))
+    }
+
+    @Test
+    fun budgetSkippedMethodsAreCounted() {
+        val result = CffClassTransformer.transform(
+            fixture(),
+            setOf("fixture/CffFixture"),
+            maxMethods = 1,
+        )
+
+        assertEquals(1, result.methods)
+        assertEquals(3, result.candidates)
+        assertEquals(2, result.skippedBudget)
+    }
+
+    @Test
+    fun skipReasonsSurviveWhenOtherMethodsAreFlattened() {
+        // fixture 的 loop 方法块数超过 3；run/local 仍应被平坦化，块超限计数不能丢。
+        val result = CffClassTransformer.transform(
+            fixture(),
+            setOf("fixture/CffFixture"),
+            maxBlocks = 3,
+        )
+
+        assertEquals(2, result.methods)
+        assertEquals(1, result.skippedTooManyBlocks)
+        assertEquals(3, result.candidates)
     }
 
     @Test
