@@ -37,7 +37,7 @@ import org.junit.Test
  * dex 层平坦化的**安全网**。
  *
  * 这些测试是安全网：不适用形态必须原样返回，绝不能产出半成品。
- * 真实工程覆盖/跳过基线见 docs/design/DEX-FLATTEN.md §9。
+ * 真实工程覆盖/跳过基线见 docs/design/DEX-FLATTEN.md §4。
  */
 class DexControlFlowFlattenerTest {
 

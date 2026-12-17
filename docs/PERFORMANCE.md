@@ -195,4 +195,4 @@ Method-level microbenchmark (sample, D18): 1,000,000 iterations of `FlattenProbe
 `FlattenProbe.classify((i&15)-8)` (2M calls) took a median 15ms in the default build and 60ms
 with flatten enabled; the accumulator was identical. This is a compact fixture, not a general
 application-startup ratio. Details, the class CFF-vs-flatten strength comparison and the jadx
-caveat are in [design/DEX-FLATTEN.md §11](design/DEX-FLATTEN.md).
+caveat are in [design/DEX-FLATTEN.md §6](design/DEX-FLATTEN.md).

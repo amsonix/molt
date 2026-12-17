@@ -510,7 +510,7 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 - **alias/trampoline 等价路径**替代死分支（L1 抗 DSE）——§9.2；未做。
 - **switch key 随机化 + padding**——§9.2；未做。
 - **FLT 默认启用**——已实现、opt-in；需寄存器配额/活跃性分析。
-- **DEX 层 flatten**——已有 D1 安全切片与 D2 覆盖（普通 throw + try/catch + monitor + 保留直接 case 边的 packed/sparse switch（含 switch-only 降级）+ fill-array-data + Android 框架/基础类层次 + 已解析引用混用；共享 dispatcher + ART 类型准入；真实工程 full-feature APK 通过冷启动与全类 ART 验证，当前安全口径 83,118：共享 dispatcher 45,607 + 后继集合分组回退 37,511，分组保持目标块的前驱类型集合）；精确常量/活跃性与更多 API 版本验证仍待做。见 [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)。
+- **DEX 层 flatten 覆盖扩展**——DEX flatten 已作为 opt-in 生效（当前 full-feature 91,579 个方法：共享 45,672 + 分区 45,907）；ART 精确常量/活跃性模型、read-conflict/family-mix 跳过与更多 API 覆盖仍待做。见 [design/DEX-FLATTEN.zh-CN.md](design/DEX-FLATTEN.zh-CN.md)。
 
 **待定 / 低优先**
 - per-replica（3–10 副本，D1，需 R4 数据）、3SAT 不透明常量（判断大概率不选）。
@@ -1049,7 +1049,7 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
 - 价值侧也无数据支撑: class 层 CFF 已提供平坦化能力且真机验过，DEX 层 flatten 的增量收益未测。
 - **2026-12-16 决策：1.7.0 重启并作为 P0 主轴**。用户明确要求把 DEX 层 flatten 深入做；
   设计、类型分析路线、覆盖和真机验收见 [ROADMAP](ROADMAP.zh-CN.md) 与
-  [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md)。
+  [design/DEX-FLATTEN.zh-CN.md](design/DEX-FLATTEN.zh-CN.md)。
 
 ### 12.3 CI 稳定性（P1-1）
 

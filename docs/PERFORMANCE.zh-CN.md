@@ -183,4 +183,4 @@ D15 受控启动中位为 774.5ms off（n=10）/779ms on（n=15）；D18-on 安�
 方法级微基准（sample，D18）：1,000,000 次 `FlattenProbe.sum(6)` 与
 `FlattenProbe.classify((i&15)-8)` 循环（共 2M 次调用）在默认构建中位 15ms、flatten-on
 60ms；两侧累计值相同。这是紧凑夹具上的结果，不代表应用启动或所有方法的比例。详细设置、
-class CFF 对照与 jadx 反编译错误见 [design/DEX-FLATTEN.md §11](design/DEX-FLATTEN.md)。
+class CFF 对照与 jadx 反编译错误见 [design/DEX-FLATTEN.zh-CN.md §6](design/DEX-FLATTEN.zh-CN.md)。

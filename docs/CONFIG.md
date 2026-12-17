@@ -260,7 +260,7 @@ Post-R8 control-flow obfuscation (the `dexPerturb` implementation was removed in
 > screen and all-class ART verification; because dexlib2 still cannot fully model ART precise
 > constants and 32-bit float field/array reads, conservative admission guards limit coverage
 > (282,592 attempted / 83,249 flattened: 45,607 shared dispatcher + 37,642 partitioned on the
-> current real project). See [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md) §10.
+> current real project). See [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md) §4.
 
 ## `stringEncrypt { }`
 
