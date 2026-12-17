@@ -63,6 +63,7 @@
   - `StressProbe` stress corpus 已加入 sample：24 个结果标签，`scripts/flatten-stress.sh` 做关闭/开启 flatten 的差分；Pixel 4 与 API 37.1/16KB 模拟器均为 24 项一致（SHA-256 `5b4753b6…8c63`），stress-on 全类 ART verify 通过；sample flatten-on 45 attempts / 17 success / 4 partitioned。新增 too-large、too-many-blocks、invalid-register 拒绝单测。第二台 OnePlus 在 stress 运行时未连接；fixture 源码已放到公开目录 `fixtures/dex-flatten-stress/`，sample 作为 host。
   - D3H（2026-12-17）：switch dispatcher 只需 state 寄存器，第二寄存器仅用于 if-chain fallback。现在只有一个空闲寄存器时会先尝试单寄存器 switch，经候选类型验证成功则不 widen；否则保持原 widen/fallback 路径。真实工程 D14 full-feature 构建成功，覆盖 282,704 attempted / 83,246 success / 37,649 partitioned（invalid-register 未见下降，不声称覆盖提升）；Pixel 4 universal APK 全类 ART verify 通过、启动 ok、无 FATAL/VerifyError。单测覆盖 7 寄存器仅 v6 空闲的平坦化且寄存器数不增。
   - D3I（2026-12-17）：无空闲寄存器时增加带异常处理后继的活跃性数据流，只把“参数范围之外、所有观察类型为 INTEGER、在所有改写分支点 dead”的寄存器作为单寄存器 switch 的 state，经过候选类型验证后接受，失败仍回退 widening；if-chain/第二寄存器路径暂不复用。真实工程 D15 full-feature 构建成功，覆盖 282,705 attempted / 83,321 success / 37,649 partitioned；invalid-register 5,848→5,773（+75），其他 type-conflict 桶不变。Pixel 4 universal APK 全类 ART verify 通过、启动 ok（835ms）、无 FATAL/VerifyError。新增 `livenessReusesDeadIntRegisterWithoutWidening` 单测。
+  - D3J（2026-12-17）：性能/强度实测。真实 full-feature 仅切 flatten：DEX 90,682,684→94,051,024 字节（+3.71%）、AAB +3.67%、APK +3.81%；全部 8 个 DEX 指令 +28.01%、基本块 +76.14%、if/goto 分支 +120.89%、switch 增量 169,614；83,321 个成功方法平均 +20.87 指令/方法、+10.25 指令/净 switch（dispatch 站点代理）；transform 任务 1m38.35s→2m11.26s。Pixel 4 冷启动合并中位 774.5ms off（n=10）vs 779ms on（n=15），无一致回退。sample 同轮对照：class CFF Δ块 +84/Δ分支 +61，flatten Δ块 +353/Δ分支 +314；flatten 的 jadx 有 6 个反编译错误、`if` 数下降（switch 化），需连同 switch/CFG/行数解读。方法级单次运行时间未隔离。详见设计 §11。
   - DEX flatten 产品化：已暴露 `dexControlFlow.flatten`（默认 false，必须 `enabled=true`；内部属性
     `molt.dexControlFlow.flatten` 保留为覆盖）。sample 分别用 `-PflattenDsl` 和内部属性构建，
     当时均 23 attempts / 9 flattened；加入 StressProbe 后当前 45 attempts / 17 flattened。仍保持 opt-in，未默认开启。
@@ -106,7 +107,7 @@
 | P0 | 类型/活跃性分析引擎：ART verifier 类型格、DEX 指令传输、分支/汇合、类层次、失败原因 | `DexVerifierTypes` 与冲突报告；替换粗守卫 |
 | P1 | 覆盖率：try/catch、switch、throw、fill-array-data、寄存器分析/扩容、最大块/指令预算 | 可解释的覆盖/跳过统计 |
 | P2 | dispatcher：packed/sparse switch、状态编号、行号与异常表、类型安全；强度增强后置 | 新的 flatten 输出与差分语义测试 |
-| P3 | 验证：stress corpus、ART/真机矩阵、real-project full-feature、性能/CFG 指标、文档/DSL | stress corpus 已补；其余 1.7.0 验收记录待收口 |
+| P3 | 验证：stress corpus、ART/真机矩阵、real-project full-feature、性能/CFG 指标、文档/DSL | stress corpus 已补；性能/CFG/启动与 sample 强度实测已补（设计 §11）；if-chain/双寄存器、精确常量、方法级运行时间仍为已知缺口 |
 
 安全原则：
 

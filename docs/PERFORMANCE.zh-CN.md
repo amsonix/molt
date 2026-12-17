@@ -153,3 +153,28 @@
 
 基本块翻倍说明控制流是真的被拆开，而不是只“变长”；单方法最大增量 `MainActivity.onCreate` 20→26 块。
 该指标已作为 **G29** 进 `scripts/regression.sh`（CI `runtime-smoke` / `extra-checks`）。
+
+---
+
+## 附 B：DEX flatten 成本（1.7.0）
+
+D15 真实工程 full-feature，仅切换 `dexControlFlow.flatten` 的 A/B：
+
+| 指标 | 关闭 | 开启 | Δ |
+|---|---:|---:|---:|
+| DEX 未压缩字节（8 个 DEX） | 90,682,684 | 94,051,024 | +3.71% |
+| AAB 字节 | 92,019,922 | 95,392,883 | +3.67% |
+| universal APK 字节 | 88,551,150 | 91,926,254 | +3.81% |
+| 全部 DEX 指令数 | 6,208,355 | 7,947,431 | +28.01% |
+| if/goto 分支 | 763,738 | 1,687,011 | +120.89% |
+| packed + sparse switch | 6,615 | 176,229 | +169,614 |
+
+全部 DEX 数字由 `dexdump`/`scripts/dex_cfg.py` 汇总 8 个 DEX；该脚本不把 switch payload 目标
+计入基本块/分支，因此 CFG 增量是下界。共 83,321 个 flatten 成功方法，指令净增 1,739,076
+（平均约 +20.87 条/方法；按净 switch 数作为 dispatch 站点代理约 +10.25 条/站点）。`--profile`
+下 `:app:moltObfuscateTransformBundleGoogleRelease` 任务从 1m38.35s 到 2m11.26s。Pixel 4 保留
+数据的 `force-stop` 后 `am start -W` 冷启动合并中位：关闭 774.5ms（n=10，两组）vs 开启
+779ms（n=15，三组）；组间波动大于差值。两种构建均通过全类 ART verify，无 FATAL/VerifyError。
+
+current sample 上 class CFF 与 flatten 的强度对照、jadx 反编译错误注意事项见
+[design/DEX-FLATTEN.md §11](design/DEX-FLATTEN.md)。

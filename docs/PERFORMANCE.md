@@ -161,3 +161,30 @@ human-readable reference.
 
 Blocks doubling means control flow is actually split, not merely longer; the largest single-method
 delta is `MainActivity.onCreate` 20→26 blocks. This metric is wired into `regression.sh` as **G29**.
+
+---
+
+## Appendix B: DEX flatten cost (1.7.0)
+
+D15 full-feature real-project A/B with only `dexControlFlow.flatten` toggled:
+
+| Metric | Off | On | Δ |
+|---|---:|---:|---:|
+| DEX uncompressed bytes (8 DEX) | 90,682,684 | 94,051,024 | +3.71% |
+| AAB bytes | 92,019,922 | 95,392,883 | +3.67% |
+| universal APK bytes | 88,551,150 | 91,926,254 | +3.81% |
+| All-DEX instructions | 6,208,355 | 7,947,431 | +28.01% |
+| if/goto branches | 763,738 | 1,687,011 | +120.89% |
+| packed + sparse switch | 6,615 | 176,229 | +169,614 |
+
+All-DEX figures are aggregated from `dexdump`/`scripts/dex_cfg.py` across the 8 DEX files;
+switch payload targets are not counted in the block/branch totals, so CFG growth is a lower bound.
+Coverage was 83,321 flattened methods with +1,739,076 instructions overall (about +20.87 static
+instructions per flattened method; +10.25 per net switch as dispatch-site proxy). Under
+`--profile`, the `:app:moltObfuscateTransformBundleGoogleRelease` task went from 1m38.35s to
+2m11.26s. Pixel 4 cold starts (`am start -W` after `force-stop`, project data retained) had pooled
+medians of 774.5ms off (n=10, two series) and 779ms on (n=15, three series); series variance was
+larger than the difference. Both modes passed all-class ART verify with no FATAL/VerifyError.
+
+The current-sample class CFF-vs-flatten strength comparison and the jadx error caveat are in
+[design/DEX-FLATTEN.md §11](design/DEX-FLATTEN.md).

@@ -218,6 +218,7 @@ read-conflict 5,505、too-many-blocks 4,062 和 no-dispatch-target 4,696；下�
 - 运行：冷启动中位数、相关方法执行时间、DEX 体积；
 - 反编译：jadx CFG/`if` 计数（用既有 G29 记录方式），和 class CFF 的增量；
 - 重要原则：先测 class CFF 与 DEX flatten 的增量，不把两者数字混在一起。
+- 2026-12-17 实测记录见 §11（真实工程 DEX 增量/构建 task/冷启动，以及 current sample 对 class CFF 的强度对照）。
 
 ## 6. API 和发布策略
 
@@ -693,10 +694,12 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
    低 API（24–28）和登录/支付成功状态仍需验证；登录/支付成功复验需要
    外网和完整 Play 环境，第二台 OnePlus 的 Play 不完整，不适合作为购买/三方登录环境。
    StressProbe 已在 Pixel 4 与 API 37.1 模拟器完成 off/on 差分，第二台真机当时未连接。
-3. 活跃性分析、真正的死寄存器识别、寄存器分裂仍未实现；dispatcher 已改为 packed/sparse
-   switch（类型验证拒绝时 if-chain fallback）并加入方法种子 state 排列。分区派发回退使
-   37,642 个方法使用局部 group dispatcher（弱于全局共享），另有 1,301 个方法保留直接
-   switch 边；XOR share/更强状态强度与强度指标仍待补，需要评估强度/覆盖/构建时间折中。
+3. D3I 已实现单状态寄存器的基础活跃性复用（只复用分支点 dead 的 `INTEGER` 寄存器作
+   switch state，if-chain/第二寄存器复用仍未实现）；寄存器分裂、精确常量模型仍未实现。
+   dispatcher 已改为 packed/sparse switch（类型验证拒绝时 if-chain fallback）并加入方法
+   种子 state 排列。分区派发回退使部分方法使用局部 group dispatcher（弱于全局共享），
+   另有 1,301 个方法保留直接 switch 边；XOR share/更强状态强度仍待补，需要评估强度/覆盖/
+   构建时间折中；性能、CFG 与 sample 对 class CFF 的强度实测见 §11。
 4. try/catch、monitor、switch、fill-array-data 已支持常规方法（真实工程按 `try-catch-layout`
    仅跳过 1 个 handler 首指令为 GOTO 的方法；switch-goto-target 15）。D2R 已将 2,009 个
    switch-only 方法降级并进入 dispatcher，其中 1,929 个成功；no-dispatch-target 4,696 仍是
@@ -707,7 +710,63 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
    登录/购买所需外网，第二台 OnePlus Play 不完整，无法购买或三方登录；成功验证需 2026-12-18
    在完整 Play + 外网环境复验，且验证期间清过 logcat，更早记录可能丢失。StressProbe 已补齐；D2O 的 guest 状态已 smoke 访问首页、
    Shorts、会员付费墙、AI Stories、My List、Profile 和顶部分类页；D2R 在第二台 Android 16
-   真机上访问了底部页面，顶部标签页没有重跑。`invalid-register` 5,846 与 `too-many-blocks`
-   4,062 仍是可解释的失败。
+   真机上访问了底部页面，顶部标签页没有重跑。`invalid-register` 5,773 与 `too-many-blocks`
+   4,021 仍是可解释的失败（D15）。
 6. 全类 ART verify 目前是手工验证步骤，需要 CI 或可复现脚本；`type-conflict` 细分已进入
    构建日志。
+
+## 11. 性能/强度实测（2026-12-17，D15）
+
+### 11.1 真实工程 full-feature（仅切换 flatten）
+
+同一个真实工程，`-PmoltFullValidation=true`；on 额外加 `-Pmolt.dexControlFlow.flatten=true`，
+其余 CFF、资源与字符串开关相同。比较 8 个 DEX 与最终产物：
+
+| 指标 | flatten off | flatten on | Δ |
+|---|---:|---:|---:|
+| DEX 未压缩字节 | 90,682,684 | 94,051,024 | +3,368,340（+3.71%） |
+| AAB 字节 | 92,019,922 | 95,392,883 | +3,372,961（+3.67%） |
+| universal APK 字节 | 88,551,150 | 91,926,254 | +3,375,104（+3.81%） |
+| 全部 DEX 指令数 | 6,208,355 | 7,947,431 | +1,739,076（+28.01%） |
+| 基本块* | 1,437,160 | 2,531,398 | +1,094,238（+76.14%） |
+| if/goto 分支* | 763,738 | 1,687,011 | +923,273（+120.89%） |
+| packed + sparse switch | 6,615 | 176,229 | +169,614 |
+
+`*` 由 `scripts/dex_cfg.py` 解析；该脚本暂不把 switch payload 的 case 目标计入基本块/分支，
+因此 CFG 增量是下界。两边方法总数均为 328,698。
+
+- DEX flatten 统计：282,705 attempted / 83,321 success / 37,649 partitioned；
+  `invalid-register` 5,773，其他 type-conflict 桶与 D14 相同。
+- 静态开销归一化：每个 flatten 成功方法平均 +20.87 指令、+13.13 块、+11.08 if/goto
+  分支、+2.04 个 switch；以净 switch 增量（169,614）作为 dispatch 站点的近似计数，平均
+  每个站点 +10.25 指令。
+- 构建开销：Gradle `--profile` 的 `:app:moltObfuscateTransformBundleGoogleRelease` 任务
+  1m38.35s（off）→ 2m11.26s（on），+32.91s（+33.5%）。两边完整 profile 构建为
+  5m39.87s / 6m44.06s；R8 任务同时重跑且本身波动，因此不把完整差值全部归因于 flatten。
+- 启动：Pixel 4，保留应用数据，`force-stop` 后 `am start -W` 的 TotalTime。off 两组
+  fresh-install 序列中位 775ms / 774ms（n=10）；on 三组 665ms / 809ms / 793ms（n=15）。
+  合并中位数 off 774.5ms、on 779ms（+4.5ms，+0.6%）；序列间方差大于差值，未观察到
+  一致启动回退。on/off 都通过全类 ART verify、启动 `Status: ok`、无 FATAL/VerifyError。
+- 方法级单次执行时间与单次 dispatch 的运行期耗时未隔离；当前只量化了静态开销、构建任务
+  耗时和聚合冷启动。
+
+### 11.2 强度：current sample 上 class CFF vs DEX flatten
+
+插件 1.7.0-D15、同一样本；baseline 为默认 DEX L1/L2，分别打开 class CFF（`-Pcff`）或
+DEX flatten（`-PflattenDsl`）。DEX 指标来自 `dexdump`/`scripts/dex_cfg.py`，反编译指标来自
+jadx `--no-res --no-debug-info`。
+
+| 配置 | 方法数 | 指令数 | 基本块* | if/goto 分支* | jadx Java 行 | jadx `if (` | jadx `switch (` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| baseline DEX L1/L2 | 692 | 11,927 | 3,313 | 2,072 | 7,901 | 837 | 3 |
+| + class CFF | 703 | 12,149 | 3,397 | 2,133 | 8,118 | 874 | 3 |
+| + DEX flatten | 692 | 12,472 | 3,666 | 2,386 | 8,506 | 810 | 25 |
+
+- class CFF 增量：+222 指令（+1.86%）、+84 块（+2.54%）、+61 分支（+2.94%）、+217 Java
+  行、+37 个 `if (`；DEX flatten 增量：+545 指令（+4.57%）、+353 块（+10.65%）、
+  +314 分支（+15.15%）、+605 Java 行、-27 个 `if (`、+22 个 `switch (`。
+- class CFF 构建比 baseline 多 11 个方法，因此该增量包含 keep/R8 组成变化，不能全归因于
+  CFF；两种机制的数字不相加。
+- flatten 构建的 jadx 运行报告 6 个类反编译错误（rc=3；baseline/CFF 为 0），但仍产出
+  102 个 Java 文件。对 switch dispatcher 而言，`if (` 计数本身不是充分强度指标，需与
+  switch 数、反编译错误、CFG/Java 行一起报告。
