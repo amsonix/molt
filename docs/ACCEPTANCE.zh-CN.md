@@ -70,6 +70,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **G41** | 栈还原任务（1.6） | app：`retrace<Variant>DexStackTrace` 用 `sample/retrace-probe.txt` 断言 `ShapeFixture` 内联帧；AAR package：`retrace<Variant>AarStackTrace` 用 `sample/library-retrace-probe.txt` 断言被改名方法 `a` 还原为 `readStyleable` | **A 类·自动** | `regression.sh` |
 | **G42** | `dexPerturb` 兼容开关（1.6；1.7.0 移除实现） | 1.6 开启时构建日志有 legacy 告警并保留 nop 注入一个版本；1.7.0 移除实现，deprecated `enabled`/`intensity` 仅为兼容，开启时告警且产物不变 | **A 类·自动** | sample 构建日志 |
 | **G43** | 门禁真实泄漏/通道失效（1.6/1.7 P0-1） | `-PleakProbe` 在选择集类上放一个运行时注解值（不可加密）且与已加密 per-site 明文字面量同值：`gate=fail` 构建失败并写 `status=FAIL`、`inScopeLeaked>0`、`sourceResidualChecked=true`；`warn` 构建成功写 `PASS_WITH_WARNINGS`；`-PleakGateEmpty` 的 `fail` 失败、`warn` 成功；`off` 跳过。干净构建 `status=PASS`、`inScopeLeaked=0`、`constantValueStillInStaticValues=0` | **A 类·自动** | `regression.sh`（见 §1.3.1） |
+| **G44** | R6 R8/AGP 9 交互（1.7 P0-4） | `R6InteractionTest` @ AGP 9.1.1：带 `mappingFile`（`-applymapping`）的 AAR 包把私有方法钉成哨兵；消费该 AAR 的 app 构建成功，app R8 mapping 把 `allowobfuscation` 探针类放进默认包（默认 repackageclasses 生效）。`shrinkResources` + `android.r8.optimizedResourceShrinking` + bundle 资源混淆下 APK 构建成功，mapping 中被引用字符串改名、未引用字符串被收缩。任务 `moltObfuscateAgpCompatR6Test`；CI feature-probe `r6-probe` job 是 `release-gate` 依赖；本地 AGP 矩阵自 9.1 起加 R6 列 | **A 类·自动** | `R6InteractionTest`；`tools/agp-compat.sh`；见 [PLAN-1.7](PLAN-1.7.md) P0-4 |
 
 **运行入口（本地一条命令）**：
 
@@ -240,7 +241,7 @@ cat app/build/molt/retrace/googleRelease/retraced.txt
 ./scripts/regression.sh --fast        # key 未设置告警 / leakGate warn|off / retrace / AAR 反射
 ./scripts/verify-aab.sh               # AAB 报告 + ConstantValue/per-site 明文消失；有设备时还原 APK 跑运行时
 ./scripts/regression.sh --agp-matrix  # 4 档 AGP；每档含 1.6 字符串门禁 smoke
-# 18 行 AGP 矩阵（6 probes）：AGP_COMPAT_MATRIX=... ./tools/agp-compat.sh
+# 18 行 AGP 矩阵（6 probes；AGP 9.1+ 另有 R6 列）：AGP_COMPAT_MATRIX=... ./tools/agp-compat.sh
 
 # 6.1 leakGate 真实场景（regression 自动跑）
 ./gradlew -p sample :app:moltObfuscateTransformApkGoogleRelease -PleakProbe --rerun-tasks
@@ -574,4 +575,6 @@ Non-fatal Exception: java.lang.Throwable: API 错误测试
 - **判定：语义正确性通过；性能项记录为 2026-12-16 实测数据，未严格复现历史绝对数字，待按 S 类阈值确认（或后续静置复测）。**
 
 > 1.7.0 P0-3 补充（2026-12-17）：CFF 现在按固定优先级选类（用户 `priorityClasses`/`priorityPackages` → 含循环业务类 → 顶层 → 嵌套 → 生成类，自动排除生成的 junk/fog/fogassets），达到方法上限后统计未尝试候选，并在平坦化前跳过局部类型冲突（真实 128 个）/对校验失败回退原方法。最终 full-feature 平坦化 500 个方法，其中 93 个含循环，无 R8 栈映射拒绝；CFF-off→on 冷启动中位 957→958ms；1000 方法试验达到 175 个含循环但实测中位 1144ms，故默认保持 500。详见 [PLAN-1.7.md](PLAN-1.7.md) P0-3。
+
+> 1.7.0 P0-4 补充（2026-12-17）：R6 探针通过 `moltObfuscateAgpCompatR6Test` 在 AGP 9.1.1 上执行（CI `r6-probe`，`release-gate` 依赖；本地 AGP 矩阵自 9.1 起输出 R6 列）。AAR 的 `-applymapping` 在 AGP 9.1 默认 `repackageclasses` 下仍可被消费，`optimizedResourceShrinking` 与 APK 资源表/名称改写可同时工作。详见 [PLAN-1.7.md](PLAN-1.7.md) P0-4。
 

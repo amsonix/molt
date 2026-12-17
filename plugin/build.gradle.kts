@@ -422,6 +422,7 @@ private val moltPluginTaskNames = setOf(
     "moltObfuscateAgpCompatRenameApkE2eTest",
     "moltObfuscateAgpCompatRenameAabE2eTest",
     "moltObfuscateAgpCompat16Test",
+    "moltObfuscateAgpCompatR6Test",
     "moltObfuscateAgpCompatMatrix",
     "moltObfuscateFeatureProbeTest",
     "moltObfuscateFeatureProbeMatrix",
@@ -433,6 +434,8 @@ fun registerAgpCompatTest(
     description: String,
     testMethod: String,
     requireE2e: Boolean = false,
+    testClass: String = "io.github.amsonix.molt.AgpCompatibilityTest",
+    minAgp: String? = null,
 ) {
     tasks.register<Test>(name) {
         this.description = description
@@ -440,7 +443,7 @@ fun registerAgpCompatTest(
         dependsOn("testClasses", "pluginUnderTestMetadata")
         testClassesDirs = sourceSets.test.get().output.classesDirs
         classpath = sourceSets.test.get().runtimeClasspath
-        filter.includeTestsMatching("io.github.amsonix.molt.AgpCompatibilityTest.$testMethod")
+        filter.includeTestsMatching("$testClass.$testMethod")
         val testAgp = providers.gradleProperty("testAgp").orElse("8.13.2")
         val testGradle = providers.gradleProperty("testGradle").orElse("8.13")
         inputs.property("agp", testAgp)
@@ -448,6 +451,19 @@ fun registerAgpCompatTest(
         doFirst {
             if (requireE2e) {
                 systemProperty("RUN_SHELL_TRANSFORM_E2E", "1")
+            }
+            if (minAgp != null) {
+                fun versionParts(raw: String): List<Int> =
+                    raw.split('.').mapNotNull { it.toIntOrNull() }
+                val required = versionParts(minAgp)
+                val actual = versionParts(testAgp.get())
+                val actualAtLeast =
+                    actual.getOrElse(0) { 0 } > required.getOrElse(0) { 0 } ||
+                        (actual.getOrElse(0) { 0 } == required.getOrElse(0) { 0 } &&
+                            actual.getOrElse(1) { 0 } >= required.getOrElse(1) { 0 })
+                check(actualAtLeast) {
+                    "$name requires -PtestAgp>=$minAgp (got ${testAgp.get()}); refusing to let R6 silently skip"
+                }
             }
         }
     }
@@ -491,6 +507,15 @@ registerAgpCompatTest(
     name = "moltObfuscateAgpCompat16Test",
     description = "AGP matrix smoke: 1.6 string encryption key/per-site/gate/DEX verification (-PtestAgp -PtestGradle)",
     testMethod = "smoke_1_6StringEncryptionAgainstConfiguredAgp",
+)
+
+registerAgpCompatTest(
+    name = "moltObfuscateAgpCompatR6Test",
+    description = "AGP 9.1 R6 probes: -applymapping x repackageclasses; optimizedResourceShrinking x resource rewrite",
+    testMethod = "*",
+    requireE2e = true,
+    testClass = "io.github.amsonix.molt.R6InteractionTest",
+    minAgp = "9.1",
 )
 
 tasks.register<Exec>("moltObfuscateAgpCompatMatrix") {

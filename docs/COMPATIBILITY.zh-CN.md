@@ -71,3 +71,7 @@ org.gradle.configuration-cache=true
 AGP 矩阵探针尚未单独 gate CC；Gradle 8.5+ 宿主建议在本地验证。
 
 > 1.6.0 起 `tools/agp-compat.sh` 每行新增第 6 个 probe（1.6 字符串加密 smoke）；上面 90/90 是旧 5-probe 基线。
+
+> 1.7.0 P0-4 为 AGP 9.1+ 增加 R6 probe（`moltObfuscateAgpCompatR6Test`）：AAR 的 `-applymapping` ×
+> AGP 9.1 默认 `repackageclasses`，以及 `optimizedResourceShrinking` × APK 资源名/资源表改写。
+> 它在 CI 中是必需 job（`r6-probe`），并在 `tools/agp-compat.sh` 的 AGP 9.1+ 行输出 R6 列。

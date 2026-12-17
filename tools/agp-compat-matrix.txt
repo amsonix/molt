@@ -1,7 +1,7 @@
 # AGP compatibility probe matrix
 # Columns: agp_version  gradle_version  required(1=CI gate)
 #
-# Each row runs 5 probes: smoke + APK/AAB E2E + APK/AAB rename
+# Each row runs 6 probes: smoke + APK/AAB E2E + APK/AAB rename + 1.6 smoke; AGP 9.1+ also runs R6.
 8.0.2 8.0 0
 8.1.4 8.0 0
 8.2.2 8.2 0

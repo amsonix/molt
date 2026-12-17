@@ -201,7 +201,7 @@
 - **选择顺序与截断。** 自动模式按 `priorityClasses` → `priorityPackages` → 含循环的非生成类 → 顶层非生成类 → 嵌套/合成类 → 生成类排序（同类按类名稳定排序），并排除插件自己生成的 `junk` / `fog` / `fogassets` 包。`maxFlattenedMethods` 限制方法数；现在 `候选` 包含 `因上限未尝试` 且单独计数，旧日志漏记的块超限/栈非空计数已补全。真实 D13 日志：目标类 6438、含循环类 454、平坦化 500、候选 38022、因上限未尝试 34741、含循环方法 93。
 - **安全性。** 同一局部变量槽跨帧混用基本类型/引用类型的方法在平坦化前跳过（`局部类型冲突`，真实 128 个）；平坦化后用 ASM `BasicVerifier` 校验，失败则回退原方法（`帧校验失败`）。这两项是在新的选择顺序暴露 R8 栈映射拒绝后加入的，没有新增 keep 规则；自动模式的 R8 内联风险说明保留。
 - **真实完整构建。** D13 full-feature CFF-on 500 build 通过（5m11s，无 R8 栈映射错误），字符串门禁仍为 `PASS_WITH_WARNINGS`（`inScopeLeaked=0`）。对比同配置 CFF-off 基准：AAB 95,330,532 vs 95,323,216 字节；DEX 未压缩 99,800,696 vs 99,747,888 字节；universal APK 91,532,843 vs 91,500,075 字节；CFF 任务本体约 1.3s。
-- **启动。** CFF-on 500 的 5 次冷启动为 897 / 958 / 947 / 1046 / 1163 ms，中位数 958ms；CFF-off 为 957 / 915 / 1161 / 960 / 957 ms，中位数 957ms，差约 +0.1%，满足 ≤5% 阈值。该组 on 测量来自 D12；D12 与最终 D13 的 97 个平坦化类集合逐字节一致。D13 真机复测因设备离线未执行。
+- **启动。** CFF-on 500 的 5 次冷启动为 897 / 958 / 947 / 1046 / 1163 ms，中位数 958ms；CFF-off 为 957 / 915 / 1161 / 960 / 957 ms，中位数 957ms，差约 +0.1%，满足 ≤5% 阈值。该组 on 测量来自 D12；D12 与最终 D13 的 97 个平坦化类集合逐字节一致。D13 最终包随后补测 4 次冷启动（887 / 791 / 753 / 797 ms，中位数 794ms），第 5 次因无线 adb 断开未采集。
 - **上限决定。** 保持默认 500。临时 CFF-only 试验显示 1000 可把含循环方法从 93 提高到 175（排除生成包后），但 1000 全量试验（当时尚未排除生成的 fog/fogassets）冷启动中位数 1144ms，明显高于 CFF-off 957ms；要调整默认上限需在生成包排除后重新复验。用户可在接受风险时显式提高。
 - **测试。** `:plugin:test` 514 + `:resource-keep:test` 8 = 522，0 失败、14 skipped；新增类优先级/截断、生成包排除、循环优先、局部类型冲突与校验回退覆盖。
 
@@ -217,6 +217,15 @@
 
 - R6 两个组合有可重复的 probe 结果并进 gate。
 - 真实工程或等价大 fixture 在 AGP 9.x 下 release 构建、启动无回归。
+
+**状态（2026-12-17）：两个组合均已实测通过；探针进入 PR/release gate；无需降级或静默跳过。**
+
+- **`-applymapping × AGP 9.1 默认 repackageclasses`。** 在 AGP 9.1.1 上构建 AAR package；第一次 mapping 的私有方法 `r6ProbeSeed` 在第二次通过 `mappingFile` 钉成哨兵并出现在 AAR `classes.jar`；随后 app 消费该 AAR 构建，app R8 mapping 把 `RepackageProbe` 放进默认包（默认 repackageclasses 生效）。AAR 自身的显式 `-repackageclasses` 仍只作用于库构建期，没有发现与消费方 R8 的冲突。
+- **`optimizedResourceShrinking × 资源名/资源表改写`。** 打开 `shrinkResources true`、`android.r8.optimizedResourceShrinking=true`、`bundleResourceObfuscate.enabled/obfuscateApk`；release APK 构建成功，`resources-mapping.txt` 中 `string/r6_keep_me` 被保留并改名，未引用的 `r6_unused` 被资源收缩移除。
+- **探针。** `R6InteractionTest` 的两个测试由 `moltObfuscateAgpCompatR6Test` 执行；AGP 9.1.1/Gradle 9.3.1 与 AGP 9.3.1/Gradle 9.5.0 均通过。`moltObfuscateAgpCompatR6Test` 自身拒绝 `-PtestAgp<9.1`（避免 gate 静默跳过）；AGP < 9.1 只在普通单元测试中按版本跳过，gate 固定使用 9.1.1。
+- **Gate/矩阵。** `.github/workflows/feature-probe.yml` 新增 `r6-probe` job（无 `continue-on-error`）并加入 `release-gate` 依赖；`tools/agp-compat.sh` 在 AGP 9.1+ 的矩阵行运行并报告 R6 列，`tools/agp-compat-matrix.txt` 注释同步。
+- **真实工程。** AGP 9.3.1 的 full-feature 真实工程 release 构建/启动数据见 P0-3（D13 补测 4 次冷启动中位数 794ms）；R6 两个组合本身是构建级探针，未声称额外真机业务路径。
+- **测试。** 全量 524 项（`:plugin:test` 516 + `:resource-keep:test` 8），0 失败、16 skipped；R6 两个测试在默认 AGP 8.13.2 的普通单测中按版本跳过，但在 `moltObfuscateAgpCompatR6Test`（AGP 9.1.1/Gradle 9.3.1 与 AGP 9.3.1/Gradle 9.5.0）中均通过。
 
 ## 4. P1：工程化与验证
 

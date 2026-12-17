@@ -70,6 +70,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **G41** | Retrace task (1.6) | app: `retrace<Variant>DexStackTrace` asserts the inlined `ShapeFixture` frame via `sample/retrace-probe.txt`; AAR package: `retrace<Variant>AarStackTrace` asserts the renamed method `a` maps back to `readStyleable` via `sample/library-retrace-probe.txt` | **A · auto** | `regression.sh` |
 | **G42** | `dexPerturb` compatibility (1.6; removed in 1.7.0) | 1.6 logged a legacy warning and kept nop injection for one release. 1.7.0 removes the implementation: deprecated `enabled`/`intensity` switch only, warning on enable, artifact unchanged | **A · auto** | sample build log |
 | **G43** | Gate real leak / channel failure (1.6/1.7 P0-1) | `-PleakProbe` selects a class whose runtime annotation value is not encryptable but is also an encrypted per-site literal: `gate=fail` fails the build with `status=FAIL`, `inScopeLeaked>0`, `sourceResidualChecked=true`; `warn` succeeds with `PASS_WITH_WARNINGS`; `-PleakGateEmpty` fails under `fail` and succeeds under `warn`; `off` skips. A clean build has `status=PASS`, `inScopeLeaked=0`, `constantValueStillInStaticValues=0` | **A · auto** | `regression.sh` (see §1.3.1) |
+| **G44** | R6 R8/AGP 9 interactions (1.7 P0-4) | `R6InteractionTest` @ AGP 9.1.1: AAR package `mappingFile` (`-applymapping`) pins a private method to a sentinel; an app consuming that AAR builds and its R8 mapping puts an `allowobfuscation` probe class in the unnamed package (default repackageclasses). With `shrinkResources` + `android.r8.optimizedResourceShrinking` + bundle resource obfuscation, the APK builds; the mapping renames the referenced string and shrinks the unused string. Task `moltObfuscateAgpCompatR6Test`; CI feature-probe `r6-probe` job required by `release-gate`; local AGP matrix adds R6 for AGP 9.1+ | **A · auto** | `R6InteractionTest`; `tools/agp-compat.sh`; see [PLAN-1.7](PLAN-1.7.md) P0-4 |
 
 ```bash
 ./scripts/regression.sh --consumer --aab    # G1–G19 (~8 min, needs network)
@@ -227,7 +228,7 @@ cat app/build/molt/retrace/googleRelease/retraced.txt
 ./scripts/regression.sh --fast        # key-unset warning / leakGate warn|off / retrace / AAR reflection
 ./scripts/verify-aab.sh               # AAB report + ConstantValue/per-site plaintext gone; runtime when a device is present
 ./scripts/regression.sh --agp-matrix  # 4 AGP rows; each includes the 1.6 string-gate smoke
-# 18-row AGP matrix (6 probes): AGP_COMPAT_MATRIX=... ./tools/agp-compat.sh
+# 18-row AGP matrix (6 probes; R6 column for AGP 9.1+): AGP_COMPAT_MATRIX=... ./tools/agp-compat.sh
 
 # 6.1 leakGate real scenarios (regression runs these)
 ./gradlew -p sample :app:moltObfuscateTransformApkGoogleRelease -PleakProbe --rerun-tasks
@@ -568,4 +569,6 @@ Default (dexControlFlow on, CFF off) and `-Pcff` were each restarted and sampled
 - **Verdict: semantic correctness passes; the performance item is recorded as the 2026-12-16 measurement. It does not strictly reproduce the historical absolute numbers and awaits S-class threshold confirmation (or a later quiet retest).**
 
 > 1.7.0 P0-3 follow-up (2026-12-17): CFF now chooses classes deterministically (user priority classes/packages → loop-bearing → top-level → nested → generated; generated junk/fog/fogassets packages excluded), counts untried candidates at the method cap, and falls back to the original method for local-type conflicts (128 in the real run) or BasicVerifier failures. The final full-feature run flattened 500 methods including 93 loop-bearing methods with no R8 stack-map rejection. CFF-off vs CFF-on cold-start medians were 957ms → 958ms; a 1000-method trial reached 175 loop methods but measured 1144ms, so the default stays 500. Details: [PLAN-1.7.md](PLAN-1.7.md) P0-3.
+
+> 1.7.0 P0-4 follow-up (2026-12-17): the R6 probes run as `moltObfuscateAgpCompatR6Test` on AGP 9.1.1 (CI `r6-probe`, required by `release-gate`; the local AGP matrix adds an R6 column for AGP 9.1+). AAR `-applymapping` survives AGP 9.1 default `repackageclasses` for a consumer app, and `optimizedResourceShrinking` builds with APK resource-table/name rewriting. See [PLAN-1.7.md](PLAN-1.7.md) P0-4.
 

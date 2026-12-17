@@ -38,7 +38,7 @@ Chinese: [RESEARCH.zh-CN.md](RESEARCH.zh-CN.md)
 | 23 | VMP / native / RASP / anti-debugging / dynamic loading | **Rejected** | [Docs] |
 | 24 | LLM-driven CFF deobfuscation is emerging | **Adopted** | [Paper] |
 | 25 | Final artifacts should be re-parsed and verified (registers/branches/payload/handler/try range) | **Implemented** (12-15: `DexStructureVerifier`, see §6.1) | [Docs] |
-| 26 | AGP 9.0 `optimized resource shrinking` / 9.1 `repackageclasses` interaction with molt | **Pending** | [Docs]+[Inference] |
+| 26 | AGP 9.0 `optimized resource shrinking` / 9.1 `repackageclasses` interaction with molt | **Verified** (`R6InteractionTest`, AGP 9.1.1 and 9.3.1) | [Measured] |
 | 27 | Public evidence does not support "commercial tools generally do post-R8 DEX flattening" (class-level CFF is the path supported by evidence) | **Adopted** (§8.1) | [Docs]+[Paper] |
 | 28 | White-box is not a missing prerequisite for literal encryption (DexGuard has no evidence of white-box string encryption; the higher bar is native/dynamic loading) | **Adopted** (§8.2) | [Docs]+[Secondary] |
 | 29 | Old implementation's default `seed` = `applicationId.hashCode()`, `deriveKey` 4×16-bit → the key can be derived from the package name | **Resolved** (12-15, see §6.8) | [Measured] |
@@ -487,9 +487,9 @@ package name alone; the A/B/C split is just misdirection.
 |---|---|
 | D1 string-encryption diversification | **per-class/per-site landed** (12-15, §6.8); R4's real-project dedup data still missing; per-replica not done |
 | D2 CFF hardening tier | **closed** (chose B: dual XOR share implemented). FLT implemented but off by default (`predicateTier=flt`); register quota (4–6) unresolved, default-on still pending |
-| D3 ordering of the three engineering items | **still open**, awaiting two R6 combination measurements |
+| D3 ordering of the three engineering items | **resolved by 1.7 scope** (R1/R2 landed; P0-1..P0-4 executed; R6 measured) |
 | D4 `static final String` | **resolved**: class-level ConstantValue channel + gate, real device `const=ok` (§6.4 / §6.8) |
-| AGP 9.x interaction (#26) | **still open**: `-applymapping` × default `repackageclasses`, resource-name rewriting × `optimized resource shrinking` need measurement |
+| AGP 9.x interaction (#26) | **verified**: AAR `-applymapping` survives AGP 9.1 default DEX repackaging when consumed; `optimizedResourceShrinking` + APK resource rewrite builds and shrank the unused probe |
 
 ### 7.1 Recommended but not yet implemented (checked 12-15)
 
@@ -648,13 +648,13 @@ per-site is only worth it for a few high-value strings); (3) native only when th
 | R3 constant diversification | Closed (landed in 1.6) | Default per-class independent random key, ≤5% high-value strings per-site; measured per-string increments +29 / +40–61 / +328 B; `d0..dN` identical-body rotation has no benefit; white-box has poor value; R8 uproots foldable strings, `-keep,includecode` is ignored |
 | R5 DSE-resistant opaque predicates | Closed (D2 adopted B) | Corrected premise: post-R8 injection is not deleted by R8; it is seen through by symbolic execution. Z3 5.5.0: `x(x+1)%2!=0` 0.112 s; FLT p=8191 (64-bit) >120 s timeout; FLT base constant 0.0003 s solved; hash type 48/48 false negatives. FLT is about 110–130 instructions, 450–500 B/site, needs 4–6 free registers |
 | R4 cost of giving up dedup | Open | Tooling in place (manifest `cnt:` line + `scripts/dedup-cost.py`); sample: 30 plaintexts / 53 occurrences / 23 duplicates → about +1.0–1.4 KB. Real-project data still not obtained |
-| R6 R8 interaction | Open | Verified: `-repackageclasses` is in library build-time rules, not consumer rules, so it is not a violation; `-applymapping` × AGP 9.1 default `repackageclasses` pending verification; `optimized resource shrinking` × resource-name rewriting unverified; AGP 9.0 removal of `PostProcessing` already adapted |
+| R6 R8 interaction | Closed (1.7 P0-4) | AAR package with `-applymapping` pins its private method name; an app consuming that AAR under AGP 9.1.1 builds, and its R8 mapping puts an `allowobfuscation` probe class in the default package (default repackageclasses active). `shrinkResources` + `optimizedResourceShrinking` + bundle resource obfuscation builds; referenced string is renamed, unused string is shrunk away. Probes: `R6InteractionTest` / `moltObfuscateAgpCompatR6Test`; gate: feature-probe `r6-probe` job. No downgrade was required |
 | D2 CFF hardening tier | Closed (implemented) | Chose B: split state into two XOR shares; the FLT predicate was later implemented as opt-in (`predicateTier=flt`, off by default); C/D unverified |
 | D4 static final String | Closed (decision overturned) | Originally chose C (explicitly do not encrypt and record it as a limitation); overturned and landed 12-14: class-level ConstantValue channel + gate, real device `const=ok` (see §6.4, §6.8) |
 | D1 string-encryption diversification | Open (blocked on R4) | Pending: R4's dedup cost + disposition of `decryptVariants`. 12-15 landed per-class keys and `decryptVariants` default 4 in the R3 direction, verified on a real device; real-project dedup data has not arrived |
-| D3 the three engineering items | Open (blocked on R6) | Which of line numbers/retrace, plaintext gate, and R8 interaction checkup to do in 1.7, and in what order, is still undecided; R1/R2 closed, R6 still needs two measurements |
+| D3 the three engineering items | Resolved | 1.7 scope is fixed; R1/R2 landed in 1.6 and the R8 checkup (R6) is now closed by P0-4 probes |
 
-**Votes still open**: R4 (real-project dedup data), R6 (two AGP combination measurements), D1 (depends on R4), D3 (depends on R6).
+**Votes still open**: R4 (real-project dedup data), D1 (depends on R4). R6 and D3 are closed as of 1.7 P0-4.
 **D4's old decision has been overturned by the implementation**; §6.4 / §6.8 prevail.
 
 ### 10.3 Key evidence
@@ -699,10 +699,15 @@ the biggest engineering constraint is registers (FLT needs 4–6 free registers,
 Detection tools: DeBogus/CaDeCFF remove L1 instantly and most likely time out on FLT; Julian has no primary source and is not accepted.
 Caveat: FLT's known theorem can be bypassed by a domain-specific rewrite; the Z3 data are single local queries and were not re-tested on a real DEX DSE tool.
 
-**R6 R8 interaction.** Verified: `-repackageclasses` is in library build-time rules, not consumer rules, so it is not a violation;
-`-applymapping` × AGP 9.1 default `repackageclasses` needs measurement; the repository has no `optimizedResourceShrinking`/
-`shrinkResources` handling, and since AGP 9.0 it is on by default, with the interaction with resource-name rewriting unverified; AGP 9.0 removing `PostProcessing`
-is already adapted. Still open; needs measurements of two combination matrices.
+**R6 R8 interaction.** Verified: `-repackageclasses` is in library build-time rules, not consumer rules, so it is not a violation.
+AGP 9.1's default DEX repackageclasses was measured with `R6InteractionTest`: an AAR package built with
+`aarPackage.mappingFile` (`-applymapping`) pins a private method name; a consumer app built on AGP 9.1.1 consumes
+that AAR and its mapping places an `allowobfuscation` probe class in the unnamed package, confirming the default
+repackaging is active. The repository's resource obfuscation was measured with `shrinkResources=true` and
+`android.r8.optimizedResourceShrinking=true`: the release APK builds, a referenced string is kept and renamed in
+`resources-mapping.txt`, and an unreferenced string is removed by shrinking. Both probes run on AGP 9.1.1 and
+9.3.1; `moltObfuscateAgpCompatR6Test` is wired into the feature-probe `r6-probe` job (required by release-gate),
+and `tools/agp-compat.sh` reports R6 for AGP 9.1+. No silent skip or downgrade was needed.
 
 ### 10.4 Decision votes (D1–D4)
 
@@ -714,11 +719,11 @@ is already adapted. Still open; needs measurements of two combination matrices.
   ConstantValue channel (initial value becomes ciphertext + `<clinit>` restore), with an artifact gate; pitfalls documented in §6.4.
 - **D1 (string-encryption diversification)**: the R3 direction has landed per-class independent key + per-site; real-project dedup data has not arrived,
   and `decryptVariants` (default 4) still exists as entry rotation; per-replica not done.
-- **D3 (the three engineering items)**: R1/R2 landed in 1.6; the R8 interaction checkup (R6) is still to do, and 1.7's scope/order is undecided.
+- **D3 (the three engineering items)**: R1/R2 landed in 1.6; R6 is closed by 1.7 P0-4; 1.7 scope is fixed in PLAN-1.7.
 
 ### 10.5 Not yet specified / Out of scope (original map)
 
-- Not specified: how far arsc obfuscation can go in the AAB era, completeness of runtime reads of encrypted assets (pending R6 conclusion);
+- Not specified: how far arsc obfuscation can go in the AAB era, completeness of runtime reads of encrypted assets;
   the real-device verification plan for flatten (a task, device-dependent); register quota (the conflict between R5's 4–6 and per-class key insertion);
   the disposition of "entry rotation"; the gate's cross-channel coverage boundary for resource tables and assets; whether a "characterizability" metric is needed after R2 rejected character statistics.
 - Out of scope: anti-debugging/RASP/anti-VM; VMP/code virtualization; native protection and runtime decrypted loading of `.so`;

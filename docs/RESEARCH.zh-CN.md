@@ -38,7 +38,7 @@
 | 23 | VMP / native / RASP / 反调试 / 动态加载 | **否决** | 【文档】 |
 | 24 | LLM 驱动 CFF 去混淆正在出现 | **采纳** | 【论文】 |
 | 25 | 最终产物应重解析校验（寄存器/分支/payload/handler/try range） | **已实施**（12-15：`DexStructureVerifier`，见 §6.1） | 【文档】 |
-| 26 | AGP 9.0 `optimized resource shrinking` / 9.1 `repackageclasses` 与 molt 的交互 | **待定** | 【文档】+【推断】 |
+| 26 | AGP 9.0 `optimized resource shrinking` / 9.1 `repackageclasses` 与 molt 的交互 | **已验证**（`R6InteractionTest`，AGP 9.1.1 / 9.3.1） | 【实测】 |
 | 27 | 公开证据不支持"商业工具普遍做 post-R8 DEX 平坦化"（class 层 CFF 才是被证据支持的路径） | **采纳**（§8.1） | 【文档】+【论文】 |
 | 28 | 白盒不是字面量加密的缺失门槛（DexGuard 无白盒字符串加密证据；更高门槛是 native/动态加载） | **采纳**（§8.2） | 【文档】+【二手】 |
 | 29 | 旧实现的默认 `seed` = `applicationId.hashCode()`、`deriveKey` 4×16-bit → 密钥可从包名推导 | **已解决**（12-15，见 §6.8） | 【实测】 |
@@ -490,9 +490,9 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 |---|---|
 | D1 字符串加密分化 | **per-class/per-site 已落地**（12-15，§6.8）；R4 的真实工程去重数据仍缺；per-replica 未做 |
 | D2 CFF 加固档位 | **已关闭**（选 B：双 XOR share 已实施）。FLT 已实现但默认关（`predicateTier=flt`）；寄存器配额（4–6 个）未解，默认启用仍待定 |
-| D3 工程化三项顺序 | **仍开放**，待 R6 两个组合实测 |
+| D3 工程化三项顺序 | **已由 1.7 范围解决**（R1/R2 已落地，P0-1..P0-4 已执行，R6 已实测） |
 | D4 `static final String` | **已解决**：class 层 ConstantValue 通道 + 门禁，真机 `const=ok`（§6.4 / §6.8） |
-| AGP 9.x 交互（#26） | **仍开放**：`-applymapping` × 默认 `repackageclasses`、资源名改写 × `optimized resource shrinking` 待实测 |
+| AGP 9.x 交互（#26） | **已验证**：AAR 的 `-applymapping` 在 AGP 9.1 默认 DEX repackaging 下仍被消费；`optimizedResourceShrinking` + APK 资源改写构建通过且未引用探针被收缩移除 |
 
 ### 7.1 推荐但尚未实现（12-15 核对）
 
@@ -651,13 +651,13 @@ hook）；(4) 不要把白盒当字符串保护目标；若做，作为独立的
 | R3 常量分化 | 关闭（1.6 落地） | 默认 per-class 独立随机 key，≤5% 高价值串 per-site；实测每串增量 +29 / +40–61 / +328 B；`d0..dN` 同体轮换无收益；白盒性价比差；R8 会把可折叠字符串连根拔掉，`-keep,includecode` 被忽略 |
 | R5 抗 DSE 不透明谓词 | 关闭（D2 采用 B） | 纠正前提：post-R8 注入不会被 R8 删，问题是被符号执行看穿。Z3 5.5.0：`x(x+1)%2!=0` 0.112 s；FLT p=8191（64-bit）>120 s 超时；FLT base 取常量 0.0003 s 即解；hash 型是 48/48 漏报。FLT 约 110–130 指令、450–500 B/站点，需 4–6 个空闲寄存器 |
 | R4 放弃去重代价 | 开放 | 工具已就位（清单 `cnt:` 行 + `scripts/dedup-cost.py`）；sample：30 条明文 / 53 次出现 / 重复 23 → 约 +1.0–1.4 KB。真实工程数据仍未拿到 |
-| R6 R8 交互 | 开放 | 已核实：`-repackageclasses` 写在库构建期规则而非 consumer 规则，不违规；`-applymapping` × AGP 9.1 默认 `repackageclasses` 待验证；`optimized resource shrinking` × 资源名改写未验证；AGP 9.0 移除 `PostProcessing` 已适配 |
+| R6 R8 交互 | 关闭（1.7 P0-4） | 带 `-applymapping` 的 AAR 包把私有方法名钉住；AGP 9.1.1 下消费该 AAR 的 app 构建成功，app R8 mapping 把 `allowobfuscation` 探针类放进默认包（默认 repackageclasses 生效）。`shrinkResources` + `optimizedResourceShrinking` + bundle 资源改写构建成功：被引用字符串改名、未引用字符串被收缩。探针：`R6InteractionTest` / `moltObfuscateAgpCompatR6Test`；gate：feature-probe `r6-probe` job。未需要降级 |
 | D2 CFF 加固档位 | 关闭（已实施） | 选 B：state 拆成两个 XOR share；FLT 谓词后来作为 opt-in（`predicateTier=flt`，默认关）实现；C/D 未验证 |
 | D4 static final String | 关闭（决定已推翻） | 原选 C（明确不加密并记为限制）；12-14 推翻并落地：class 层 ConstantValue 通道 + 门禁，真机 `const=ok`（见 §6.4、§6.8） |
 | D1 字符串加密分化 | 开放（阻塞于 R4） | 待定：R4 的去重代价 + `decryptVariants` 的处置。12-15 已按 R3 方向落地每类 key、`decryptVariants` 默认 4 并真机验过；真实工程去重数据未到 |
-| D3 工程化三项 | 开放（阻塞于 R6） | 行号/retrace、明文门禁、R8 交互体检在 1.7 做哪些、按什么顺序，尚未定；R1/R2 已关闭，R6 仍需两次实测 |
+| D3 工程化三项 | 已解决 | 1.7 范围已确定；R1/R2 在 1.6 落地，R8 交互体检（R6）现由 P0-4 探针关闭 |
 
-**仍开放的票**：R4（真实工程去重数据）、R6（两个 AGP 组合实测）、D1（依赖 R4）、D3（依赖 R6）。
+**仍开放的票**：R4（真实工程去重数据）、D1（依赖 R4）。R6 与 D3 随 1.7 P0-4 关闭。
 **D4 的旧决定已被实现推翻**，以 §6.4 / §6.8 为准。
 
 ### 10.3 关键证据
@@ -702,10 +702,13 @@ DEX 硬约束：`const-wide` 10 B、`const/16` 4 B、`if-eqz` 偏移仅 ±32K co
 检测工具：DeBogus/CaDeCFF 对 L1 秒删、FLT 大概率超时；Julian 无一手来源，不采信。
 Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查询、未在真实 DEX DSE 工具上复测。
 
-**R6 R8 交互。** 已核实：`-repackageclasses` 在库构建期规则而非 consumer 规则、不违规；
-`-applymapping` × AGP 9.1 默认 `repackageclasses` 需实测；仓库无 `optimizedResourceShrinking`/
-`shrinkResources` 处理，AGP 9.0 起默认开启，与资源名改写交互未验证；AGP 9.0 移除 `PostProcessing`
-已适配。仍 open，需两个组合矩阵实测。
+**R6 R8 交互。** 已核实：`-repackageclasses` 在库构建期规则而非 consumer 规则、不违规。
+`R6InteractionTest` 实测 AGP 9.1.1：AAR 包经 `aarPackage.mappingFile`（`-applymapping`）钉住私有方法名；
+消费该 AAR 的 app 构建成功，其 mapping 把 `allowobfuscation` 探针类放进默认包，确认默认 repackaging 生效。
+资源侧在 `shrinkResources=true`、`android.r8.optimizedResourceShrinking=true` 下构建 release APK 成功；
+被引用字符串在 `resources-mapping.txt` 中保留并改名，未引用字符串被收缩移除。两个探针在 AGP 9.1.1 与 9.3.1
+通过；`moltObfuscateAgpCompatR6Test` 已接入 feature-probe 的 `r6-probe` job（release-gate 依赖），
+`tools/agp-compat.sh` 为 AGP 9.1+ 输出 R6 列。无需降级或静默跳过。
 
 ### 10.4 决策票（D1–D4）
 
@@ -717,11 +720,11 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
   ConstantValue 通道（初值换密文 + `<clinit>` 还原），带产物门禁；踩坑记录见 §6.4。
 - **D1（字符串加密分化）**：R3 方向已落地 per-class 独立 key + per-site；真实工程去重数据未到，
   `decryptVariants`（默认 4）仍作为入口轮换存在；per-replica 未做。
-- **D3（工程化三项）**：R1/R2 已在 1.6 落地；R8 交互体检（R6）待做，1.7 范围/顺序未定。
+- **D3（工程化三项）**：R1/R2 已在 1.6 落地；R6 已由 1.7 P0-4 关闭；1.7 范围已在 PLAN-1.7 定稿。
 
 ### 10.5 尚未指定 / Out of scope（原地图）
 
-- 未指定：AAB 时代 arsc 混淆能做到哪一步、assets 加密的运行时读取完备性（待 R6 结论）；
+- 未指定：AAB 时代 arsc 混淆能做到哪一步、assets 加密的运行时读取完备性；
   flatten 真机验证方案（属 task，依赖设备）；寄存器配额（R5 的 4–6 个与 per-class 密钥插入的冲突）；
   "入口轮换"的处置；门禁对资源表与 assets 的跨通道覆盖边界；R2 否掉字符统计后是否需要"可刻画性"指标。
 - 范围外：反调试/RASP/反 VM；VMP/代码虚拟化；native 保护与 `.so` 运行时解密加载；

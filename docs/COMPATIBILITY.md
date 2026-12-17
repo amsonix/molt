@@ -10,6 +10,12 @@ Supported **AGP range is probed**, not assumed. Run `./tools/agp-compat.sh` and 
 
 **Full pipeline (5 probes): AGP 8.0.0 – 9.3.0** — matrix rows 8.0.2 – 9.3.0 = 18 × 5 = **90/90 PASS** (2026-08-06, local); AGP **8.0.0** verified separately **5/5 PASS** (2026-08-07, local).
 
+> 1.6.0 added a 6th probe (1.6 string-encryption smoke) to every matrix row (reported as 108/108).
+> 1.7.0 P0-4 adds an R6 probe for AGP 9.1+ (`moltObfuscateAgpCompatR6Test`):
+> AAR `-applymapping` with AGP 9.1 default `repackageclasses`, and `optimizedResourceShrinking`
+> with APK resource-name/table rewriting. It is a required CI job (`r6-probe`) and appears as
+> an R6 column in `tools/agp-compat.sh` for AGP 9.1+.
+
 `aarPackage` (library merge / single mode) is verified by E2E on **8.0.2 / 8.5.1 / 8.13.2 / 9.3.1**:
 
 | AGP | Gradle | Result |
