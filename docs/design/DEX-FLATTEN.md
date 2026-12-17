@@ -711,8 +711,11 @@ fill-array 跳过中 162 个成功，1,070 个没有可改写分支而成为 sin
    StressProbe 已在 Pixel 4 与 API 37.1 模拟器完成 off/on 差分，第二台真机当时未连接。
 3. D3I 已实现单状态寄存器的基础活跃性复用（只复用分支点 dead 的 `INTEGER` 寄存器作
    switch state）。后续 D3K 尝试把 liveness 候选用于 if-chain 双寄存器、D3L 尝试低寄存器
-   优先，两者在 D16/D17 均未提高覆盖（success 83,321/83,320），已回退。寄存器分裂、完整的
-   ART 常量模型仍未实现；D3M 的分区 constant-precision 例外补上了其中 8,258 个方法。
+   优先，两者在 D16/D17 均未提高覆盖（success 83,321/83,320），已回退。D3N 针对双空闲高
+   寄存器、4-bit if-chain 回退不可编码的场景，用低空闲/活跃性 pair 重试；D19 full-feature
+   success 91,580（+1）、invalid-register 5,773（-1）、shared 45,672 不变，视为噪声并已回退。
+   寄存器分裂、完整的 ART 常量模型仍未实现；D3M 的分区 constant-precision 例外补上了其中
+   8,258 个方法。
    dispatcher 已改为 packed/sparse switch（类型验证拒绝时 if-chain fallback）并加入方法
    种子 state 排列。分区派发回退使部分方法使用局部 group dispatcher（弱于全局共享），
    另有 1,301 个方法保留直接 switch 边；XOR share/更强状态强度仍待补，需要评估强度/覆盖/

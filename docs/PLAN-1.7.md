@@ -73,12 +73,15 @@
     （83,118→83,275），但新增 3,146 个 type-conflict 和 169 个 type-analysis-failed，
     too-many-blocks 从 4,062 降到 590，仍不划算，已回退。当前默认块预算保持 24、
     switch-only 降级 64；分区回退用于 type-analysis 与 D3M 的 constant-precision guard。
-  - D3K/D3L 实验（2026-12-17，均未保留）：D3K 在无空闲/单空闲路径把 liveness 候选用于
+  - D3K/D3L/D3N 实验（2026-12-17，均未保留）：D3K 在无空闲/单空闲路径把 liveness 候选用于
     if-chain fallback，并放宽单 state 失败后的低寄存器 pair 重试；D16 full-feature 成功
     仍 83,321、invalid-register 5,773→5,774，无覆盖增益，已回退。D3L 把空闲寄存器搜索从
     高到低改为从低到高，试图保住 if-chain 的 4-bit 编码空间；D17 成功 83,320、invalid-register
     5,774、type-conflict 18,816，未超过 D15（差异约 ±1，且伴随 R8 切分波动），无收益，已回退。
-    当前保留 D3I 的单状态活跃性复用和高优先空闲寄存器分配。
+    D3N 针对双空闲寄存器且至少一个在 v16 以上、switch 回退 if-chain 时无法编码的情况，先用
+    switch，再用低空闲/活跃性寄存器对重试 if-chain；D19 full-feature 成功 91,580（比 D18 +1）、
+    invalid-register 5,773（-1），shared 45,672 不变，增益在 R8 切分波动范围且增加分支复杂度，
+    已回退。当前保留 D3I 的单状态活跃性复用和高优先空闲寄存器分配。
 - 但它仍是原型：
   - DEX flatten 已通过 `dexControlFlow.flatten` DSL 暴露但默认关闭；需 `enabled=true`，失败逐方法回退；
   - 跳过 no-dispatch-target 4,696、构造器，以及 switch-goto-target 15 等边界；try/catch、monitor、switch、fill-array-data 已支持常规形态；switch-only 方法多数已降级成功，剩余 76 个不满足预处理；无分支 fill-array 方法仍落在 single-block；
