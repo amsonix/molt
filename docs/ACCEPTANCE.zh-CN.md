@@ -72,6 +72,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **G43** | 门禁真实泄漏/通道失效（1.6/1.7 P0-1） | `-PleakProbe` 在选择集类上放一个运行时注解值（不可加密）且与已加密 per-site 明文字面量同值：`gate=fail` 构建失败并写 `status=FAIL`、`inScopeLeaked>0`、`sourceResidualChecked=true`；`warn` 构建成功写 `PASS_WITH_WARNINGS`；`-PleakGateEmpty` 的 `fail` 失败、`warn` 成功；`off` 跳过。干净构建 `status=PASS`、`inScopeLeaked=0`、`constantValueStillInStaticValues=0` | **A 类·自动** | `regression.sh`（见 §1.3.1） |
 | **G44** | R6 R8/AGP 9 交互（1.7 P0-4） | `R6InteractionTest` @ AGP 9.1.1：带 `mappingFile`（`-applymapping`）的 AAR 包把私有方法钉成哨兵；消费该 AAR 的 app 构建成功，app R8 mapping 把 `allowobfuscation` 探针类放进默认包（默认 repackageclasses 生效）。`shrinkResources` + `android.r8.optimizedResourceShrinking` + bundle 资源混淆下 APK 构建成功，mapping 中被引用字符串改名、未引用字符串被收缩。任务 `moltObfuscateAgpCompatR6Test`；CI feature-probe `r6-probe` job 是 `release-gate` 依赖；本地 AGP 矩阵自 9.1 起加 R6 列 | **A 类·自动** | `R6InteractionTest`；`tools/agp-compat.sh`；见 [ROADMAP](ROADMAP.zh-CN.md)（1.7.0 计划与交付状态） |
 | **G45** | 全功能集成夹具（1.7 P1-1） | `full-feature` preset + F22/F23：所有主要 opt-in 开关一次构建；断言 CFF、DEX flatten、per-site、raw 单参/两参改写与 `MOLTRAW` 加密、attr 改名、图片报告、Junk Manifest `<activity>`、keep verification、Baseline sync、Crashlytics mapping hook。nightly 行 `required=1`；仅 tag 的 `full-feature-probe` job 进入 `release-gate`；单项 preset 保留。探针是 build/structure 级，不等于真机启动 | **A 类·自动**（结构） | `moltObfuscateFeatureProbeTest -PmoltFeature=F22-full-feature-apk` / `F23-full-feature-aab`；CI nightly + tag；见 [ROADMAP](ROADMAP.zh-CN.md)（1.7.0 计划与交付状态） |
+| **G46** | DEX 层 flatten（1.7 主轴） | opt-in `dexControlFlow { enabled; flatten }`；F22/F23 要求尝试数**和**成功数 > 0；sample 用 `-PflattenDsl` 构建并输出 `flatprobe=ok` / `flatsem=ok`，真机用 `scripts/flatten-stress.sh` 做 off/on 差分；真实工程 D18 full-feature：282,703 次尝试 / 91,579 个成功（共享 45,672 + 分区 45,907），全类 ART verify 与冷启动通过；构建日志有跳过原因和类型冲突计数。ART 精确常量模型仍不完整，保守准入仍是边界 | **S 类·半自动**（feature probe + stress；真机 ART/启动记录） | F22/F23；`./gradlew -p sample :app:assembleGoogleRelease -PflattenDsl`；`scripts/flatten-stress.sh`；见 [DEX-FLATTEN](design/DEX-FLATTEN.zh-CN.md) 与 [1.7.0 发布说明](releases/1.7.0.zh-CN.md) |
 
 **运行入口（本地一条命令）**：
 
@@ -276,12 +277,51 @@ sample 显式固定了 `stringEncrypt.key`（G9/G22 的可复现依赖它；未�
 通道补充：AAR 由 `LibraryEncryptProbe` + 反射断言（per-site/ConstantValue/LDC），JAR 由
 `JarStringEncryptTest` + sample/jvm 夹具，AAB 由 `verify-aab.sh` 的明文消失与报告断言覆盖。
 
+### 1.3.2 1.7.0 专项验收（G43–G46 / R6）
+
+```bash
+# 0) 当前单测（G1）
+./gradlew :plugin:test :resource-keep:test
+
+# 1) feature gate 与两条全功能探针（G45/G46）
+FEATURE_PROBE_TIER=gate ./tools/feature-probe.sh
+./gradlew :plugin:moltObfuscateFeatureProbeTest -PmoltFeature=F22-full-feature-apk \
+  -PtestAgp=8.13.2 -PtestGradle=8.13 --no-daemon
+./gradlew :plugin:moltObfuscateFeatureProbeTest -PmoltFeature=F23-full-feature-aab \
+  -PtestAgp=8.13.2 -PtestGradle=8.13 --no-daemon
+
+# 2) R6（G44）
+./gradlew :plugin:moltObfuscateAgpCompatR6Test -PtestAgp=9.1.1 -PtestGradle=9.3.1 --no-daemon
+./gradlew :plugin:moltObfuscateAgpCompatR6Test -PtestAgp=9.3.1 -PtestGradle=9.5.0 --no-daemon
+
+# 3) DEX flatten off/on 与压力夹具（G46；stress 需要设备）
+./gradlew -p sample :app:assembleGoogleRelease
+cp sample/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk /tmp/flatten-off.apk
+./gradlew -p sample :app:assembleGoogleRelease -PflattenDsl
+cp sample/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk /tmp/flatten-on.apk
+./scripts/flatten-stress.sh /tmp/flatten-off.apk /tmp/flatten-on.apk
+
+# 4) 真机运行时与 AAB 报告
+./scripts/runtime-acceptance.sh --app --keep
+./scripts/verify-aab.sh   # 需要先由 regression.sh --consumer --aab 构建出的 AAB
+
+# 5) 全量 AGP 矩阵（发版窗口；包含 AGP 9.1+ R6）
+./tools/agp-compat.sh
+```
+
+期望：单测 528 / 0；F22/F23 通过且报告 DEX flatten 尝试数与成功数 > 0；R6 在 AGP 9 两行通过；
+24 个 StressProbe 结果 off/on 一致；运行时日志有 `flatprobe=ok` / `flatsem=ok`；18 行矩阵
+及其 R6 列通过。严格门禁的 fail/warn/off 场景仍是 §1.3.1 的 G43。真实工程 D18 数字与
+Compose/JNI-heavy 形态核查（KMP 未覆盖）是 [releases/1.7.0.zh-CN.md](releases/1.7.0.zh-CN.md)
+和 [ROADMAP.zh-CN.md](ROADMAP.zh-CN.md) 中的 B 类证据。CI 镜像复验、1.6.0 的 Central/Portal
+发布、1.7.0 tag 与双渠道产物是发版说明中的发布窗口阻塞，不是功能验收项。
+
 ### 1.4 跨版本与发布流程
 
 | 编号 | 验收点 | 判定标准 | 方式 | 执行入口 |
 |---|---|---|---|---|
 | **V1** | AGP 兼容矩阵 | CI 四档（8.0.2 / 8.5.1 / 8.13.2 / 9.3.1）各跑：整包合并 + library/app 装配 + arsc 改名边界 + **single 模式跨模块拦截** + CFF + 1.6 字符串门禁 smoke（固定 key/per-site/报告/DEX 校验）；`tools/agp-compat.sh` 18 行矩阵也已加第 6 个 probe（2026-12-16 本地复验 18 行 × 6 probes 全通过（108/108）） | **自动**（本地/定时/发版 tag） | `regression.sh --agp-matrix` / `tools/agp-compat.sh` |
-| **V2** | 发版闸门 | `release-gate` 绿（unit + feature-probe-gate + runtime-smoke + mutation-check + extra-checks + agp-matrix）；runtime-smoke 自 12-15 起也在 push/PR 跑（api 36 单档） | **自动**（CI） | 打 `v*` tag |
+| **V2** | 发版闸门 | `release-gate` 绿（unit + feature-probe-gate + r6-probe + full-feature-probe + runtime-smoke + mutation-check + extra-checks + agp-matrix）；runtime-smoke 自 12-15 起也在 push/PR 跑（api 36 单档） | **自动**（CI） | 打 `v*` tag |
 | **V3** | 打包版本号 | `moltVersion` / sample 插件版本 / CHANGELOG 三处一致 | **S 类·半自动**（三处 grep，脚本未做） | `grep moltVersion gradle.properties` |
 
 ### 1.5 自动化覆盖不到（B 类，必须人工）
@@ -304,13 +344,15 @@ sample 显式固定了 `stringEncrypt.key`（G9/G22 的可复现依赖它；未�
 
 **1.6.0 追加**：A 类 = G34–G38、G40–G43；S 类 = G39；R13–R17 需设备（`runtime-acceptance.sh --app` / `verify-aab.sh`）。
 
+**1.7.0 追加**：A 类 = G44–G45；S 类 = G46；G43 仍是 1.6/1.7 严格门禁失败场景行。R6 也纳入 `release-gate`（`r6-probe`）。
+
 ---
 
 ## 2. 自动检查 ↔ 命令 ↔ CI 索引
 
 | 自动检查 | 本地命令 | CI job |
 |---|---|---|
-| G1 单元测试 | `./gradlew :plugin:test` | `unit` |
+| G1 单元测试 | `./gradlew :plugin:test :resource-keep:test` | `unit` |
 | G2 AGP E2E 探针 | `regression.sh`（不加 `--fast`） | `feature-probe-gate` / `feature-probe-gate-agp802` |
 | G3–G16 产物断言 | `./scripts/regression.sh` | `runtime-smoke`（其中一步） |
 | G17–G19 宿主消费 | `./scripts/regression.sh --consumer` | `runtime-smoke` |
@@ -320,7 +362,7 @@ sample 显式固定了 `stringEncrypt.key`（G9/G22 的可复现依赖它；未�
 | R1–R6 app 运行时 | F19 探针 | `runtime-smoke` |
 | R7–R9 AAR 运行时 | `runtime-acceptance.sh` | `runtime-smoke` |
 | V1 AGP 矩阵 | `regression.sh --agp-matrix` | `agp-matrix`（定时/手动 + `v*`/数字 tag，并纳入 `release-gate`） |
-| V2 发版闸门 | — | `release-gate`（tag；含 extra-checks + agp-matrix） |
+| V2 发版闸门 | — | `release-gate`（tag；含 r6-probe、full-feature-probe、extra-checks、agp-matrix） |
 | G22–G24/G27 1.4 构建断言 | `./scripts/regression.sh`（`3b/6` 段） | `runtime-smoke` / `extra-checks` |
 | G25 fd 冲突 | `./scripts/regression.sh`（`3b/6` 段，`-PfdProbe`） | `runtime-smoke` / `extra-checks` |
 | G26 Central 元数据 | `:plugin:publishToMavenLocal -PcentralPublish` | `publish-central`（有 secrets 时；真实上传见 M6） |
@@ -334,29 +376,41 @@ sample 显式固定了 `stringEncrypt.key`（G9/G22 的可复现依赖它；未�
 | G35 发布敏感扫描 | `./gradlew :plugin:verifyPublishArtifacts` | `publish` 前置 |
 | G36/G39/G41 1.6 单测与任务 | `./gradlew :plugin:test`；`./gradlew :app:retrace<Variant>DexStackTrace` | `unit` / 本地 |
 | R13–R15 1.6 真机 | `./scripts/runtime-acceptance.sh --app --keep` | `runtime-smoke`（push/PR api36；tag/nightly 30+36） |
+| G43 真实字符串门禁失败 | `./scripts/regression.sh --fast`（`-PleakProbe` / `-PleakGateEmpty`） | `runtime-smoke` / `extra-checks` |
+| G44 R6 | `./gradlew :plugin:moltObfuscateAgpCompatR6Test -PtestAgp=9.1.1 -PtestGradle=9.3.1 --no-daemon`；`./tools/agp-compat.sh` | `r6-probe` / `agp-matrix` |
+| G45/G46 全功能 / DEX flatten | F22/F23；`./tools/feature-probe.sh`；`scripts/flatten-stress.sh` | `full-feature-probe`（tag）/ feature-probe nightly |
 
 ---
 
-## 3. 发版前执行顺序（建议）
+## 3. 发版前执行顺序（1.7.0，建议）
 
 ```bash
+# 0) 单测
+./gradlew :plugin:test :resource-keep:test
+
 # 1) 构建期全量（约 10 分钟）
 ./scripts/regression.sh --consumer --aab
 ./scripts/upgrade-continuity.sh
 ./scripts/mutation-check.sh
 
-# 2) 跨 AGP（约 10 分钟，可选但发大版本建议跑）
-./scripts/regression.sh --agp-matrix
+# 2) feature gate 与全功能探针
+FEATURE_PROBE_TIER=gate ./tools/feature-probe.sh
+./gradlew :plugin:moltObfuscateFeatureProbeTest -PmoltFeature=F22-full-feature-apk -PtestAgp=8.13.2 -PtestGradle=8.13 --no-daemon
+./gradlew :plugin:moltObfuscateFeatureProbeTest -PmoltFeature=F23-full-feature-aab -PtestAgp=8.13.2 -PtestGradle=8.13 --no-daemon
 
-# 3) 运行期（有设备时；否则交给 CI）
+# 3) 跨 AGP（约 10 分钟，可选但发大版本建议跑）
+./scripts/regression.sh --agp-matrix
+./tools/agp-compat.sh
+./gradlew :plugin:moltObfuscateAgpCompatR6Test -PtestAgp=9.1.1 -PtestGradle=9.3.1 --no-daemon
+
+# 4) 运行期（有设备时；否则交给 CI）
 ./scripts/regression.sh --consumer --runtime
 ./scripts/runtime-acceptance.sh --release
 
-# 4) 人工项 M1–M4，逐条记录
-
-# 5) 打 tag，等 release-gate 绿
-git tag -a v1.4.0 -m "molt 1.4.0"
-git push origin v1.4.0
+# 5) 人工项 M1–M8 与外部工程形态记录
+# 6) 打 tag，等 release-gate 绿
+git tag -a v1.7.0 -m "molt 1.7.0"
+git push origin v1.7.0
 ```
 
 ---
@@ -580,7 +634,7 @@ Non-fatal Exception: java.lang.Throwable: API 错误测试
 
 ## 7. 验证覆盖矩阵（2026-12-15 快照）
 
-> 2026-12-15 快照。快照时自动化测试 **454 项，0 失败（14 skipped）**（AGP 8.13.2 / Gradle 8.13 默认矩阵）；当前单测总数见 §6.4 与发布说明，1.6.0 功能验收条目见 §1.3.1。
+> 2026-12-15 快照。快照时自动化测试 **454 项，0 失败（14 skipped）**（AGP 8.13.2 / Gradle 8.13 默认矩阵）；当前单测总数见 §6.4 与发布说明，1.6.0 功能验收条目见 §1.3.1，当前 1.7.0 新增项（G43–G46 / R6）见 §1.3.2。
 
 ### 7.1 能力 × 测试覆盖
 

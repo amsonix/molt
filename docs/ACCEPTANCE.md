@@ -72,6 +72,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **G43** | Gate real leak / channel failure (1.6/1.7 P0-1) | `-PleakProbe` selects a class whose runtime annotation value is not encryptable but is also an encrypted per-site literal: `gate=fail` fails the build with `status=FAIL`, `inScopeLeaked>0`, `sourceResidualChecked=true`; `warn` succeeds with `PASS_WITH_WARNINGS`; `-PleakGateEmpty` fails under `fail` and succeeds under `warn`; `off` skips. A clean build has `status=PASS`, `inScopeLeaked=0`, `constantValueStillInStaticValues=0` | **A · auto** | `regression.sh` (see §1.3.1) |
 | **G44** | R6 R8/AGP 9 interactions (1.7 P0-4) | `R6InteractionTest` @ AGP 9.1.1: AAR package `mappingFile` (`-applymapping`) pins a private method to a sentinel; an app consuming that AAR builds and its R8 mapping puts an `allowobfuscation` probe class in the unnamed package (default repackageclasses). With `shrinkResources` + `android.r8.optimizedResourceShrinking` + bundle resource obfuscation, the APK builds; the mapping renames the referenced string and shrinks the unused string. Task `moltObfuscateAgpCompatR6Test`; CI feature-probe `r6-probe` job required by `release-gate`; local AGP matrix adds R6 for AGP 9.1+ | **A · auto** | `R6InteractionTest`; `tools/agp-compat.sh`; see [ROADMAP](ROADMAP.md) (1.7.0 plan and delivery status) |
 | **G45** | Full-feature integration fixture (1.7 P1-1) | `full-feature` preset + F22/F23: all major opt-ins in one build; asserts CFF, DEX flatten, per-site, raw one/two-arg rewrite + `MOLTRAW` encryption, attr rename, image report, Junk Manifest `<activity>`, keep verification, Baseline sync and Crashlytics mapping hook. Nightly rows are `required=1`; a tag-only `full-feature-probe` job is in `release-gate`. Single-purpose presets are retained. Probe is build/structure level, not a device start | **A · auto** (build/structure) | `moltObfuscateFeatureProbeTest -PmoltFeature=F22-full-feature-apk` / `F23-full-feature-aab`; CI nightly + tag; see [ROADMAP](ROADMAP.md) (1.7.0 plan and delivery status) |
+| **G46** | DEX-level flatten (1.7 mainline) | Opt-in `dexControlFlow { enabled; flatten }`; F22/F23 require attempted and flattened methods > 0; the `-PflattenDsl` sample build logs `flatprobe=ok` / `flatsem=ok` and the `scripts/flatten-stress.sh` off/on run passes; real-project D18 full-feature: 282,703 attempted / 91,579 flattened (45,672 shared + 45,907 partitioned), all-class ART verify and cold start pass; skip-reason and type-conflict counters are logged. The exact ART constant model is still incomplete, so conservative admission remains a limit | **S · semi-auto** (feature-probe + stress; device ART/startup recorded) | F22/F23; `./gradlew -p sample :app:assembleGoogleRelease -PflattenDsl`; `scripts/flatten-stress.sh`; see [DEX-FLATTEN](design/DEX-FLATTEN.md) and [1.7.0 notes](releases/1.7.0.md) |
 
 ```bash
 ./scripts/regression.sh --consumer --aab    # G1–G19 (~8 min, needs network)
@@ -266,12 +267,52 @@ remains asserted by unit tests (`perSiteKeysAreDistinctAndDeterministic` /
 `LibraryEncryptProbe` + reflection (per-site/ConstantValue/LDC); JAR by `JarStringEncryptTest` +
 the sample/jvm fixture; AAB by `verify-aab.sh`'s plaintext-gone and report assertions.
 
+### 1.3.2 1.7.0-specific checks (G43–G46 / R6)
+
+```bash
+# 0) current unit suite (G1)
+./gradlew :plugin:test :resource-keep:test
+
+# 1) feature-gate smoke and both full-feature rows (G45/G46)
+FEATURE_PROBE_TIER=gate ./tools/feature-probe.sh
+./gradlew :plugin:moltObfuscateFeatureProbeTest -PmoltFeature=F22-full-feature-apk \
+  -PtestAgp=8.13.2 -PtestGradle=8.13 --no-daemon
+./gradlew :plugin:moltObfuscateFeatureProbeTest -PmoltFeature=F23-full-feature-aab \
+  -PtestAgp=8.13.2 -PtestGradle=8.13 --no-daemon
+
+# 2) R6 (G44)
+./gradlew :plugin:moltObfuscateAgpCompatR6Test -PtestAgp=9.1.1 -PtestGradle=9.3.1 --no-daemon
+./gradlew :plugin:moltObfuscateAgpCompatR6Test -PtestAgp=9.3.1 -PtestGradle=9.5.0 --no-daemon
+
+# 3) DEX flatten off/on and stress (G46; stress needs a device)
+./gradlew -p sample :app:assembleGoogleRelease
+cp sample/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk /tmp/flatten-off.apk
+./gradlew -p sample :app:assembleGoogleRelease -PflattenDsl
+cp sample/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk /tmp/flatten-on.apk
+./scripts/flatten-stress.sh /tmp/flatten-off.apk /tmp/flatten-on.apk
+
+# 4) device runtime and AAB report
+./scripts/runtime-acceptance.sh --app --keep
+./scripts/verify-aab.sh   # needs the AAB from regression.sh --consumer --aab
+
+# 5) full AGP matrix (release window; includes R6 on AGP 9.1+)
+./tools/agp-compat.sh
+```
+
+Expected: the unit suite is 528 / 0; F22/F23 pass and report DEX flatten attempted and flattened
+methods > 0; R6 passes on the AGP 9 rows; the 24 StressProbe results match off/on; the runtime log
+has `flatprobe=ok` / `flatsem=ok`; the 18-row matrix and its R6 column pass. The strict-gate
+fail/warn/off scenarios remain G43 in §1.3.1. Real-project D18 numbers and the Compose/JNI-heavy
+shape check (KMP not covered) are B-class evidence in [releases/1.7.0.md](releases/1.7.0.md) and
+[ROADMAP.md](ROADMAP.md). CI mirror verification, 1.6.0 Central/Portal publication and the 1.7.0
+tag/two-channel release are release-window blockers in the release notes, not functional checks.
+
 ### 1.4 Cross-version and release process
 
 | ID | Item | Pass condition | How | Entry point |
 |---|---|---|---|---|
 | **V1** | AGP matrix | per version (8.0.2 / 8.5.1 / 8.13.2 / 9.3.1) AAR merge + library/app apply + arsc-rename boundary + **single-mode cross-module rejection** + CFF + 1.6 string-gate smoke; 18-row × 6-probe matrix: **108/108** (2026-12-16) | **auto** (local / scheduled / release tags) | `regression.sh --agp-matrix` |
-| **V2** | Release gate | `release-gate` green (unit + feature-probe-gate + runtime-smoke + mutation-check + extra-checks + agp-matrix); since 12-15 runtime-smoke also runs on push/PR (api 36 only) | **auto** (CI) | push `v*` tag |
+| **V2** | Release gate | `release-gate` green (unit + feature-probe-gate + r6-probe + full-feature-probe + runtime-smoke + mutation-check + extra-checks + agp-matrix); since 12-15 runtime-smoke also runs on push/PR (api 36 only) | **auto** (CI) | push `v*` tag |
 | **V3** | Version consistency | `moltVersion` / sample plugin version / CHANGELOG agree | **S · semi-auto** (three greps, not scripted) | `grep moltVersion gradle.properties` |
 
 ### 1.5 Not automatable (class B, human required)
@@ -294,13 +335,15 @@ the sample/jvm fixture; AAB by `verify-aab.sh`'s plaintext-gone and report asser
 
 **1.6.0 addendum**: A = G34–G38, G40–G43; S = G39; R13–R17 need a device (`runtime-acceptance.sh --app` / `verify-aab.sh`).
 
+**1.7.0 addendum**: A = G44–G45; S = G46; G43 remains the 1.6/1.7 strict-gate failure row. R6 is also a `release-gate` dependency (`r6-probe`).
+
 ---
 
 ## 2. Automatic check ↔ command ↔ CI
 
 | Check | Local command | CI job |
 |---|---|---|
-| G1 unit tests | `./gradlew :plugin:test` | `unit` |
+| G1 unit tests | `./gradlew :plugin:test :resource-keep:test` | `unit` |
 | G2 AGP E2E probes | `regression.sh` (no `--fast`) | `feature-probe-gate`, `feature-probe-gate-agp802` |
 | G3–G16 artifact assertions | `./scripts/regression.sh` | `runtime-smoke` |
 | G17–G19 host consumption | `./scripts/regression.sh --consumer` | `runtime-smoke` |
@@ -310,7 +353,7 @@ the sample/jvm fixture; AAB by `verify-aab.sh`'s plaintext-gone and report asser
 | R1–R6 app runtime | F19 probe | `runtime-smoke` |
 | R7–R9 AAR runtime | `runtime-acceptance.sh` | `runtime-smoke` |
 | V1 AGP matrix | `regression.sh --agp-matrix` | `agp-matrix` (schedule/manual + version tags; part of `release-gate`) |
-| V2 release gate | — | `release-gate` (tags; includes extra-checks + agp-matrix) |
+| V2 release gate | — | `release-gate` (tags; includes r6-probe, full-feature-probe, extra-checks, agp-matrix) |
 | G22–G25/G27/G29 1.4 build assertions | `./scripts/regression.sh` (`3b/6` step) | `runtime-smoke` / `extra-checks` |
 | G25 fd conflict | `./scripts/regression.sh` (`3b/6` step, `-PfdProbe`) | `runtime-smoke` / `extra-checks` |
 | G26 Central metadata | `:plugin:publishToMavenLocal -PcentralPublish` | `publish-central` (with secrets; real upload is M6) |
@@ -326,28 +369,40 @@ the sample/jvm fixture; AAB by `verify-aab.sh`'s plaintext-gone and report asser
 | R13–R17 1.6 device | `./scripts/runtime-acceptance.sh --app --keep` / `./scripts/verify-aab.sh` | `runtime-smoke` (push/PR api36; tag/nightly 30+36) |
 | F16/F17/F19 1.6 assertions | `MOLT_FEATURE_PROBE=... ./gradlew :plugin:moltObfuscateFeatureProbeTest -PmoltFeature=...` | `feature-probe-gate` / `runtime-smoke` |
 | R17 AAB runtime | `./scripts/verify-aab.sh` (with a device) | `runtime-smoke` |
+| G43 real string-gate failure | `./scripts/regression.sh --fast` (`-PleakProbe` / `-PleakGateEmpty`) | `runtime-smoke` / `extra-checks` |
+| G44 R6 | `./gradlew :plugin:moltObfuscateAgpCompatR6Test -PtestAgp=9.1.1 -PtestGradle=9.3.1 --no-daemon`; `./tools/agp-compat.sh` | `r6-probe` / `agp-matrix` |
+| G45/G46 full-feature / DEX flatten | F22/F23; `./tools/feature-probe.sh`; `scripts/flatten-stress.sh` | `full-feature-probe` (tag) / feature-probe nightly |
 
 ---
 
-## 3. Suggested pre-release sequence
+## 3. Suggested pre-release sequence (1.7.0)
 
 ```bash
+# 0) unit suite
+./gradlew :plugin:test :resource-keep:test
+
 # 1) build-time, full
 ./scripts/regression.sh --consumer --aab
 ./scripts/upgrade-continuity.sh
 ./scripts/mutation-check.sh
 
-# 2) cross-AGP (recommended for minor/major releases)
-./scripts/regression.sh --agp-matrix
+# 2) feature-gate and full-feature rows
+FEATURE_PROBE_TIER=gate ./tools/feature-probe.sh
+./gradlew :plugin:moltObfuscateFeatureProbeTest -PmoltFeature=F22-full-feature-apk -PtestAgp=8.13.2 -PtestGradle=8.13 --no-daemon
+./gradlew :plugin:moltObfuscateFeatureProbeTest -PmoltFeature=F23-full-feature-aab -PtestAgp=8.13.2 -PtestGradle=8.13 --no-daemon
 
-# 3) runtime (with a device, otherwise leave it to CI)
+# 3) cross-AGP (recommended for minor/major releases)
+./scripts/regression.sh --agp-matrix
+./tools/agp-compat.sh
+./gradlew :plugin:moltObfuscateAgpCompatR6Test -PtestAgp=9.1.1 -PtestGradle=9.3.1 --no-daemon
+
+# 4) runtime (with a device, otherwise leave it to CI)
 ./scripts/regression.sh --consumer --runtime
 ./scripts/runtime-acceptance.sh --release
 
-# 4) class-B items M1–M4, recorded
-
-# 5) tag and wait for release-gate
-git tag -a v1.4.0 -m "molt 1.4.0" && git push origin v1.4.0
+# 5) class-B items M1–M8 and the external shape record
+# 6) tag and wait for release-gate
+git tag -a v1.7.0 -m "molt 1.7.0" && git push origin v1.7.0
 ```
 
 ---
@@ -575,7 +630,7 @@ Default (dexControlFlow on, CFF off) and `-Pcff` were each restarted and sampled
 
 ## 7. Capability verification coverage (2026-12-15 snapshot)
 
-> 2026-12-15 snapshot. Snapshot totals: **454 tests, 0 failures (14 skipped)** (default AGP 8.13.2 / Gradle 8.13 matrix). Current suite totals are in §6.4 and the release notes; 1.6.0 acceptance entries are in §1.3.1.
+> 2026-12-15 snapshot. Snapshot totals: **454 tests, 0 failures (14 skipped)** (default AGP 8.13.2 / Gradle 8.13 matrix). Current suite totals are in §6.4 and the release notes; 1.6.0 acceptance entries are in §1.3.1, and current 1.7.0 additions (G43–G46 / R6) are in §1.3.2.
 
 ### 7.1 Capability × test coverage
 
