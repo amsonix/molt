@@ -27,7 +27,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 
 | ID | Item | Pass condition | How | Entry point |
 |---|---|---|---|---|
-| **G1** | Unit tests | 454 tests, 0 failures (14 skipped) | **auto** | `./gradlew :plugin:test` |
+| **G1** | Unit tests | 528 tests, 0 failures (16 skipped) | **auto** | `./gradlew :plugin:test :resource-keep:test` |
 | **G2** | AGP E2E probes | 8 probes (APK/AAB transform + AAR merge) pass | **auto** | `regression.sh` (skipped by `--fast`) |
 | **G3** | app-channel artifacts | APK and AAB both build | **auto** | `regression.sh` |
 | **G4** | APK resource obfuscation | original name `color_2E79B8` gone from arsc | **auto** | `regression.sh` |
@@ -192,7 +192,7 @@ cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity
 ### 1.3.1 1.6.0-specific checks (G34–G42 / R13–R15)
 
 ```bash
-# 0. Unit tests (automatic assertions for G36–G40; currently 454)
+# 0. Unit tests (automatic assertions for G36–G40; currently 528)
 ./gradlew :plugin:test
 
 # 1. Publish-artifact sensitive scan (G35): pass normally; injecting a word found in the jar must FAIL
@@ -391,7 +391,7 @@ git tag -a v1.4.0 -m "molt 1.4.0" && git push origin v1.4.0
 | AAR channel debug: keep resource / renamed component / provider init | ✅ | ✅ |
 | AAR channel release: same three with host R8 + consumer rules | ✅ | ✅ |
 | Regression summary | 23 passed · 0 failed | 23 passed · 0 failed |
-| Unit tests | 454 · 0 failed · 14 skipped | same (device independent) |
+| Unit tests | 528 · 0 failed · 16 skipped | same (device independent) |
 
 **Issues found by the first run** (all fixed, with regression tests):
 
@@ -573,3 +573,93 @@ Default (dexControlFlow on, CFF off) and `-Pcff` were each restarted and sampled
 
 > 1.7.0 P0-4 follow-up (2026-12-17): the R6 probes run as `moltObfuscateAgpCompatR6Test` on AGP 9.1.1 (CI `r6-probe`, required by `release-gate`; the local AGP matrix adds an R6 column for AGP 9.1+). AAR `-applymapping` survives AGP 9.1 default `repackageclasses` for a consumer app, and `optimizedResourceShrinking` builds with APK resource-table/name rewriting. See [PLAN-1.7.md](PLAN-1.7.md) P0-4.
 
+
+## 7. Capability verification coverage (2026-12-15 snapshot)
+
+> 2026-12-15 snapshot. Snapshot totals: **454 tests, 0 failures (14 skipped)** (default AGP 8.13.2 / Gradle 8.13 matrix). Current suite totals are in §6.4 and the release notes; 1.6.0 acceptance entries are in §1.3.1.
+
+### 7.1 Capability × test coverage
+
+| Capability | App-side coverage | Library-side coverage | Gaps |
+|------------|-------------------|-----------------------|------|
+| Junk Code | `JunkCodeGeneratorTest`, `JunkConfigResolverTest`, `JunkManifestMergerTest`; feature probe F04 | `smoke_libraryAarTransformAgainstConfiguredAgp` asserts classes.jar contains `shell/junk/` | none |
+| Resource overlay | `ResourceObfuscatorTest`, `ImageMetadataAntiDetectProcessorTest`, `ResDirOverlayCacheTest`, etc.; F01–F04 | the smoke test asserts `:library:moltObfuscateResourcesRelease` executes; demo produces overlay cache | none |
+| Resource table/name obfuscation | `ApkResourceTableRewriterTest`, `ResourcesObfuscatorLifecycleTest`; F05–F08 | `AarResourceRenamerTest` + `smoke_libraryAarResourceNameObfuscation` (keep-resource preservation, mapping publication) | none |
+| Component class rename | `ComponentScannerTest`, `RenameMappingTest`, `DexBinaryPatchWriterTest`; F09 | `AarClassRenamerTest` + `smoke_libraryAarTransformAgainstConfiguredAgp` (Manifest + classes.jar + mapping) | none |
+| View class rename | `ViewClassScannerTest`, `TextXmlViewClassReplacerTest`; F09 | added smoke assertion: layout XML references and classes.jar entries for custom Views renamed, view-mapping generated | none |
+| String encryption | `StringEncryptorTest`; F16 / F17 | `AarClassTransformVisitorsTest` (ciphertext restores) + `smoke_libraryAarStringEncryptionAndPerturb` | none |
+| Control-flow perturbation | `DexPerturberTest`; F21 | unit test + added smoke assertion that AAR class gets nop injection | none (historical; the 1.7.0 removal is covered by P1-4) |
+| assets perturbation | `AssetsProtectionEngineTest` | added `smoke_libraryAarAssetsEncryptCallSiteRewrite` asserts fake txt entry injection | none |
+| assets encryption | `AssetsEncryptTest`; F20 | `AarAssetsCallSiteVisitor` unit test + smoke (plaintext disappears, call site becomes FogAssets.open) | none |
+| Mapping composition | `MappingMergerTest`, `R8MappingAliasExpanderTest`; F00 | smoke asserts mapping exists only in build output and no `META-INF/molt/` inside the AAR; demo measured | none |
+| Baseline Profile | `MoltObfuscateBaselineProfileSyncTest`, `ZipArtProfilePatcherTest`; F13 | not applicable (host app produces it) | N/A |
+| Keep verification | `ApkResourceKeepVerifierTest`, `AabResourceKeepVerifierTest`, `MoltObfuscateArtifactVerifyTest`; F11 / F12 | `AarResourceKeepVerifierTest` + smoke with `verifyAarKeep` enabled | none |
+| Incremental/cache | Gradle up-to-date coverage | `smoke_libraryAarTransformIsCacheable` (second build UP-TO-DATE / FROM-CACHE) | none |
+| app+library in one build | — | `smoke_libraryAndAppBothApplyMoltPlugin`, `smoke_appBuildDoesNotTriggerLibraryAarTransform` (APK/AAB) | none |
+| Runtime name-lookup retention (1.6/1.7 P0-2) | `RuntimeLookupResourceScannerTest` (8); sample `lookup=ok`/`lookupfull=ok`; AGP matrix builds | AAB scan (`base/dex` + `base/resources.pb`) | Real project full-feature: 57 names, 36 retained; 21 unresolved classified as 12 platform / 9 third-party / 0 app-owned; TypedValue raw helper run on the sample device (`rawtyped=ok`) |
+| String-cipher algorithm (1.6) | `StringFogStrengthTest` (ChaCha20, tamper, wrong key); device `fogbench` | AAR uses the same engine | — |
+| ConstantValue channel (1.6) | `StaticConstantRuntimeTest`; device `const=ok` | AAR `visitField` channel | Proportion of `static final String` in the real project not measured |
+| String self-check gate (1.6/1.7 P0-1) | `StringLeakGateTest`, `ClassStringLeakGateTest`, source-residual ownership/manifest parser and `ClassStringConstantsTest`; sample annotation residual (`-PleakProbe`) + empty manifest (`-PleakGateEmpty`) regressions cover fail/warn/off; AAB report asserted by `verify-aab.sh`; AAR/JAR class-file reports and evidence reuse; legacy `molt.failOnConstantValueLeak` equals fail; all F rows assert gate reports | AAR/JAR class-file scanning retains existing semantics | Real project full-feature AAB: `inScopeLeaked=0`, `constantValueStillInStaticValues=0`; Pixel 4 universal install/ART verify/home launch pass; one `hello` residual in the AAR sample; annotation/metadata values require `keepStrings` |
+| String-key model (1.6) | `StringFogStrengthTest` (per-class, per-site, no embedded key); `StringEncryptorTest`; `AarClassTransformVisitorsTest` (per-site); sample `PerSiteFixture` + device `perseite=ok`; `-PnoSampleKey` regression for the unset warning | AAR `LibraryEncryptProbe` reflection; JVM `JarStringEncryptTest` | Key extraction remains a known boundary |
+| Output DEX structure verification (1.6) | `DexStructureVerifierTest` (4); sample build log; AGP matrix per-row log assertion | — | Does not cover ART type verification (see RESEARCH) |
+| retrace tasks (1.6) | `regression.sh`: app `sample/retrace-probe.txt` asserts inlined frames; AAR `sample/library-retrace-probe.txt` asserts a→readStyleable | AAR via `retraceReleaseAarStackTrace` | JAR has no R8 mapping (not applicable) |
+| Publish-artifact sensitive scan (1.6) | `verifyPublishArtifacts` + `scripts/scan_publish_artifacts.py` (injected-token test FAILED) | — | Real identifiers must be injected externally to validate |
+| Feature probe F rows (1.6) | F16/F17 assert APK/AAB dex has no `feature-probe-constant-24680` / `feature-per-site-probe-value`; F19 device asserts `const=ok`, `perseite=ok`; all F rows except assets-encrypt/dex-perturb assert gate reports exist and are not FAIL | F17 asserts through AAB | F11/F12 keep-verify still affected by the existing layout assertion issue (unrelated to 1.6, pending investigation) |
+| AGP matrix 1.6 smoke (1.6) | `smoke_1_6StringEncryptionAgainstConfiguredAgp`: 4-row CI matrix + 18-row matrix all pass (18/18 runs only the 1.6 probe); asserts perSite, gate report PASS, DEX structure verification log | — | The other five probes of the 18-row matrix remain historical baseline and were not re-run this round |
+| AAB 1.6 assertions (1.6) | `verify-aab.sh` asserts report PASS and ConstantValue/per-site plaintext absence; with a device install universal APK and run `const/lookup/perseite/fogbench` (R17) | AAB round trip via bundletool | CI extra-checks skip R17 when no device; `runtime-smoke` has run |
+| AAR 1.6 fixture (1.6) | `LibraryEncryptProbe` + JVM reflection reads per-site/ConstantValue/LDC; classes.jar plaintext gone | AAR package (merge) | No runtime host assertion for AAR |
+| JAR per-site (1.6) | `JarStringEncryptTest.perSiteKeyGivesEachOccurrenceItsOwnCiphertextAndDecrypts`; sample/JVM fixture; deterministic `-PjvmKey` | — | No JVM runtime probe dedicated to per-site (the greeting path covers it) |
+
+### 7.2 Three-layer verification commands
+
+#### Layer 1: unit + TestKit integration (required on PR)
+
+```bash
+./gradlew :plugin:test
+```
+
+Covers 454 tests: engine unit tests + library AAR end-to-end smoke + app/library same-build behavior regression.
+
+#### Layer 2: app regression (feature probe / E2E)
+
+```bash
+# APK/AAB transform E2E (switch must be explicitly enabled)
+RUN_SHELL_TRANSFORM_E2E=1 ./gradlew :plugin:test
+
+# feature probe matrix (gate tier is required on PR)
+FEATURE_PROBE_TIER=gate ./gradlew :plugin:moltObfuscateFeatureProbeMatrix
+
+# across AGP versions
+./gradlew :plugin:test -PtestAgp=8.0.2 -PtestGradle=8.0
+./gradlew :plugin:test -PtestAgp=9.3.1 -PtestGradle=9.5.0
+```
+
+App-side feature points F00–F21 are defined row by row in `tools/feature-probe-matrix.txt`; the gate tier covers baseline, overlay-rename, arsc-apk/aab, rename-apk and string-fog-assets, while nightly covers the rest. 1.6.0 added no F rows: its assertions live in unit tests plus `runtime-acceptance.sh --app` (const/lookup/fogbench/flatsem), see ACCEPTANCE §1.3.1.
+
+#### Layer 3: library acceptance (independent AAR delivery)
+
+```bash
+# specific library end-to-end cases
+./gradlew :plugin:test --tests "io.github.amsonix.molt.AgpCompatibilityTest.smoke_library*"
+
+# cross-version acceptance (sample is AGP 8.0.2)
+./gradlew :plugin:test --tests "io.github.amsonix.molt.AgpCompatibilityTest.smoke_libraryAarTransformAgainstConfiguredAgp" -PtestAgp=8.0.2 -PtestGradle=8.0
+./gradlew :plugin:test --tests "io.github.amsonix.molt.AgpCompatibilityTest.smoke_libraryAarTransformAgainstConfiguredAgp" -PtestAgp=9.3.1 -PtestGradle=9.5.0
+
+# real demo (sample, AGP 8.0.2)
+./gradlew :plugin:publishToMavenLocal
+# after enabling molt in sample/library/build.gradle:
+./gradlew -p sample :library:assembleRelease
+```
+
+Demo acceptance artifacts:
+
+- `sample/library/build/outputs/aar/library-release.aar`
+- `sample/library/build/molt/release/aar-mapping/` (component/view/resource/mapping)
+- no mapping / seed metadata inside the AAR (prevents reverse-engineering leakage)
+
+### 7.3 Boundaries that have already been tested (do not misread)
+
+- `./gradlew :app:assembleRelease` / `:app:bundleRelease` **do not** trigger the library AAR transform (measured on AGP 8.0.2 / 8.13.2 / 9.3.1); the library's compile-time tasks still run.
+- Therefore library AAR protection only takes effect when the library AAR is built explicitly (`:library:assembleRelease` / `bundleReleaseAar` / publishing).
+- On the library side, `componentRename` / `viewRename` / `renameResourceNames` / `stringEncrypt` / `assetsEncrypt` are off by default and must be explicitly enabled for acceptance.
