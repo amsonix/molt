@@ -20,7 +20,7 @@
 | 扩展块 | `molt { }` |
 | 当前版本 | `1.7.0` |
 | 要求 | AGP **8.0.0 – 9.3.x**（探测矩阵）· [探测报告](docs/COMPATIBILITY.zh-CN.md) |
-| 构建开销 | 真实多模块工程实测：**测不出显著开销** · [基准与复跑方法](docs/PERFORMANCE.zh-CN.md) |
+| 构建开销 | 真实多模块工程实测：**1.7 前能力集无显著开销**；opt-in 的 DEX flatten 单独测量 · [基准与复跑方法](docs/PERFORMANCE.zh-CN.md) |
 
 ## 它能做什么
 
@@ -54,7 +54,7 @@
 
 **资源名混淆只在产物阶段做，但 AAR 也能做**：AAR 的 `res/` 保存的是符号名，逐模块改名会破坏跨模块引用（library 的 layout 引用依赖模块的 `@color/...`，依赖侧改名后引用就悬空）。所以单模块 AAR 不改名，而是在 `aarPackage` 合并出整包之后再改——那时全图可见，名字、`R.txt`、XML 引用可以一起换。app 侧仍然走 `resources.arsc`。
 
-**app 与 library 的差别**：多数能力在 library 上都有对应实现（改类名/字符串加密/扰动走 class 文件 ASM 改写）。library 侧的 `componentRename` / `viewRename` / `stringEncrypt` / `assetsEncrypt` **默认关闭**，需显式开启；Baseline Profile 与签名仍只属于 app 层。mapping 只写入构建输出目录，**不进入 AAR**，避免泄露原名与 seed。
+**app 与 library 的差别**：多数能力在 library 上都有对应实现（改类名/字符串加密走 class 文件 ASM 改写；控制流能力目前仅 app 通道）。library 侧的 `componentRename` / `viewRename` / `stringEncrypt` / `assetsEncrypt` **默认关闭**，需显式开启；Baseline Profile 与签名仍只属于 app 层。mapping 只写入构建输出目录，**不进入 AAR**，避免泄露原名与 seed。
 
 ## 威胁模型（安全边界）
 

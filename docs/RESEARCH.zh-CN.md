@@ -26,7 +26,7 @@
 | 11 | `d0..dN` 同体轮换没有实质收益 | **否决** | 【推断】 |
 | 12 | 全量 per-site（+328 B/串）不划算 | **否决** | 【实测】 |
 | 13 | 白盒 T-box 在字符串场景性价比差（752 KB 表 + code lifting） | **否决** | 【论文】+【二手】 |
-| 14 | per-replica（3–10 副本） | **待定** | 【待核】 |
+| 14 | per-replica（3–10 副本；R4 数据已获得） | **待定（未排期）** | 【待核】 |
 | 15 | R8 会把可折叠的字符串连根拔掉（只剩 816 B） | **采纳** | 【实测】 |
 | 16 | `-keep,includecode` 被 R8 9.2.4 忽略 | **采纳** | 【实测】 |
 | 17 | L1 不透明谓词是"常量条件"，DSE 0.112 s 秒解 | **采纳** | 【实测】 |
@@ -235,8 +235,8 @@ molt 在 **R8 之后**改 DEX，R8 根本看不见插入的指令。所以 L1 �
 
 **代价**：约 110–130 条指令、450–500 B/站点，**需要 4–6 个空闲寄存器**。
 
-**待定的原因**：molt 的 `DexControlFlowFlattener` 目前要求"只认从未被任何指令引用过的寄存器"，
-连 2 个都很勉强；FLT 要 4–6 个，正面冲突。要么引入活跃性分析，要么退到更省寄存器的构造。
+**待定的原因**：瓶颈仍在寄存器。DEX flatten 现在能用活跃性复用一个分支点已死的整数寄存器作 switch state（D3I），
+但没有面向 FLT 4–6 个寄存器的通用分配或溢出策略。要么补寄存器压力处理，要么退到更省寄存器的构造。
 
 **Caveat**：FLT 是**已知定理**，有人写一条 `a^p mod p → a` 的重写规则就能绕过 solver；
 它抗自动化 DSE，不抗有领域知识的分析者。Z3 数据是本机单查询，未在真实 DEX DSE 工具上复测。
@@ -488,13 +488,13 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 
 | 项 | 状态 / 解阻条件 |
 |---|---|
-| D1 字符串加密分化 | **per-class/per-site 已落地**（12-15，§6.8）；R4 的真实工程去重数据仍缺；per-replica 未做 |
-| D2 CFF 加固档位 | **已关闭**（选 B：双 XOR share 已实施）。FLT 已实现但默认关（`predicateTier=flt`）；寄存器配额（4–6 个）未解，默认启用仍待定 |
+| D1 字符串加密分化 | **per-class/per-site 已落地**（12-15，§6.8）；R4 的真实工程去重数据已获得；per-replica 未做 |
+| D2 CFF 加固档位 | **已关闭**（选 B：双 XOR share 已实施）。FLT 已实现但默认关（`predicateTier=flt`）；通用 4–6 寄存器分配未解，默认启用仍待定 |
 | D3 工程化三项顺序 | **已由 1.7 范围解决**（R1/R2 已落地，P0-1..P0-4 已执行，R6 已实测） |
 | D4 `static final String` | **已解决**：class 层 ConstantValue 通道 + 门禁，真机 `const=ok`（§6.4 / §6.8） |
 | AGP 9.x 交互（#26） | **已验证**：AAR 的 `-applymapping` 在 AGP 9.1 默认 DEX repackaging 下仍被消费；`optimizedResourceShrinking` + APK 资源改写构建通过且未引用探针被收缩移除 |
 
-### 7.1 推荐但尚未实现（12-15 核对）
+### 7.1 推荐但尚未实现（2026-12-17 核对）
 
 按"调研已采纳/明确推荐、代码里还没有"筛（已核对代码路径）。**12-15 已补**：产物 DEX 结构重解析校验（§6.1）、
 门禁三态 + 报告 + 证据复用（`leakGate`）、retrace 任务、per-site key（`perSitePatterns`）。以下只剩未做项。
@@ -509,11 +509,11 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 - **payload 重定位**（switch / fill-array-data）——DEX 层 flatten 已保留 switch 指令/payload 和 fill-array-data/ArrayPayload；寄存器扩容会重建这些引用，switch 的 case 边保持直接。class 层 CFF 仍跳过这些形态。
 - **alias/trampoline 等价路径**替代死分支（L1 抗 DSE）——§9.2；未做。
 - **switch key 随机化 + padding**——§9.2；未做。
-- **FLT 默认启用**——已实现、opt-in；需寄存器配额/活跃性分析。
+- **FLT 默认启用**——已实现、opt-in；需要通用寄存器压力处理（D3I 只覆盖单个 switch state 寄存器）。
 - **DEX 层 flatten 覆盖扩展**——DEX flatten 已作为 opt-in 生效（当前 full-feature 91,579 个方法：共享 45,672 + 分区 45,907）；ART 精确常量/活跃性模型、read-conflict/family-mix 跳过与更多 API 覆盖仍待做。见 [design/DEX-FLATTEN.zh-CN.md](design/DEX-FLATTEN.zh-CN.md)。
 
 **待定 / 低优先**
-- per-replica（3–10 副本，D1，需 R4 数据）、3SAT 不透明常量（判断大概率不选）。
+- per-replica（3–10 副本；R4 数据已获得；1.7 不排期）、3SAT 不透明常量（判断大概率不选）。
 
 ---
 
@@ -802,14 +802,14 @@ ConstantValue 通道与 1.7.0 的严格泄露门禁都建立在这套 class 层�
 | R2 明文泄露门禁 | 关闭（1.6 落地） | 唯一可 fail：以变换自己的选择集为基准，在最终 APK/AAB 的所有 `classes*.dex` 上整值精确匹配，阈值 0。全池匹配只能诊断；**字符统计不能当门禁**；日志计数不是证据（UP-TO-DATE 不打印）；失败语义分层；增量用内容哈希；两个前置缺口（ConstantValue、URL 故意不加密） |
 | R3 常量分化 | 关闭（1.6 落地） | 默认 per-class 独立随机 key，≤5% 高价值串 per-site；实测每串增量 +29 / +40–61 / +328 B；`d0..dN` 同体轮换无收益；白盒性价比差；R8 会把可折叠字符串连根拔掉，`-keep,includecode` 被忽略 |
 | R5 抗 DSE 不透明谓词 | 关闭（D2 采用 B） | 纠正前提：post-R8 注入不会被 R8 删，问题是被符号执行看穿。Z3 5.5.0：`x(x+1)%2!=0` 0.112 s；FLT p=8191（64-bit）>120 s 超时；FLT base 取常量 0.0003 s 即解；hash 型是 48/48 漏报。FLT 约 110–130 指令、450–500 B/站点，需 4–6 个空闲寄存器 |
-| R4 放弃去重代价 | 开放 | 工具已就位（清单 `cnt:` 行 + `scripts/dedup-cost.py`）；sample：30 条明文 / 53 次出现 / 重复 23 → 约 +1.0–1.4 KB。真实工程数据仍未拿到 |
+| R4 放弃去重代价 | 已测量 | 工具已就位（清单 `cnt:` 行 + `scripts/dedup-cost.py`）；sample：30 条明文 / 53 次出现 / 重复 23 → 约 +1.0–1.4 KB。真实工程 1.6 full-feature 基线：6499 distinct / 14964 次出现 / 8465 个重复；全量随机化约增加 0.75–1.1 MB |
 | R6 R8 交互 | 关闭（1.7 P0-4） | 带 `-applymapping` 的 AAR 包把私有方法名钉住；AGP 9.1.1 下消费该 AAR 的 app 构建成功，app R8 mapping 把 `allowobfuscation` 探针类放进默认包（默认 repackageclasses 生效）。`shrinkResources` + `optimizedResourceShrinking` + bundle 资源改写构建成功：被引用字符串改名、未引用字符串被收缩。探针：`R6InteractionTest` / `moltObfuscateAgpCompatR6Test`；gate：feature-probe `r6-probe` job。未需要降级 |
 | D2 CFF 加固档位 | 关闭（已实施） | 选 B：state 拆成两个 XOR share；FLT 谓词后来作为 opt-in（`predicateTier=flt`，默认关）实现；C/D 未验证 |
 | D4 static final String | 关闭（决定已推翻） | 原选 C（明确不加密并记为限制）；12-14 推翻并落地：class 层 ConstantValue 通道 + 门禁，真机 `const=ok`（见 §6.4、§6.8） |
-| D1 字符串加密分化 | 开放（阻塞于 R4） | 待定：R4 的去重代价 + `decryptVariants` 的处置。12-15 已按 R3 方向落地每类 key、`decryptVariants` 默认 4 并真机验过；真实工程去重数据未到 |
+| D1 字符串加密分化 | 已解决（1.7 范围，per-class/per-site） | 每类 key、可选 per-site 与 `decryptVariants` 默认 4 已落地；R4 数据已获得；per-replica 仍未排期 |
 | D3 工程化三项 | 已解决 | 1.7 范围已确定；R1/R2 在 1.6 落地，R8 交互体检（R6）现由 P0-4 探针关闭 |
 
-**仍开放的票**：R4（真实工程去重数据）、D1（依赖 R4）。R6 与 D3 随 1.7 P0-4 关闭。
+**票状态**：R4 数据已获得；D1 的 per-class/per-site 部分已落地，per-replica 分支仍未排期；R6 与 D3 随 1.7 P0-4 关闭。
 **D4 的旧决定已被实现推翻**，以 §6.4 / §6.8 为准。
 
 ### 10.3 关键证据
@@ -843,14 +843,14 @@ DEX 数字来自合成 app。1.6 已落地每类独立 key、per-site、主密�
 
 **R4 放弃字符串池去重。** 工具：清单 `cnt:<digest>:<count>:<length>` + `scripts/dedup-cost.py`。
 sample googleRelease：30 条去重明文、53 次出现、重复 23 次，全部随机化估算 +1.0–1.4 KB；最大重复
-串出现 19 次（长度 15）。支持 `--keep-high N` 只随机化低频串。真实工程数据仍缺。
+串出现 19 次（长度 15）。支持 `--keep-high N` 只随机化低频串。真实工程 1.6 full-feature 基线：6499 distinct / 14964 次出现 / 8465 个重复；全量随机化约增加 0.75–1.1 MB。
 
 **R5 抗 DSE 不透明谓词。** Z3 5.5.0 实测：`x(x+1)%2 != 0` 0.112 s；FLT p=3/7/31 为 0.01/0.03/0.21 s；
 FLT p=8191（32-bit）40.4 s、（64-bit）>120 s；FLT base 取常量 0.0003 s 即解；纯 hash 是 48/48 漏报。
 推荐主力 FLT（p=8191、64 位、13 轮 square-and-multiply，约 110–130 指令/450–500 B 每站）；
 B 位循环 popcount（约 150 指令/600 B）；C 时间/identity 种子只对静态符号执行有效。
 DEX 硬约束：`const-wide` 10 B、`const/16` 4 B、`if-eqz` 偏移仅 ±32K code units；long 算术无立即数；
-最大工程约束是寄存器（FLT 需 4–6 个空闲寄存器，molt flattener 目前只认从未被引用的寄存器）。
+最大工程约束是寄存器（FLT 需 4–6 个空闲寄存器；DEX flatten 可复用一个已死整数寄存器作 switch state，但没有面向 4–6 个寄存器的通用分配或溢出策略）。
 检测工具：DeBogus/CaDeCFF 对 L1 秒删、FLT 大概率超时；Julian 无一手来源，不采信。
 Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查询、未在真实 DEX DSE 工具上复测。
 
@@ -870,8 +870,8 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
   D（try/catch）在 class 层 CFF 未做（DEX 层 flatten 已独立支持 try/catch）。
 - **D4（static final String）**：原选 C（不加密并记为限制）被推翻。最终在 class 层实现
   ConstantValue 通道（初值换密文 + `<clinit>` 还原），带产物门禁；踩坑记录见 §6.4。
-- **D1（字符串加密分化）**：R3 方向已落地 per-class 独立 key + per-site；真实工程去重数据未到，
-  `decryptVariants`（默认 4）仍作为入口轮换存在；per-replica 未做。
+- **D1（字符串加密分化）**：R3 方向已落地 per-class 独立 key + per-site；R4 真实工程数据已获得，
+  `decryptVariants`（默认 4）仍作为入口轮换存在；per-replica 未排期。
 - **D3（工程化三项）**：R1/R2 已在 1.6 落地；R6 已由 1.7 P0-4 关闭；1.7 范围已记录在 roadmap 中。
 
 ### 10.5 尚未指定 / Out of scope（原地图）
@@ -1028,14 +1028,14 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
 
 | # | 版本 | 问题 | 性质 | 1.6.0 结果 |
 |---|---|---|---|---|
-| 1 | 1.5.0 | 资源名混淆 → 运行时按名查找失败，调试面板崩溃 | 兼容性 | P0-1 已修（APK/AAB）；2026-12-16 真实工程全功能构建/启动通过，21 个动态名称待抽测 |
+| 1 | 1.5.0 | 资源名混淆 → 运行时按名查找失败，调试面板崩溃 | 兼容性 | P0-1 已修（APK/AAB）；2026-12-16 真实工程全功能构建/启动通过；1.7.0 P0-2 将 21 个未反查名字分类为平台 12 / 三方 9 / 应用自有 0 |
 | 2 | 1.4.0 | 源码注释含真实接入工程标识，随 sources jar 永久发布 | 工程治理 | P0-2 已修（publish 前置扫描） |
 | 3 | 1.3.0~1.5.0 | 控制流三功能的能力边界与文档描述不一致 | 能力/文档 | P0-3：CFF 默认值修正；`dexPerturb` legacy；flatten 暂停 |
 | 4 | 1.3.0~1.5.0 | 字符串加密把 key 嵌在密文里，强度实际为 0 | 安全 | P0-4 已修（密钥模型 + ChaCha20 + ConstantValue + per-site + 自检） |
 
 ### 12.2 DEX 层 flatten 调查与 1.7.0 重启
 
-- 实现已接入内部开关 `molt.dexControlFlow.flatten`（默认关），DSL 未暴露；`goto` 与条件跳转均可改写，
+- 1.6.0 末期，实现接在内部开关 `molt.dexControlFlow.flatten`（默认关）之后，DSL 未暴露；`goto` 与条件跳转均可改写，
   有逐方法回退与 7 类 skip 计数。
 - 第一次真机验收失败：平坦化作用到插件生成的 ChaCha20 helper，ART 报
   `VerifyError ... register v11 has type Conflict but expected Integer`。
@@ -1046,10 +1046,13 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
   （J/D 占两格、L/[ 为引用）加 `move-exception`。守卫后真机复验全绿。
 - **1.6.0 暂停状态（历史）**：剩余风险是引用类型的类层次合并未覆盖（String vs Integer 合并后当具体类型用），
   重启需要 verifier 级类型/生命周期分析或换设计（寄存器溢出 / 仅原语方法）。
-- 价值侧也无数据支撑: class 层 CFF 已提供平坦化能力且真机验过，DEX 层 flatten 的增量收益未测。
+- 1.6.0 末期，价值侧同样没有数据支撑：class 层 CFF 已提供平坦化能力且真机验过，DEX 层 flatten 的增量收益未测。
 - **2026-12-16 决策：1.7.0 重启并作为 P0 主轴**。用户明确要求把 DEX 层 flatten 深入做；
   设计、类型分析路线、覆盖和真机验收见 [ROADMAP](ROADMAP.zh-CN.md) 与
   [design/DEX-FLATTEN.zh-CN.md](design/DEX-FLATTEN.zh-CN.md)。
+- **当前状态（1.7.0）：** flatten 已作为 opt-in 的 `dexControlFlow.flatten` 公开；当前 full-feature 覆盖
+  91,579 个方法（共享 45,672 + 分区 45,907）。见 [DEX-FLATTEN](design/DEX-FLATTEN.zh-CN.md)
+  与 [1.7.0 发布说明](releases/1.7.0.zh-CN.md)。
 
 ### 12.3 CI 稳定性（P1-1）
 
@@ -1086,6 +1089,6 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
   （Compose BOM、192 个 `@Composable`/`setContent` 源文件；full-feature 构建、全类 ART
   verify、Compose 页面；每 ABI 25 个 `.so`、527 个 native 方法声明、native 库
   未变且日志无 JNI 失败）。KMP 仍未验证；验收沿用 ROADMAP「新功能准入条件」的五条门槛。
-- **P2 backlog（未排期）**：Full L2 substitution（需活跃变量分析）、`java.util.logging` 8 处收敛、
-  PNG lossless 压缩（纯体积）、per-replica（需 R4 数据）、3SAT 不透明常量（大概率不选）。
+- **P2 backlog（未排期）**：Full L2 substitution（需活跃变量分析）、PNG lossless 压缩（纯体积）、
+  per-replica（R4 数据已获得；未排期）、3SAT 不透明常量（大概率不选）。
 - **不在 1.6 范围**：VMP / native / RASP 等新混淆类别（见 ROADMAP「明确不做的方向」）。

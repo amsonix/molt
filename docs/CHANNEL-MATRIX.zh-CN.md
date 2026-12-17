@@ -12,7 +12,7 @@
 | **P** = library 整包 | `com.android.library`，`aarPackage { mode = single 或 merge }` | `build/molt-aar/<variant>/` 下的 AAR + POM + mapping |
 
 三条 Android 通道共享同一份 `molt { }` DSL 与同一套 variant 计划，差别只在**产物改写挂在哪一步**。
-JVM/JAR 通道（`java-library` / `java`）是独立的第四条，1.6 能力见 §7。
+JVM/JAR 通道（`java-library` / `java`）是独立的第四条；JVM/JAR 能力详见 §7。
 
 - **A**：产物是终点，改写直接作用在 APK/AAB 上
 - **L**：产物不动，只在编译期往工程里注入东西
@@ -33,7 +33,9 @@ JVM/JAR 通道（`java-library` / `java`）是独立的第四条，1.6 能力见
 | View 改名 | ✅ | ❌ | ✅ | `viewRename.enabled`（同上） |
 | **资源名混淆** | ✅ | ❌ | ✅ | **恒开**，无开关 |
 | assets 保护 / 加密 | ✅（TypedValue raw overload，1.7 P0-2） | ❌ | ✅ | `assetsProtect.enabled` / `assetsEncrypt.enabled` |
-| DEX / class 扰动 | ❌ | ❌ | ❌ | `dexPerturb` 实现已在 1.7.0 移除；兼容开关 no-op。控制流保护用 `dexControlFlow` |
+| 控制流平坦化（`cff`，opt-in） | ✅ | ❌ | ❌ | `cff.enabled`；JAR 通道也支持 class 层 CFF |
+| DEX 控制流 + flatten（opt-in） | ✅ | ❌ | ❌ | `dexControlFlow.enabled`，可选 `flatten`；仅 app DEX |
+| `dexPerturb`（legacy，no-op） | ❌ | ❌ | ❌ | 1.7.0 已删除实现；只保留兼容开关 |
 | R8（shrink + 类名混淆） | ✅ | ❌ | ✅ | `aarPackage.minifyEnabled`（默认 false） |
 | **bundle 资源混淆**（`resources.arsc`） | ✅ | ❌ | ❌ | AAR 里没有 arsc |
 
@@ -87,12 +89,14 @@ grep -n "@get:Input" plugin/src/main/kotlin/io/github/amsonix/molt/MoltObfuscate
 
 声明了 `@Input` 且任务里读它，才会真的影响构建产物；只是 DSL 上有属性、任务没读，就是"设了不生效"，应该在告警清单里出现。
 
-## 7. 1.6.0 能力 × 通道（含 JVM/JAR）
+## 7. 各通道能力详情（含 JVM/JAR）
 
-> 「测试」列写明当前**自动断言**的位置；“未接线/未验证”会在备注里说明。
+> 本表最初是 1.6.0 的能力审计，这里持续更新；1.7 新增项已内联标注。「测试」列写明当前**自动断言**的位置；“未接线/未验证”会在备注里说明。
 
-| 1.6 能力 | A (APK/AAB) | P (AAR) | J (JVM jar) | 当前自动断言 |
+| 能力 | A (APK/AAB) | P (AAR) | J (JVM jar) | 当前自动断言 |
 |---|:---:|:---:|:---:|---|
+| class 层 CFF（opt-in） | ✅ | ❌ | ✅ | App：CFF smoke/full-feature；JAR：CFF 测试；AAR package：无 class 层 CFF |
+| DEX 控制流 + flatten（1.7，opt-in） | ✅ | ❌ | ❌ | App：DEX 计数与全类 ART；`flatten` 为 opt-in；AAR/JAR 不执行 DEX transform |
 | 密钥模型（显式 key / 未设置告警 / per-class key） | ✅ | ✅ | ✅（`key`） | APK：固定 key 两次同哈希 + `-PnoSampleKey` 告警；JAR：`-PjvmKey` 决定性；AAR：sample 固定 key + 反射 |
 | ChaCha20 + 流式扩散 | ✅ | ✅ | ✅ | APK `fogbench=`；AAR/JAR 真实 JVM 反射解密 |
 | `static final String` ConstantValue | ✅ | ✅ | ✅ | APK `const=ok`；AAB dex 无明文；AAR/JAR 反射读回 |

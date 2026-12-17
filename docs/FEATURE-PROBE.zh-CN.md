@@ -17,7 +17,7 @@ English: [FEATURE-PROBE.md](FEATURE-PROBE.md)
 
 ## 探针类型（probe）
 
-与 AGP 矩阵相同的 5 类，但每行只跑 **一种或一组**：
+与 AGP 矩阵相同的核心类别（本表五种），但每行只跑 **一种或一组**：
 
 | probe | Gradle 任务 | 适用功能 |
 |-------|-------------|----------|
@@ -65,7 +65,7 @@ Preset = 在 `AgpTestFixture.writeFixture` 之上的 **声明式覆盖**（`Feat
 
 | tier | CI | 说明 |
 |------|-----|------|
-| `gate` | PR 必过 | 核心功能，约 5 行 |
+| `gate` | PR 必过 | 矩阵中的 gate 行 |
 | `nightly` | nightly job | 全部 nightly preset；F22/F23 为 required |
 | `cross-agp` | release/weekly | 在 **9.3.0 / 9.5.0** 上复跑 gate 子集 |
 | `weekly` | weekly job | sample / 宿主 integration smoke（缺目录时 SKIP） |
@@ -144,7 +144,7 @@ Gradle 任务：
 flowchart TB
   PR[PR] --> unit[:plugin:test]
   PR --> agp_gate[agp-compat 8.13.2 required]
-  PR --> feat_gate[feature-probe tier=gate ~5 rows]
+  PR --> feat_gate[feature-probe tier=gate]
   nightly[nightly] --> agp_full[agp-compat 18 rows]
   nightly --> feat_full[feature-probe tier=nightly]
   weekly[weekly] --> cross[feature cross-agp 9.3.0 gate subset]
@@ -152,8 +152,8 @@ flowchart TB
 
 | Job | 预估耗时 | Runs |
 |-----|----------|------|
-| feature gate | ~15–25 min | 5 presets × 1 probe each |
-| feature nightly | ~45–60 min | ~15 rows × 1 probe |
+| feature gate | ~15–25 min | gate 行 × 每个 1 个 probe |
+| feature nightly | ~45–60 min | nightly 行 × 每个 1 个 probe |
 | cross-agp | ~10 min | 3 rows × 9.3.0 |
 
 ## 实现阶段

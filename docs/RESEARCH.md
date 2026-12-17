@@ -26,7 +26,7 @@ Chinese: [RESEARCH.zh-CN.md](RESEARCH.zh-CN.md)
 | 11 | `d0..dN` rotation of identical bodies has no real benefit | **Rejected** | [Inference] |
 | 12 | Full per-site (+328 B/string) is not worthwhile | **Rejected** | [Measured] |
 | 13 | White-box T-box is poor value in the string scenario (752 KB tables + code lifting) | **Rejected** | [Paper]+[Secondary] |
-| 14 | per-replica (3–10 copies) | **Pending** | [To verify] |
+| 14 | per-replica (3–10 copies; R4 data is available) | **Pending (unscheduled)** | [To verify] |
 | 15 | R8 uproots foldable strings entirely (only 816 B left) | **Adopted** | [Measured] |
 | 16 | `-keep,includecode` is ignored by R8 9.2.4 | **Adopted** | [Measured] |
 | 17 | The L1 opaque predicate is a "constant condition"; DSE solves it in 0.112 s | **Adopted** | [Measured] |
@@ -232,8 +232,10 @@ but "being seen through by symbolic execution". (The earlier research report's s
 
 **Cost**: about 110–130 instructions, 450–500 B per site, **needs 4–6 free registers**.
 
-**Why pending**: molt's `DexControlFlowFlattener` currently requires "registers never referenced by any instruction",
-so even 2 is barely possible; FLT needs 4–6, a direct conflict. Either add liveness analysis, or fall back to a construction that uses fewer registers.
+**Why pending**: register pressure is still the constraint. DEX flatten now reuses one liveness-dead
+integer as the switch state (D3I), but it has no general allocator or spilling path for the 4–6
+registers FLT needs. Either add that register-pressure handling, or use a construction that needs
+fewer registers.
 
 **Caveat**: FLT is a **known theorem**; anyone can write a single rewrite rule `a^p mod p → a` to bypass the solver.
 It resists automated DSE, not an analyst with domain knowledge. The Z3 data are single local queries and were not re-tested on a real DEX DSE tool.
@@ -485,13 +487,13 @@ package name alone; the A/B/C split is just misdirection.
 
 | Item | Status / unblock condition |
 |---|---|
-| D1 string-encryption diversification | **per-class/per-site landed** (12-15, §6.8); R4's real-project dedup data still missing; per-replica not done |
-| D2 CFF hardening tier | **closed** (chose B: dual XOR share implemented). FLT implemented but off by default (`predicateTier=flt`); register quota (4–6) unresolved, default-on still pending |
+| D1 string-encryption diversification | **per-class/per-site landed** (12-15, §6.8); R4 real-project dedup data is now available; per-replica is not done |
+| D2 CFF hardening tier | **closed** (chose B: dual XOR share implemented). FLT implemented but off by default (`predicateTier=flt`); general 4–6-register allocation unresolved, default-on still pending |
 | D3 ordering of the three engineering items | **resolved by 1.7 scope** (R1/R2 landed; P0-1..P0-4 executed; R6 measured) |
 | D4 `static final String` | **resolved**: class-level ConstantValue channel + gate, real device `const=ok` (§6.4 / §6.8) |
 | AGP 9.x interaction (#26) | **verified**: AAR `-applymapping` survives AGP 9.1 default DEX repackaging when consumed; `optimizedResourceShrinking` + APK resource rewrite builds and shrank the unused probe |
 
-### 7.1 Recommended but not yet implemented (checked 12-15)
+### 7.1 Recommended but not yet implemented (checked 2026-12-17)
 
 Filtered by "adopted/explicitly recommended by research, not yet in code" (code paths checked). **Added 12-15**: artifact DEX structure re-parse verification (§6.1),
 gate three states + report + evidence reuse (`leakGate`), retrace task, per-site key (`perSitePatterns`). Only not-done items remain below.
@@ -506,11 +508,11 @@ gate three states + report + evidence reuse (`leakGate`), retrace task, per-site
 - **Payload relocation** (switch / fill-array-data) — DEX-level flatten now preserves switch instructions/payloads and fill-array-data/ArrayPayload; widening rebuilds those references. Switch case edges remain direct. Class-level CFF still skips these shapes.
 - **alias/trampoline equivalent paths** replacing dead branches (L1 against DSE) — §9.2; not done.
 - **switch key randomization + padding** — §9.2; not done.
-- **FLT default-on** — implemented, opt-in; needs register quota / liveness analysis.
+- **FLT default-on** — implemented, opt-in; needs general register-pressure handling (D3I covers only one switch-state register).
 - **DEX-level flatten coverage expansion** — DEX flatten is live as opt-in (91,579 methods in the current full-feature: 45,672 shared + 45,907 partitioned); the exact ART constant/liveness model, read-conflict/family-mix skips and broader API coverage remain. See [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md).
 
 **Pending / low priority**
-- per-replica (3–10 copies, D1, needs R4 data), 3SAT opaque constants (judged likely not chosen).
+- per-replica (3–10 copies; R4 data is available; not planned for 1.7), 3SAT opaque constants (judged likely not chosen).
 
 ---
 
@@ -834,14 +836,14 @@ declare `keep.xml`.
 | R2 plaintext-leak gate | Closed (landed in 1.6) | The only thing that may fail: using the transformation's own selection set as baseline, exact full-value matching on all `classes*.dex` in the final APK/AAB, threshold 0. Whole-pool matching is diagnostic only; **character statistics cannot be a gate**; log counts are not evidence (not printed when UP-TO-DATE); failure semantics layered; increments by content hash; two prerequisite gaps (ConstantValue, URLs deliberately unencrypted) |
 | R3 constant diversification | Closed (landed in 1.6) | Default per-class independent random key, ≤5% high-value strings per-site; measured per-string increments +29 / +40–61 / +328 B; `d0..dN` identical-body rotation has no benefit; white-box has poor value; R8 uproots foldable strings, `-keep,includecode` is ignored |
 | R5 DSE-resistant opaque predicates | Closed (D2 adopted B) | Corrected premise: post-R8 injection is not deleted by R8; it is seen through by symbolic execution. Z3 5.5.0: `x(x+1)%2!=0` 0.112 s; FLT p=8191 (64-bit) >120 s timeout; FLT base constant 0.0003 s solved; hash type 48/48 false negatives. FLT is about 110–130 instructions, 450–500 B/site, needs 4–6 free registers |
-| R4 cost of giving up dedup | Open | Tooling in place (manifest `cnt:` line + `scripts/dedup-cost.py`); sample: 30 plaintexts / 53 occurrences / 23 duplicates → about +1.0–1.4 KB. Real-project data still not obtained |
+| R4 cost of giving up dedup | Measured | Tooling in place (manifest `cnt:` line + `scripts/dedup-cost.py`); sample: 30 plaintexts / 53 occurrences / 23 duplicates → about +1.0–1.4 KB. Real-project baseline (1.6 full-feature): 6499 distinct / 14964 occurrences / 8465 duplicates; full randomization would add about 0.75–1.1 MB |
 | R6 R8 interaction | Closed (1.7 P0-4) | AAR package with `-applymapping` pins its private method name; an app consuming that AAR under AGP 9.1.1 builds, and its R8 mapping puts an `allowobfuscation` probe class in the default package (default repackageclasses active). `shrinkResources` + `optimizedResourceShrinking` + bundle resource obfuscation builds; referenced string is renamed, unused string is shrunk away. Probes: `R6InteractionTest` / `moltObfuscateAgpCompatR6Test`; gate: feature-probe `r6-probe` job. No downgrade was required |
 | D2 CFF hardening tier | Closed (implemented) | Chose B: split state into two XOR shares; the FLT predicate was later implemented as opt-in (`predicateTier=flt`, off by default); C/D unverified |
 | D4 static final String | Closed (decision overturned) | Originally chose C (explicitly do not encrypt and record it as a limitation); overturned and landed 12-14: class-level ConstantValue channel + gate, real device `const=ok` (see §6.4, §6.8) |
-| D1 string-encryption diversification | Open (blocked on R4) | Pending: R4's dedup cost + disposition of `decryptVariants`. 12-15 landed per-class keys and `decryptVariants` default 4 in the R3 direction, verified on a real device; real-project dedup data has not arrived |
+| D1 string-encryption diversification | Resolved for 1.7 scope (per-class/per-site) | Per-class keys, optional per-site and `decryptVariants` default 4 are in; R4 data is available; per-replica remains unscheduled |
 | D3 the three engineering items | Resolved | 1.7 scope is fixed; R1/R2 landed in 1.6 and the R8 checkup (R6) is now closed by P0-4 probes |
 
-**Votes still open**: R4 (real-project dedup data), D1 (depends on R4). R6 and D3 are closed as of 1.7 P0-4.
+**Vote status**: R4 data is now available; D1's per-class/per-site part has landed and its per-replica branch is unscheduled; R6 and D3 are closed as of 1.7 P0-4.
 **D4's old decision has been overturned by the implementation**; §6.4 / §6.8 prevail.
 
 ### 10.3 Key evidence
@@ -875,14 +877,14 @@ and the DEX numbers come from a synthetic app. 1.6 has landed per-class independ
 
 **R4 giving up string-pool dedup.** Tooling: manifest `cnt:<digest>:<count>:<length>` + `scripts/dedup-cost.py`.
 sample googleRelease: 30 distinct plaintexts, 53 occurrences, 23 duplicates; randomizing all is estimated at +1.0–1.4 KB; the most repeated
-string appears 19 times (length 15). Supports `--keep-high N` to randomize only low-frequency strings. Real-project data still missing.
+string appears 19 times (length 15). Supports `--keep-high N` to randomize only low-frequency strings. Real-project baseline (1.6 full-feature): 6499 distinct / 14964 occurrences / 8465 duplicates; full randomization would add about 0.75–1.1 MB.
 
 **R5 DSE-resistant opaque predicates.** Z3 5.5.0 measured: `x(x+1)%2 != 0` 0.112 s; FLT p=3/7/31 are 0.01/0.03/0.21 s;
 FLT p=8191 (32-bit) 40.4 s, (64-bit) >120 s; FLT with a constant base solves in 0.0003 s; pure hash gives 48/48 false negatives.
 Recommended main option: FLT (p=8191, 64-bit, 13 rounds of square-and-multiply, about 110–130 instructions / 450–500 B per site);
 option B bit-loop popcount (about 150 instructions / 600 B); option C time/identity seeds are only valid against static symbolic execution.
 DEX hard constraints: `const-wide` 10 B, `const/16` 4 B, `if-eqz` offset only ±32K code units; long arithmetic has no immediates;
-the biggest engineering constraint is registers (FLT needs 4–6 free registers, and molt's flattener currently only recognizes registers never referenced).
+the biggest engineering constraint is registers (FLT needs 4–6 free registers; DEX flatten can reuse one dead integer for its switch state, but there is no general 4–6-register allocator or spilling path).
 Detection tools: DeBogus/CaDeCFF remove L1 instantly and most likely time out on FLT; Julian has no primary source and is not accepted.
 Caveat: FLT's known theorem can be bypassed by a domain-specific rewrite; the Z3 data are single local queries and were not re-tested on a real DEX DSE tool.
 
@@ -904,8 +906,8 @@ and `tools/agp-compat.sh` reports R6 for AGP 9.1+. No silent skip or downgrade w
   D (try/catch) not done for class-level CFF (DEX-level flatten independently supports try/catch now).
 - **D4 (static final String)**: the original choice C (do not encrypt and record as a limitation) was overturned. Finally implemented the class-level
   ConstantValue channel (initial value becomes ciphertext + `<clinit>` restore), with an artifact gate; pitfalls documented in §6.4.
-- **D1 (string-encryption diversification)**: the R3 direction has landed per-class independent key + per-site; real-project dedup data has not arrived,
-  and `decryptVariants` (default 4) still exists as entry rotation; per-replica not done.
+- **D1 (string-encryption diversification)**: the R3 direction has landed per-class independent key + per-site; R4 real-project data is available
+  and `decryptVariants` (default 4) still exists as entry rotation; per-replica is not planned.
 - **D3 (the three engineering items)**: R1/R2 landed in 1.6; R6 is closed by 1.7 P0-4; 1.7 scope is recorded in the roadmap.
 
 ### 10.5 Not yet specified / Out of scope (original map)
@@ -1062,14 +1064,14 @@ The 1.3.0 lesson was "sample stayed green for months; the first real project exp
 
 | # | Version | Problem | Nature | 1.6.0 result |
 |---|---|---|---|---|
-| 1 | 1.5.0 | Resource-name obfuscation → runtime lookup by name failed, debug panel crashed | Compatibility | P0-1 fixed (APK/AAB); real-project full-feature build/startup passed 2026-12-16; 21 dynamic names need business-path checks |
+| 1 | 1.5.0 | Resource-name obfuscation → runtime lookup by name failed, debug panel crashed | Compatibility | P0-1 fixed (APK/AAB); real-project full-feature build/startup passed 2026-12-16; 1.7.0 P0-2 classified the 21 unresolved lookups (12 platform / 9 third-party / 0 app-owned) |
 | 2 | 1.4.0 | Source comments contained real integration-project identifiers, permanently published with the sources jar | Engineering governance | P0-2 fixed (pre-publish scan) |
 | 3 | 1.3.0~1.5.0 | Capability boundaries of the three control-flow features inconsistent with the documentation | Capability/docs | P0-3: CFF defaults corrected; `dexPerturb` legacy; flatten paused |
 | 4 | 1.3.0~1.5.0 | String encryption embedded the key in the ciphertext, actual strength 0 | Security | P0-4 fixed (key model + ChaCha20 + ConstantValue + per-site + self-check) |
 
 ### 12.2 DEX-level flatten investigation and 1.7.0 restart
 
-- The implementation is wired behind the internal switch `molt.dexControlFlow.flatten` (off by default), not exposed in the DSL; both `goto` and conditional jumps can be rewritten,
+- At the end of 1.6.0 the implementation was wired behind the internal switch `molt.dexControlFlow.flatten` (off by default) and was not exposed in the DSL; both `goto` and conditional jumps could be rewritten,
   with per-method fallback and 7 skip counters.
 - The first real-device acceptance failed: flattening applied to the plugin-generated ChaCha20 helper; ART reported
   `VerifyError ... register v11 has type Conflict but expected Integer`.
@@ -1080,9 +1082,12 @@ The 1.3.0 lesson was "sample stayed green for months; the first real project exp
   (J/D take two slots, L/[ are references) and added `move-exception`. After the guard, real-device re-verification is all green.
 - **1.6.0 paused state (historical)**: the remaining risk is that class-hierarchy merging of reference types is not covered (String vs Integer merged and then used as a concrete type);
   continuing requires verifier-level type/lifetime analysis or a different design (register spilling / primitives-only methods).
-- The value side has no supporting data either: class-level CFF already provides flattening and has been verified on a real device; the incremental benefit of DEX-level flatten is unmeasured.
+- At the end of 1.6.0 the value side had no supporting data either: class-level CFF already provided flattening and had been verified on a real device; the incremental benefit of DEX-level flatten was unmeasured.
 - **Decision 2026-12-16: restart in 1.7.0 as a P0 mainline item.** The request is to make DEX-level flatten thorough;
   see [ROADMAP](ROADMAP.md) and [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md).
+- **Current status (1.7.0):** flatten is exposed as the opt-in `dexControlFlow.flatten`; the current
+  full-feature build covers 91,579 methods (45,672 shared + 45,907 partitioned). See
+  [DEX-FLATTEN](design/DEX-FLATTEN.md) and the [1.7.0 release notes](releases/1.7.0.md).
 
 ### 12.3 CI stability (P1-1)
 
@@ -1126,7 +1131,7 @@ The 1.3.0 lesson was "sample stayed green for months; the first real project exp
   ART verify, a Compose screen; 25 `.so` libraries per ABI, 527 native method declarations,
   native libraries unchanged and no JNI failure in logs). KMP remains unverified; the acceptance follows
   the five gates in ROADMAP "Admission criteria for new features".
-- **P2 backlog (unscheduled)**: Full L2 substitution (needs liveness analysis), consolidate 8 `java.util.logging` occurrences,
-  PNG lossless compression (size only), per-replica (needs R4 data), 3SAT opaque constants (most likely not chosen).
+- **P2 backlog (unscheduled)**: Full L2 substitution (needs liveness analysis), PNG lossless compression (size only),
+  per-replica (R4 data is available; not planned), 3SAT opaque constants (most likely not chosen).
 - **Out of 1.6 scope**: new obfuscation categories such as VMP / native / RASP (see ROADMAP "Explicitly not planned").
 

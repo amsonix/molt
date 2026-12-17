@@ -8,10 +8,10 @@
 # 单元测试（PR gate）
 ./gradlew :plugin:moltObfuscateCheck
 
-# Feature probe gate（5 行）
+# Feature probe gate（PR 必跑，行集见 tools/feature-probe-matrix.txt）
 FEATURE_PROBE_TIER=gate ./tools/feature-probe.sh
 
-# AGP 兼容矩阵（18 版本 × 5 探针 = 90/90，本地约 1–2h）
+# AGP 兼容矩阵（18 版本 × 6 探针；AGP 9.1+ 另有 R6，本地约 1–2h）
 ./tools/agp-compat.sh
 # 报告 → build/reports/agp-compat/report.md
 
@@ -29,7 +29,7 @@ FEATURE_PROBE_TIER=gate ./tools/feature-probe.sh
 
 ## 发布
 
-版本号：`gradle.properties` → `moltVersion`（当前 **1.6.0**）
+版本号：`gradle.properties` → `moltVersion`（当前 **1.7.0**）
 
 ### Gradle Plugin Portal
 

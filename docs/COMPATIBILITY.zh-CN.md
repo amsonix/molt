@@ -11,6 +11,8 @@ English: [COMPATIBILITY.md](COMPATIBILITY.md)
 | 全链路（APK/AAB transform + rename） | **8.0.0 – 9.3.0** |
 | `aarPackage`（library 整包 / 单模块） | **8.0.2 / 8.5.1 / 8.13.2 / 9.3.1（E2E 实测通过）** |
 
+全链路矩阵每行 6 个 probe；8.0.2–9.3.0 共 18 行 × 6 = **108/108 通过**（1.6.0 基线，本地）；AGP **8.0.0** 只在较早的 5-probe 基线上单独验证 **5/5 通过**（2026-08-07）。1.7.0 的 R6 列见下。
+
 `aarPackage` 的验证矩阵（同一用例 `smoke_libraryAarPackageMergesEmbeddedModule`）：
 
 | AGP | Gradle | 结果 |
@@ -69,8 +71,6 @@ org.gradle.configuration-cache=true
 ```
 
 AGP 矩阵探针尚未单独 gate CC；Gradle 8.5+ 宿主建议在本地验证。
-
-> 1.6.0 起 `tools/agp-compat.sh` 每行新增第 6 个 probe（1.6 字符串加密 smoke）；上面 90/90 是旧 5-probe 基线。
 
 > 1.7.0 P0-4 为 AGP 9.1+ 增加 R6 probe（`moltObfuscateAgpCompatR6Test`）：AAR 的 `-applymapping` ×
 > AGP 9.1 默认 `repackageclasses`，以及 `optimizedResourceShrinking` × APK 资源名/资源表改写。

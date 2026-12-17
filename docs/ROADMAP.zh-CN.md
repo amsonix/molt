@@ -1,6 +1,6 @@
 # Molt Roadmap / Backlog
 
-记录已讨论的方向与状态（含 1.6.0 闭环），按优先级排序。
+记录已讨论的方向与状态（含 1.6.0 闭环与 1.7.0 交付），按优先级排序。
 
 > 1.7.0 发布说明（候选）：**[releases/1.7.0.zh-CN.md](releases/1.7.0.zh-CN.md)**；1.6.0：**[releases/1.6.0.zh-CN.md](releases/1.6.0.zh-CN.md)**；未完成项与调查见 [RESEARCH §12](RESEARCH.zh-CN.md)。
 
@@ -11,7 +11,7 @@
 **规划基线（1.6.0，2026-12-16）。** 之前现有真实工程的全功能验证留下以下观测和驱动因素：
 
 - class CFF 平坦化 500 个方法（候选 5043，默认上限），其中 28 个含循环；5043 是 CFF 候选，不是 DEX flatten 的候选数；
-- DEX flatten 仍是内部开关、默认关闭，真实工程尚未测；sample 只有 `flatprobe=ok` / `flatsem=ok`；
+- DEX flatten 当时仍是内部开关、默认关闭，真实工程尚未测；sample 只有 `flatprobe=ok` / `flatsem=ok`；
 - per-site：9 个调用点；attr 改名：2231 个；Junk Activity：5 个；
 - 动态 `getIdentifier`：扫描 57 个，保留 36 个，21 个无法反查；仍有 1 处 typed `openRawResource` 未改写；
 - 字符串自检：6499 条已加密明文、141 条残留、3 条 ConstantValue 仍在 `static_values`（默认 `warn`）；
@@ -68,12 +68,12 @@
 | ~~配置内联化~~（已否决：保护强度不增——解密函数同在 dex 可提取；字符串常量常驻内存 GC 不回收、dex 膨胀。assets 加密按需解密内存可控，保留为唯一方案） | — | — | 已否决 |
 | ~~全插件 java.util.logging → Gradle logger 收编~~ | 告警可见性 | 半天 | ✅ 1.4.0 完成（`BuildLog` 显式注入，5 处 JUL 清零） |
 | ~~cross-agp 9.3.0 探针行升 gate~~ | 兼容性回归 | 半小时 | ✅ 1.4.0 完成（`feature-probe-cross-agp` 纳入 PR） |
-| **资源名混淆的运行时查找安全**（扫描 dex 里 `getIdentifier` 的常量，自动保留对应资源名） | 真实工程兼容性 | 2–3 天（自动推导）/ 半天（预设 + 告警） | **1.6.0 已完成 P0-1**（2026-12-16 真实工程全功能构建/启动通过；21 个动态名称待业务路径抽测），见 releases/1.6.0.zh-CN.md；用于消除 `Resources$NotFoundException: String resource ID #0x0` 这类运行时崩溃 |
+| **资源名混淆的运行时查找安全**（扫描 dex 里 `getIdentifier` 的常量，自动保留对应资源名） | 真实工程兼容性 | 2–3 天（自动推导）/ 半天（预设 + 告警） | **1.6.0 已完成 P0-1**（2026-12-16 真实工程全功能构建/启动通过）；1.7.0 P0-2 将 21 个未反查名字分类为平台 12 / 三方 9 / 应用自有 0，见 releases/1.6.0.zh-CN.md 与 [1.7.0 发布说明](releases/1.7.0.zh-CN.md)；用于消除 `Resources$NotFoundException: String resource ID #0x0` 这类运行时崩溃 |
 | **发布产物敏感信息门禁**（发布前扫 `jar` / `sources.jar`） | 发版安全 | 半天 | **1.6.0 已完成 P0-2**，见 releases/1.6.0.zh-CN.md |
 | **CFF 覆盖率修复**（`includeClasses` 缺省取工程包；`maxInstructions` 120→1000；`maxBlocks` 12→100） | 真实工程的控制流覆盖 | 0.5–1 天 | **1.6.0 已完成 P0-3**，见 releases/1.6.0.zh-CN.md |
 | **字符串加密强度**（当前 key 随密文一起输出，任意字符串可自解；先把 key 移到 dex 侧，再跨类隐藏，可选 ChaCha20 + 流式扩散） | 安全 | 0.5 + 1–2 + 1–2 天 | **1.6.0 已完成 P0-4**，见 releases/1.6.0.zh-CN.md |
 | **下线 `dexPerturb`**（标记废弃；有了 `dexControlFlow` 后它没有独立价值）+ 修正 README/CONFIG 措辞 | 能力描述诚实性 | 1 小时 | **1.6.0 已完成（legacy）**，见 releases/1.6.0.zh-CN.md |
-| **`dexControlFlow` 增加 `flatten` 档**（dex 层 CFG 切块 + 状态 dispatch，逐方法回退）——补上与 pre-R8 `cff` 的差距，而不是再造一个扰动器 | dex 层的真实反编译成本 | 1–2 周 | **1.6.0 暂停（shelved）；1.7.0 重启并作为 P0 主轴；D1 安全切片与 D2 覆盖（普通 throw + try/catch + monitor + 保留直接 case 边的 packed/sparse switch（含 switch-only 降级）+ fill-array-data + Android 框架/基础类层次 + 未初始化引用 + 条件化类型族守卫 + 保留前驱类型的后继集合分组 dispatcher 回退）已通过真实工程 full-feature APK 冷启动/首屏和全类 ART 验证（D3M 后 full-feature 安全口径 91,579：共享 45,672 + 分区派发 45,907；D3I/D3F/D3G 历史 83,321/83,249）**，见 [DEX-FLATTEN](design/DEX-FLATTEN.zh-CN.md) 与 [1.7.0 发布说明](releases/1.7.0.zh-CN.md) |
+| **`dexControlFlow` 增加 `flatten` 档**（dex 层 CFG 切块 + 状态 dispatch，逐方法回退）——补上与 pre-R8 `cff` 的差距，而不是再造一个扰动器 | dex 层的真实反编译成本 | 1–2 周 | **1.6.0 暂停（shelved）；1.7.0 重启并以 opt-in `dexControlFlow.flatten` 交付；当前 full-feature 282,703 次尝试 / 91,579 个成功（共享 45,672 + 分区 45,907），D3M 恢复 8,258 个 constant-precision 方法；Pixel 4 全类 ART verify 与冷启动通过；保守准入仍限制覆盖**，见 [DEX-FLATTEN](design/DEX-FLATTEN.zh-CN.md) 与 [1.7.0 发布说明](releases/1.7.0.zh-CN.md) |
 | CI 稳定性：`runtime-smoke` 模拟器 + `agp-matrix` 冷缓存耗时 | CI 可靠性 | 1–2 天 | **1.6.0 部分完成；1.7.0 根因已定位（2026-12-17）**：F06/AGP smoke 是 fixture 依赖解析时 Maven Central 返回 429（kotlin-stdlib-jdk8，经 firebase-crashlytics-gradle 传递），不是插件断言失败；probe workflow 已改用 GCS Maven Central 镜像，等待远端 CI 复验，见 RESEARCH §12.3 |
 | 额外工程形态（Compose/JNI-heavy/KMP） | 补齐未验证形态 | 约 1 周 | **1.7.0 已由现有真实工程覆盖 Compose 与 JNI-heavy 形态**（Compose BOM、192 个 `@Composable`/`setContent` 源文件、Compose 页面、全类 ART verify；每 ABI 25 个 `.so`、527 个 native 方法、native 库未变）；KMP 未单独覆盖，见 RESEARCH §12.4 |
 | L2 控制流替换的完整形态（`2addr` 算术拆分） | 控制流混淆覆盖 | 1 周 | 未排期：需要活跃变量分析找临时寄存器；1.4.0 只做不需要额外寄存器的等价替换，避免寄存器分配风险 |

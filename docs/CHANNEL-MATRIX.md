@@ -12,7 +12,7 @@
 | **P** = library package | `com.android.library`, `aarPackage { mode = single or merge }` | AAR + POM + mappings under `build/molt-aar/<variant>/` |
 
 The three Android channels share the same `molt { }` DSL and the same variant plan; they differ only in **where artifact rewriting is attached**.
-The JVM/JAR channel (`java-library` / `java`) is a separate fourth channel; see §7 for its 1.6 capabilities.
+The JVM/JAR channel (`java-library` / `java`) is a separate fourth channel; see §7 for JVM/JAR capability details.
 
 - **A**: the artifact is the destination, so rewriting applies to the APK/AAB directly
 - **L**: the artifact is untouched; molt only injects things into the project at compile time
@@ -33,7 +33,9 @@ Legend: ✅ available · ❌ not available · — this channel has no such objec
 | View renaming | ✅ | ❌ | ✅ | `viewRename.enabled` (same) |
 | **Resource name obfuscation** | ✅ | ❌ | ✅ | **always on**, no switch |
 | assets protection / encryption | ✅ (typed raw overload, 1.7 P0-2) | ❌ | ✅ | `assetsProtect.enabled` / `assetsEncrypt.enabled` |
-| DEX / class perturbation | ❌ | ❌ | ❌ | `dexPerturb` implementation removed in 1.7.0; compatibility switch is a no-op. Use `dexControlFlow` for control-flow protection |
+| Control-flow flattening (`cff`, opt-in) | ✅ | ❌ | ❌ | `cff.enabled`; the JAR channel also supports class-level CFF |
+| DEX control flow + flatten (opt-in) | ✅ | ❌ | ❌ | `dexControlFlow.enabled`, optional `flatten`; app DEX only |
+| `dexPerturb` (legacy, no-op) | ❌ | ❌ | ❌ | implementation removed in 1.7.0; compatibility switches only |
 | R8 (shrink + class renaming) | ✅ | ❌ | ✅ | `aarPackage.minifyEnabled` (default false) |
 | **Bundle resource obfuscation** (`resources.arsc`) | ✅ | ❌ | ❌ | an AAR has no arsc |
 
@@ -87,12 +89,14 @@ grep -n "@get:Input" plugin/src/main/kotlin/io/github/amsonix/molt/MoltObfuscate
 
 Only an `@Input` that the task actually reads affects the artifact. A DSL property the task never reads is "set but has no effect" and must appear in the warning list.
 
-## 7. 1.6.0 capabilities by channel (including JVM/JAR)
+## 7. Capability details by channel (including JVM/JAR)
 
-> The "automated assertion" column names where the check lives today; a channel marked ❌ is not wired.
+> This detailed table started as the 1.6.0 audit and is kept current; 1.7 additions are noted inline. The "automated assertion" column names where the check lives today; a channel marked ❌ is not wired.
 
-| 1.6 capability | A (APK/AAB) | P (AAR) | J (JVM jar) | Automated assertion |
+| Capability | A (APK/AAB) | P (AAR) | J (JVM jar) | Automated assertion |
 |---|:---:|:---:|:---:|---|
+| Class-level CFF (opt-in) | ✅ | ❌ | ✅ | App: CFF smoke/full-feature; JAR: CFF test; AAR package: no class-level CFF |
+| DEX control flow + flatten (1.7, opt-in) | ✅ | ❌ | ❌ | App: DEX counters and all-class ART; `flatten` opt-in; AAR/JAR do not run a DEX transform |
 | Key model (explicit key / unset warning / per-class key) | ✅ | ✅ | ✅ (`key`) | APK: fixed key same-hash builds + `-PnoSampleKey` warning; JAR: `-PjvmKey` determinism; AAR: sample fixed key + reflection |
 | ChaCha20 + stream diffusion | ✅ | ✅ | ✅ | APK `fogbench=`; AAR/JAR real-JVM reflection decrypt |
 | `static final String` ConstantValue | ✅ | ✅ | ✅ | APK `const=ok`; AAB dex has no plaintext; AAR/JAR reflection |

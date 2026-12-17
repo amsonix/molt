@@ -52,7 +52,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **G23** | attr/style 策略 | APK `attr/*` 保留原名、`style/*` 已改短；AAB 映射 `R.attr` 0 条、`R.styleable` 已改短 | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `aapt2 dump` + mapping |
 | **G24** | res/raw 密文 | APK/AAB 命中条目以 `MOLTRAW` 开头（40 字节 = 12 头 + 原长） | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `unzip` + `xxd` |
 | **G25** | fd 冲突告警 | 加密条目被 `openRawResourceFd` 常量读取时构建输出明确告警 | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | 见 §1.3 |
-| **G26** | Central 元数据 | `publishToMavenLocal -PcentralPublish` 产出 sources/javadoc，POM 含 licenses/developers/scm（sources/javadoc 只在 centralPublish 时附加，避免与 Plugin Portal 重复） | **A 类·自动**（本地；真实上传见 M6） | `~/.m2/.../1.6.0/` |
+| **G26** | Central 元数据 | `publishToMavenLocal -PcentralPublish` 产出 sources/javadoc，POM 含 licenses/developers/scm（sources/javadoc 只在 centralPublish 时附加，避免与 Plugin Portal 重复） | **A 类·自动**（本地；真实上传见 M6） | `~/.m2/.../1.7.0/` |
 | **G27** | AAB 控制流 | AAB 构建日志同样出现 L1/L2 计数 | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `:app:bundleGoogleRelease` 日志 |
 | **G28** | 控制流启动开销 | 开/关控制流的冷启动中位数退化 ≤5% | **S 类·半自动**（`am start -W` 采样，阈值人工判定） | 见 §1.3 命令块；复测见 §6.4 |
 | **G29** | 反混淆成本（CFG） | 开控制流后 DEX 基本块数必须增加（sample 1,651→3,443，+108.5%） | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `scripts/bench-control-flow.sh` |
@@ -172,8 +172,8 @@ scripts/verify-aab.sh                             # 期望“还原出的 APK �
 
 # 7. Central 产物（G26）
 ./gradlew :plugin:publishToMavenLocal -PcentralPublish
-ls ~/.m2/repository/io/github/amsonix/molt/plugin/1.6.0/   # 应有 -sources.jar / -javadoc.jar
-grep -A3 "<licenses>" ~/.m2/repository/io/github/amsonix/molt/plugin/1.6.0/plugin-1.6.0.pom
+ls ~/.m2/repository/io/github/amsonix/molt/plugin/1.7.0/   # 应有 -sources.jar / -javadoc.jar
+grep -A3 "<licenses>" ~/.m2/repository/io/github/amsonix/molt/plugin/1.7.0/plugin-1.7.0.pom
 
 # 8. 启动开销（G28，半自动）
 # 分别装“开控制流 / 关控制流”两个包，各跑 7 次冷启动取中位数，差异 ≤5%
@@ -477,7 +477,6 @@ IllegalStateException: Package-private DEX member access crosses packages after 
 | 启动 | 两台真机均无 FATAL/`VerifyError`；AAB universal 在 Pixel 4 启动 |
 | 已知剩余边界 | 动态 `getIdentifier` 扫描 57 个、保留 36 个、21 个未反查类型；1 处 `openRawResource(int, TypedValue)` 未改写且 1 个 raw 文件已加密；字符串自检 141 条残留、3 条 ConstantValue 仍在 `static_values`（默认 `warn`）；CFF 只到默认 500 上界 |
 
-**结论**：1.6.0 真实工程全功能构建与启动链路通过；剩余边界需按具体业务路径继续抽测，不把它们算作已证实的运行时保证。
 **结论**：1.6.0 真实工程全功能构建与启动链路通过；剩余边界需按具体业务路径继续抽测，不把它们算作已证实的运行时保证。
 
 > 1.7.0 P0-2 补充（2026-12-17）：两参 raw 调用已改写到 RawAssets overload；21 个未反查 `getIdentifier` 名字已分类（平台 12 / 三方 9 / 应用自有 0）并完整记入日志。真实工程的两参调用点在通用图片库内，当前业务路径未触发；等价 helper 已由 sample 真机 fixture 覆盖。见 [ROADMAP](ROADMAP.zh-CN.md) 的 1.7.0 计划与交付状态，以及 [1.7.0 发布说明](releases/1.7.0.zh-CN.md)。

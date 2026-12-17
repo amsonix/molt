@@ -4,8 +4,9 @@ Answers a question every evaluation asks, and which had **no data at all** befor
 
 > **How much slower does the build get with molt enabled?**
 
-Short answer: **no measurable overhead on a real multi-module app; +37% (about one second) on the
-sample with everything on.**
+Short answer: **no measurable overhead on a real multi-module app for the pre-1.7 feature set;
++37% (about one second) on the sample with that set fully enabled.** The opt-in 1.7 DEX-flatten tier
+is an additional cost, measured separately in Appendix B.
 
 The numbers have to be reproducible, otherwise nobody trusts them in six months — see the command
 at the end.
@@ -138,12 +139,14 @@ cells that all measure the same build, which is exactly the false data this benc
 
 ## 6. Conclusion
 
-1. **On a real multi-module app, molt's build cost is inside the noise** (5-minute build, 1%–4%
-   difference, 23% same-run drift).
-2. **On the sample, everything-on costs +37%, about one second**; `aarPackage` is ~2× because of the
-   merge plus whole-program R8.
-3. **Incremental builds cost nothing** — relevant tasks are `UP-TO-DATE` when inputs are unchanged.
-4. These numbers **do not transfer** to other machines. Measure your own; the script is provided.
+1. **On a real multi-module app, molt's build cost for the pre-1.7 feature set is inside the noise**
+   (5-minute build, 1%–4% difference, 23% same-run drift).
+2. **The opt-in DEX flatten is a separate cost**: D18 DEX +3.99%, AAB +4.08%, D15 transform task
+   +33.5%; the compact sample method microbenchmark is about 4×. See Appendix B; it stays opt-in.
+3. **On the pre-1.7 sample, everything-on costs +37%, about one second**; `aarPackage` is ~2×
+   because of the merge plus whole-program R8.
+4. **Incremental builds cost nothing** — relevant tasks are `UP-TO-DATE` when inputs are unchanged.
+5. These numbers **do not transfer** to other machines. Measure your own; the script is provided.
 
 ---
 

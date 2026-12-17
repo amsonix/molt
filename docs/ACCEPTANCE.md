@@ -52,7 +52,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **G23** | attr/style policy | APK keeps `attr/*` names while `style/*` is shortened; AAB mapping has 0 `R.attr` and shortened `R.styleable` | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `aapt2 dump` + mapping |
 | **G24** | res/raw ciphertext | matched APK/AAB entries start with `MOLTRAW` (40 bytes = 12-byte header + payload) | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `unzip` + `xxd` |
 | **G25** | fd conflict warning | encrypted entry read via constant `openRawResourceFd` produces a build warning | **A · auto** (`regression.sh`; CI `runtime-smoke`) | see §1.3 |
-| **G26** | Central metadata | `publishToMavenLocal -PcentralPublish` emits sources/javadoc and a POM with licenses/developers/scm (sources/javadoc are only attached with `centralPublish`, to avoid duplicates on Plugin Portal) | **A · auto** (local; real upload is M6) | `~/.m2/.../1.6.0/` |
+| **G26** | Central metadata | `publishToMavenLocal -PcentralPublish` emits sources/javadoc and a POM with licenses/developers/scm (sources/javadoc are only attached with `centralPublish`, to avoid duplicates on Plugin Portal) | **A · auto** (local; real upload is M6) | `~/.m2/.../1.7.0/` |
 | **G27** | AAB control flow | bundle build log reports the same L1/L2 counts | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `:app:bundleGoogleRelease` log |
 | **G28** | Control-flow startup cost | cold-start median regression ≤5% with control flow on | **S · semi-auto** (`am start -W` samples; threshold judged by hand) | see §1.3; retest in §6.4 |
 | **G29** | Deobfuscation cost (CFG) | DEX basic blocks must increase with control flow on (sample 1,651→3,443, +108.5%) | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `scripts/bench-control-flow.sh` |
@@ -167,8 +167,8 @@ scripts/verify-aab.sh                             # expect "res/raw 密文条目
 
 # 7. Central artifacts (G26)
 ./gradlew :plugin:publishToMavenLocal -PcentralPublish
-ls ~/.m2/repository/io/github/amsonix/molt/plugin/1.6.0/   # -sources.jar / -javadoc.jar
-grep -A3 "<licenses>" ~/.m2/repository/io/github/amsonix/molt/plugin/1.6.0/plugin-1.6.0.pom
+ls ~/.m2/repository/io/github/amsonix/molt/plugin/1.7.0/   # -sources.jar / -javadoc.jar
+grep -A3 "<licenses>" ~/.m2/repository/io/github/amsonix/molt/plugin/1.7.0/plugin-1.7.0.pom
 
 # 8. Startup cost (G28, semi-auto)
 # install the on/off builds separately, take the median of 7 cold starts each; delta must be <=5%
@@ -472,7 +472,6 @@ On the same real project, with `-PmoltFullValidation=true`, a `googleRelease` AP
 | Launch | Both devices start with no FATAL/`VerifyError`; the AAB universal APK starts on Pixel 4 |
 | Remaining edges | dynamic `getIdentifier`: 57 scanned, 36 kept, 21 unresolved; 1 `openRawResource(int, TypedValue)` call not rewritten while 1 raw file is encrypted; string self-check 141 remnants and 3 ConstantValue entries still in `static_values` (default `warn`); CFF capped at the default 500 |
 
-**Conclusion**: the 1.6.0 full-feature real-project build/startup path passes; remaining edges still need targeted business-path tests and are not claimed as guaranteed runtime behaviour.
 **Conclusion**: the 1.6.0 full-feature real-project build/startup path passes; remaining edges still need targeted business-path tests and are not claimed as guaranteed runtime behaviour.
 
 > 1.7.0 P0-2 follow-up (2026-12-17): the typed raw call is now rewritten to a RawAssets overload, and the 21 unresolved `getIdentifier` names are classified (12 platform / 9 third-party / 0 app-owned) with full logs. The real project's two-arg call site is inside a generic image library and is not reached by the current business paths; the equivalent helper is covered by the sample device fixture. See the P0-2 item in [ROADMAP](ROADMAP.md) and the [1.7.0 release notes](releases/1.7.0.md).

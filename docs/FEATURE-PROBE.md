@@ -18,7 +18,7 @@ configurations that are not enabled in the AGP matrix while keeping a fixed AGP.
 
 ## Probe types
 
-The same five categories as the AGP matrix, but each row runs only one or a group of them:
+The same core categories as the AGP matrix, but each row runs only one or a group of them:
 
 | probe | Gradle task | Feature area |
 |-------|-------------|--------------|
@@ -71,7 +71,7 @@ row fails. A tag-only `full-feature-probe` job runs the same two rows before `re
 
 | tier | CI | Description |
 |------|----|-------------|
-| `gate` | required on PR | core features, about 5 rows |
+| `gate` | required on PR | core feature rows from the matrix |
 | `nightly` | nightly job | all nightly presets; F22/F23 are required |
 | `cross-agp` | release/weekly | rerun the gate subset on **9.3.0 / 9.5.0** |
 | `weekly` | weekly job | sample / host integration smoke (skipped when directories are absent) |
@@ -150,7 +150,7 @@ Environment variables:
 flowchart TB
   PR[PR] --> unit[:plugin:test]
   PR --> agp_gate[agp-compat 8.13.2 required]
-  PR --> feat_gate[feature-probe tier=gate ~5 rows]
+  PR --> feat_gate[feature-probe tier=gate]
   nightly[nightly] --> agp_full[agp-compat 18 rows]
   nightly --> feat_full[feature-probe tier=nightly]
   weekly[weekly] --> cross[feature cross-agp 9.3.0 gate subset]
@@ -158,8 +158,8 @@ flowchart TB
 
 | Job | Estimated duration | Runs |
 |-----|--------------------|------|
-| feature gate | ~15–25 min | 5 presets × 1 probe each |
-| feature nightly | ~45–60 min | ~15 rows × 1 probe |
+| feature gate | ~15–25 min | gate rows × 1 probe each |
+| feature nightly | ~45–60 min | nightly rows × 1 probe |
 | cross-agp | ~10 min | 3 rows × 9.3.0 |
 
 ## Implementation phases

@@ -8,9 +8,8 @@ Supported **AGP range is probed**, not assumed. Run `./tools/agp-compat.sh` and 
 
 ## Verified range
 
-**Full pipeline (5 probes): AGP 8.0.0 – 9.3.0** — matrix rows 8.0.2 – 9.3.0 = 18 × 5 = **90/90 PASS** (2026-08-06, local); AGP **8.0.0** verified separately **5/5 PASS** (2026-08-07, local).
+**Full pipeline (6 probes): AGP 8.0.0 – 9.3.0** — matrix rows 8.0.2 – 9.3.0 = 18 × 6 = **108/108 PASS** (1.6.0 baseline, local); AGP **8.0.0** was verified separately **5/5 PASS** in the earlier five-probe baseline (2026-08-07).
 
-> 1.6.0 added a 6th probe (1.6 string-encryption smoke) to every matrix row (reported as 108/108).
 > 1.7.0 P0-4 adds an R6 probe for AGP 9.1+ (`moltObfuscateAgpCompatR6Test`):
 > AAR `-applymapping` with AGP 9.1 default `repackageclasses`, and `optimizedResourceShrinking`
 > with APK resource-name/table rewriting. It is a required CI job (`r6-probe`) and appears as
@@ -43,6 +42,10 @@ execution time; only declared-level dependency reads remain at configuration tim
 | AAB E2E | `moltObfuscateAgpCompatBundleE2eTest` | bundle + AAB transform |
 | APK rename | `moltObfuscateAgpCompatRenameApkE2eTest` | assemble + transform + merge mapping + **Crashlytics 合成 mapping** |
 | AAB rename | `moltObfuscateAgpCompatRenameAabE2eTest` | bundle + transform + merge mapping + **Crashlytics 合成 mapping** |
+| 1.6 string-encryption smoke | `smoke_1_6StringEncryptionAgainstConfiguredAgp` | fixed-key/per-site/gate-report assertions; the sixth per-row probe since 1.6 |
+
+The 18-row matrix runs the six rows above. AGP 9.1+ additionally runs the R6 probe
+(`moltObfuscateAgpCompatR6Test`, required as `r6-probe` in CI); it is not part of the six-row loop.
 
 ```bash
 ./tools/agp-compat.sh
@@ -127,5 +130,3 @@ org.gradle.configuration-cache=true
 ```
 
 If a build fails with configuration-cache errors after enabling, run once with `--no-configuration-cache` and report the stack trace. AGP matrix probes do not explicitly gate CC yet; host projects on Gradle 8.5+ are encouraged to validate locally.
-
-> Since 1.6.0 the `tools/agp-compat.sh` matrix has a 6th probe per row (1.6 string-encryption smoke); the 90/90 above is the older 5-probe baseline.
