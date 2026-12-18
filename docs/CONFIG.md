@@ -345,7 +345,7 @@ R8 may inline part of the state machine (known limitation; see releases/1.6.0.md
 
 Post-R8 control-flow obfuscation (the `dexPerturb` implementation was removed in 1.7.0; this actually changes the instruction stream):
 
-- **L2 instruction substitution**: `add-int` / `sub-int` (23x with dest != first source) become the equivalent `not-int` + `sub/add-int` + `add-int/lit8` triple; `add/sub/xor-int/2addr` become their 23x equivalents.
+- **L2 instruction substitution**: `add-int` / `sub-int` (23x) become the equivalent `not-int` + `sub/add-int` + `add-int/lit8` triple; when the destination is also the first source, a liveness-selected dead register is used as scratch, and the instruction is left unchanged when none is dead. Every `/2addr` arithmetic form with a 23x equivalent is converted; other 23x arithmetic opcodes have no three-instruction identity with one scratch register and stay unchanged.
 - **L1 opaque predicates**: before constants that only write a register, insert an always-true `const/16 v,0; if-eqz v,:live; <dead block>; goto :live`.
 - `<init>` / `<clinit>`, `move-result` adjacency, and labelled merge points are skipped by default (avoids ART register-type merge conflicts).
 

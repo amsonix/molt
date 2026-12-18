@@ -309,7 +309,7 @@ monitor、JSR/RET 与超限方法。局部变量在入口按 ASM Analyzer 推断
 
 R8 完成后对 DEX 做控制流混淆（`dexPerturb` 的实现已在 1.7.0 移除，这里真正改变指令序列）：
 
-- **L2 指令替换**：`add-int` / `sub-int`（23x，且目标 ≠ 第一个源）→ `not-int` + `sub/add-int` + `add-int/lit8` 三条等价指令；`add/sub/xor-int/2addr` → 同语义的 23x 形态。
+- **L2 指令替换**：`add-int` / `sub-int`（23x）→ `not-int` + `sub/add-int` + `add-int/lit8` 三条等价指令；目标兼作第一个源时用活跃性选出的死寄存器作临时寄存器，没有死寄存器则保留原指令。所有有 23x 等价形态的 `/2addr` 算术指令都转换为 23x；其他 23x 算术指令没有单临时寄存器的三指令恒等式，保持不变。
 - **L1 不透明谓词**：在「只写不读」的常量指令前插入恒真的 `const/16 v,0; if-eqz v,:live; <死分支>; goto :live`，不改变任何结果。
 - 默认跳过 `<init>` / `<clinit>`、`move-result` 邻接点、带标签的汇合点（避免 ART 寄存器类型 merge 冲突）。
 
