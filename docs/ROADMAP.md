@@ -79,7 +79,7 @@ These were checked against RESEARCH §7.1 / §9.2 and the current source (none i
 | P1 | Class-layer CFF: payload relocation | ✅ switch implemented (case/default trampolines; payload relocates with the instruction); `fill-array-data` is not representable in the ASM tree API and is not covered | Same |
 | P1 | L1 alias/trampoline equivalent paths instead of dead branches | ✅ implemented in 1.8.0 development: fallthrough joins through a reachable alias block instead of an explicit dead branch; sample CFG block delta 1,146→1,719 (+79.0% on vs off); DSE benefit still unverified | Off restores baseline (covered by the off/on benchmark) |
 | P2 | Switch key randomization + payload padding | ✅ implemented in 1.8.0 development: state keys are distinct random 15-bit values (the `const/16` bound) and the switch payload is preceded by 0–2 deterministic NOPs; 531 unit tests / 0 failures, sample regression 74/0 | DEX determinism and device semantics unchanged (covered by the off/on benchmark and device runtime) |
-| P2 | Coverage / size CI gate | Not done | Thresholds in CI; failures are not silent |
+| P2 | Coverage / size CI gate | ✅ size half implemented in 1.8.0 development: `regression.sh` asserts APK/DEX ≤ baseline +3%; `scripts/artifact_budget.py` has `--self-test` / `--update`. Test-coverage gate not done | Thresholds in CI; failures are not silent |
 | P2 | R8 config-analyzer feedback loop | Not done | Over-broad keep rules warn/fail |
 | P3 | Multi-region dispatcher | Not done; benefit unverified | Define a falsifiable metric first |
 | Conditional | FLT on by default | Implemented, opt-in | Solve general 4–6 register allocation/spill first |

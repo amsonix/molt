@@ -79,7 +79,7 @@
 | P1 | class 层 CFF：payload 重定位 | ✅ switch 已实现（case/default 走 trampoline，payload 随指令重定位）；`fill-array-data` 不在 ASM tree 模型内，未覆盖 | 同上 |
 | P1 | L1 alias/trampoline 等价路径替代死分支 | ✅ 1.8.0 开发中已实现：fallthrough 经可达 alias 块汇合，不再写显式死分支；sample CFG 基本块增量 1,146→1,719（+79.0% on vs off）；DSE 收益仍未验证 | 关掉回到基线（已由 off/on 基准覆盖） |
 | P2 | switch key 随机化 + payload padding | ✅ 1.8.0 开发中已实现：state key 为互不相同的随机 15 位值（`const/16` 上限），switch payload 前有 0–2 条确定性 NOP padding；531 单测 / 0 失败，sample 回归 74/0 | DEX 确定性与真机语义一致（已有 off/on 基准与真机 runtime） |
-| P2 | 覆盖率 / 体积 CI gate | 未做 | 阈值进 CI；失败不静默 |
+| P2 | 覆盖率 / 体积 CI gate | ✅ 体积半已实现（1.8.0 开发中）：`regression.sh` 断言 APK/DEX ≤ 基线 +3%，`scripts/artifact_budget.py` 含 `--self-test` / `--update`；测试覆盖率 gate 未做 | 阈值进 CI；失败不静默 |
 | P2 | R8 config analyzer 反馈回路 | 未做 | keep 规则过宽时可告警/失败 |
 | P3 | 多 region dispatcher | 未做，收益未验证 | 先给出可证伪指标，再实现 |
 | 条件 | FLT 默认启用 | 已实现、opt-in | 先解决通用 4–6 寄存器分配/溢出 |

@@ -4,6 +4,10 @@
 
 ### Added
 
+- **Artifact size budget gate**: `scripts/artifact_budget.py` measures the sample APK and its
+  uncompressed DEX bytes and fails regression when either grows more than 3% over
+  `scripts/artifact-budget.json`. `--update` is the explicit refresh path and the tool has a
+  `--self-test`.
 - **DEX flatten state keys are randomized.** Dispatcher keys are now seeded, distinct random
   15-bit values instead of a permutation of `0..n-1` (15 bits keeps every key in a `const/16`),
   and each switch payload is preceded by 0–2 deterministic NOPs. Semantics are unchanged; the

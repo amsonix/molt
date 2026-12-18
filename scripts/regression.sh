@@ -115,6 +115,12 @@ if "$GRADLEW" -p "$SAMPLE" :app:assembleGoogleRelease :app:bundleGoogleRelease \
       printf '  （找不到 aapt2，跳过资源表断言）\n'
     fi
     absent /tmp/molt-app.dex "LibraryActivity" "类名混淆生效（LibraryActivity 已消失）"
+    if python3 "$ROOT/scripts/artifact_budget.py" --apk "$APK" --check \
+        > /tmp/molt-artifact-budget.log 2>&1; then
+      ok "体积预算内（APK/DEX 相对 scripts/artifact-budget.json）"
+    else
+      bad "体积预算超限 → /tmp/molt-artifact-budget.log"
+    fi
   else
     bad "找不到 APK（${APK}）"
   fi
