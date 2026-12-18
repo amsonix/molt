@@ -419,8 +419,7 @@ internal object DexControlFlow {
     ): Int {
         var inserted = 0
         var index = 0
-        var shift = 0
-        val liveness = DexRegisterLiveness.analyze(mmi)
+        val used = usedRegisters(mmi)
         while (index < mmi.instructions.size && inserted < config.maxSitesPerMethod) {
             val instruction = mmi.instructions[index]
             if (instruction.opcode !in L1_ANCHORS || instruction !is OneRegisterInstruction) {
@@ -431,8 +430,7 @@ internal object DexControlFlow {
                 index++
                 continue
             }
-            // liveness 按插入前的指令索引计算；shift 是已经插到前面的指令数。
-            val scratch = selectFltScratch(liveness, index - shift, baseRegister, instruction)
+            val scratch = selectFltScratch(used, baseRegister, instruction)
             if (scratch == null) {
                 index++
                 continue
@@ -444,7 +442,6 @@ internal object DexControlFlow {
             // 顺序插入：每次都插在 index 会把后一条放到前面，整个 FLT 序列会反序，
             // 真机上表现为 if-eqz 读到尚未定义的寄存器（Flze2.qr0）。
             seq.forEachIndexed { offset, fltInstruction -> mmi.addInstruction(index + offset, fltInstruction) }
-            shift += seq.size
             inserted++
             index += seq.size + 1
         }
@@ -452,18 +449,17 @@ internal object DexControlFlow {
     }
 
     /**
-     * FLT 的 9 个临时寄存器必须都在 v0-v15（12x 编码），并且在该锚点之后是死的。
-     * 四个 long 值各占一对相邻寄存器，最后一个是 compare 结果。
+     * FLT 的 9 个临时寄存器必须都在 v0-v15（12x 编码），而且**整个方法里从未被引用**。
+     * 只用未引用寄存器是平凡安全的：没有任何原路径会读它们，锚点又没有分支目标，
+     * 因此所有到达锚点的路径都先经过 FLT 序列。四个 long 值各占一对相邻寄存器，
+     * 最后一个是 compare 结果。
      */
     private fun selectFltScratch(
-        liveness: DexRegisterLiveness.Analysis?,
-        index: Int,
+        used: BooleanArray,
         baseRegister: Int,
         anchor: Instruction,
     ): IntArray? {
-        val analysis = liveness ?: return null
-        val live = analysis.liveOut(index) ?: return null
-        val registerCount = analysis.registerCount
+        val registerCount = used.size
         val excluded = registerOperands(anchor).toMutableSet()
         excluded += baseRegister
         val scratch = IntArray(FltPredicate.REGISTERS_NEEDED)
@@ -473,7 +469,7 @@ internal object DexControlFlow {
             // 12x only addresses v0-v15, and a pair must fit inside the register file.
             for (candidate in 0..minOf(13, registerCount - 2)) {
                 if (candidate in excluded || candidate + 1 in excluded) continue
-                if (live[candidate] || live[candidate + 1]) continue
+                if (used[candidate] || used[candidate + 1]) continue
                 pair = candidate
                 break
             }
@@ -484,11 +480,23 @@ internal object DexControlFlow {
             excluded += pair + 1
         }
         for (candidate in 0..minOf(15, registerCount - 1)) {
-            if (candidate in excluded || live[candidate]) continue
+            if (candidate in excluded || used[candidate]) continue
             scratch[next] = candidate
             return scratch
         }
         return null
+    }
+
+    /** Registers referenced by any instruction, with a conservative high half for wide values. */
+    private fun usedRegisters(mmi: MutableMethodImplementation): BooleanArray {
+        val used = BooleanArray(mmi.registerCount)
+        for (instruction in mmi.instructions) {
+            for (register in registerOperands(instruction)) {
+                if (register in used.indices) used[register] = true
+                if (register + 1 in used.indices) used[register + 1] = true
+            }
+        }
+        return used
     }
 
     private fun registerOperands(instruction: Instruction): List<Int> = when (instruction) {
