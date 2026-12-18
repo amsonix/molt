@@ -671,6 +671,36 @@ class DexControlFlowFlattenerTest {
         assertEquals(1, executeInt(m, ok.implementation, 1))
     }
 
+    /**
+     * 多 region dispatcher：一个 group 有 4 个以上目标时拆成两组 switch，
+     * 使单个 region 的目标数不超过 ceil(N/2)。
+     */
+    @Test
+    fun splitsLargeDispatchGroupIntoTwoSwitchRegions() {
+        val instructions = listOf<Instruction>(
+            ImmutableInstruction11n(Opcode.CONST_4, 0, 0),
+            ImmutableInstruction21t(Opcode.IF_EQZ, 0, 4),
+            ImmutableInstruction11n(Opcode.CONST_4, 0, 1),
+            ImmutableInstruction10t(Opcode.GOTO, 2),
+            ImmutableInstruction11n(Opcode.CONST_4, 0, 2),
+            ImmutableInstruction21t(Opcode.IF_EQZ, 0, 4),
+            ImmutableInstruction11n(Opcode.CONST_4, 0, 3),
+            ImmutableInstruction10t(Opcode.GOTO, 2),
+            ImmutableInstruction11n(Opcode.CONST_4, 0, 4),
+            ImmutableInstruction11x(Opcode.RETURN, 0),
+        )
+
+        val result = flatten(method(instructions = instructions))
+
+        assertTrue("unexpected result: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue("expected rewritten blocks: $result", ok.blocks > 0)
+        val switches = ok.implementation.instructions.count {
+            it.opcode == Opcode.PACKED_SWITCH || it.opcode == Opcode.SPARSE_SWITCH
+        }
+        assertEquals("four targets should split into two regions", 2, switches)
+    }
+
     @Test
     fun dispatcherStateIdsAreSeededDistinctKeys() {
         val first = DexControlFlowFlattener.stateValuesFor(12, 7)

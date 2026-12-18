@@ -71,6 +71,9 @@ internal object DexControlFlowFlattener {
     /** Budget heading for switch-only methods after lowering; all candidates still pass type verification. */
     private const val LOWERED_SWITCH_MAX_BLOCKS = 64
 
+    /** Target count from which a dispatch group is split into two switch regions. */
+    private const val MULTI_REGION_MIN_TARGETS = 4
+
     data class Config(
         val maxBlocks: Int = 24,
         val maxInstructions: Int = 400,
@@ -773,7 +776,25 @@ internal object DexControlFlowFlattener {
         //    用同一 group 的 if 链重试（type-conflict fallback）。switch 的默认路径进入自环，
         //    目标先指向临时 goto，完成分支改写后再修到最终块入口。
         val placeholderLabel = mmi.newLabelForIndex(0)
-        val groupEntryLabels = mutableListOf<Label>()
+        // Multi-region dispatcher: a group with enough targets is split into two switch
+        // regions. Falsifiable metric: the largest target set per region is at most
+        // ceil(N/2), so a single region no longer fans in from every block of the group.
+        val groupRegions = groupTargets.map { targets ->
+            if (dispatcherKind == DispatcherKind.IF_CHAIN || targets.size < MULTI_REGION_MIN_TARGETS) {
+                listOf(targets)
+            } else {
+                val half = (targets.size + 1) / 2
+                listOf(targets.subList(0, half).toList(), targets.subList(half, targets.size).toList())
+            }
+        }
+        val regionIndexByGroupAndBlock: List<Map<Int, Int>> = groupRegions.map { regions ->
+            buildMap {
+                regions.forEachIndexed { regionIndex, region ->
+                    region.forEach { blockId -> put(blockId, regionIndex) }
+                }
+            }
+        }
+        val regionEntryLabels = mutableListOf<MutableList<Label>>()
         val groupTargetGotos = mutableListOf<List<Pair<Int, MethodLocation>>>()
         if (dispatcherKind == DispatcherKind.IF_CHAIN) {
             // Legacy safety path: one state-comparison chain per group.
@@ -794,7 +815,9 @@ internal object DexControlFlowFlattener {
                 groupCheckIndices += checkIndices
                 groupTargetGotos += targetGotos
             }
-            groupEntryLabels += groupStartIndices.map { mmi.newLabelForIndex(it) }
+            groupStartIndices.forEach { start ->
+                regionEntryLabels += mutableListOf(mmi.newLabelForIndex(start))
+            }
             groupCheckIndices.forEach { checkIndices ->
                 checkIndices.forEachIndexed { i, checkIndex ->
                     val next = if (i + 1 < checkIndices.size) checkIndices[i + 1] else checkIndex
@@ -805,13 +828,17 @@ internal object DexControlFlowFlattener {
                 }
             }
         } else {
-            groupTargets.forEachIndexed { groupIndex, targets ->
+            val regionPlans = groupRegions.flatMapIndexed { groupIndex, regions ->
+                regions.mapIndexed { regionIndex, targets -> Triple(groupIndex, regionIndex, targets) }
+            }
+            regionEntryLabels += groupRegions.map { mutableListOf<Label>() }
+            regionPlans.forEach { (groupIndex, regionIndex, targets) ->
                 // 先按插入 switch 后的最终布局计算 payload 对齐；switch 3 code units，
                 // 默认路径 1，随后是每个目标的临时 goto。
                 val startAddress = mmi.instructions.sumOf { it.codeUnits }
                 val groupStartIndex = mmi.instructions.size
                 // Padding 让每个 group 的 payload 偏移不固定；它不改变语义，只改变布局。
-                val padding = ((stateEncodingSeed ushr (8 + groupIndex * 2)) and 0x7FFFFFFF) % 3
+                val padding = ((stateEncodingSeed ushr (8 + groupIndex * 2 + regionIndex)) and 0x7FFFFFFF) % 3
                 val basePayloadAddress = startAddress + 3 + 1 + targets.size + padding
                 val defaultPlaceholder = BuilderInstruction10x(Opcode.NOP)
                 mmi.addInstruction(defaultPlaceholder)
@@ -865,7 +892,7 @@ internal object DexControlFlowFlattener {
                     defaultPlaceholder.location.index,
                     BuilderInstruction10t(Opcode.GOTO, groupLabel),
                 )
-                groupEntryLabels += groupLabel
+                regionEntryLabels[groupIndex] += groupLabel
                 groupTargetGotos += targetGotos
             }
         }
@@ -878,9 +905,15 @@ internal object DexControlFlowFlattener {
             if (instruction !is OffsetInstruction) continue
             val targets = branchTargets[index] ?: continue
             val groupIndex = groupIndexByBranch[index] ?: return safeNoOp(impl, "missing-branch-group")
-            val dispatchLabel = groupEntryLabels[groupIndex]
+            fun dispatchLabelFor(blockId: Int): Label? {
+                val regionIndex = regionIndexByGroupAndBlock.getOrNull(groupIndex)?.get(blockId)
+                    ?: return null
+                return regionEntryLabels.getOrNull(groupIndex)?.getOrNull(regionIndex)
+            }
             when {
                 instruction.opcode in GOTO_OPCODES -> {
+                    val dispatchLabel = dispatchLabelFor(targets.taken)
+                        ?: return safeNoOp(impl, "missing-region")
                     // 先插 state 赋值，再改 goto 目标（插入会让 goto 后移一位）。
                     val stateEntry = BuilderInstruction21s(Opcode.CONST_16, stateRegister, stateValues[targets.taken])
                     addTracked(index, stateEntry)
@@ -891,15 +924,19 @@ internal object DexControlFlowFlattener {
                 instruction.isConditionalBranch() -> {
                     val taken = targets.taken
                     val fall = targets.fall ?: return safeNoOp(impl, "if-fall-to-non-block")
+                    val fallDispatch = dispatchLabelFor(fall)
+                        ?: return safeNoOp(impl, "missing-region")
+                    val takenDispatch = dispatchLabelFor(taken)
+                        ?: return safeNoOp(impl, "missing-region")
                     // 展开：if 的 taken 分支改成"先设 state 再进 dispatch"，
                     // 顺序按 fall 在前、taken 在后（fall 是条件不成立时的路径）。
                     val insertAt = index + 1
                     // fall 路径：设 state 后进 dispatch。
                     addTracked(insertAt, BuilderInstruction21s(Opcode.CONST_16, stateRegister, stateValues[fall]))
-                    addTracked(insertAt + 1, BuilderInstruction10t(Opcode.GOTO, dispatchLabel))
+                    addTracked(insertAt + 1, BuilderInstruction10t(Opcode.GOTO, fallDispatch))
                     // taken 路径：同样必须先进 dispatch，否则会顺着往下执行 fall 的代码。
                     addTracked(insertAt + 2, BuilderInstruction21s(Opcode.CONST_16, stateRegister, stateValues[taken]))
-                    addTracked(insertAt + 3, BuilderInstruction10t(Opcode.GOTO, dispatchLabel))
+                    addTracked(insertAt + 3, BuilderInstruction10t(Opcode.GOTO, takenDispatch))
                     val takenLabel = mmi.newLabelForIndex(insertAt + 2)
                     mmi.replaceInstruction(index, retarget(instruction, takenLabel))
                     rewritten++

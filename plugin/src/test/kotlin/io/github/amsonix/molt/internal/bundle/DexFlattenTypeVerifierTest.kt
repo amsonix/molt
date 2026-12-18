@@ -832,7 +832,7 @@ class DexFlattenTypeVerifierTest {
      * 覆盖，共享 dispatcher 把它们合并。dexlib2 默认把 Float+Byte 合并成 Float，会漏报。
      */
     @Test
-    fun floatCompareResultMergingWithFloatNeedsPartitionedDispatcher() {
+    fun floatCompareResultMergingWithFloatUsesSharedDispatcherAfterRegionSplit() {
         val m = ImmutableMethod(
             "Lfixture/TypeProbe;",
             "probe",
@@ -866,15 +866,12 @@ class DexFlattenTypeVerifierTest {
             DexControlFlowFlattener.Config(partitionedFallback = false),
             verifier = verifier,
         )
-        assertTrue("float compare conflict must be rejected: $shared", shared is DexControlFlowFlattener.SafeFlattenResult.Ok)
-        assertEquals(0, (shared as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
-        assertTrue(shared.skipReason?.startsWith("type-conflict") == true)
-
-        val partitioned = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
-        assertTrue("unexpected result: $partitioned", partitioned is DexControlFlowFlattener.SafeFlattenResult.Ok)
-        val ok = partitioned as DexControlFlowFlattener.SafeFlattenResult.Ok
-        assertTrue("partitioned dispatcher should flatten: $partitioned", ok.blocks > 0)
-        assertTrue("expected partitioned dispatcher", ok.partitioned)
+        // 多 region dispatcher 把目标拆成两组后，共享 dispatcher 不再把所有前驱
+        // 合到一个入口，float 合并冲突因此消失，不需要退回较弱的分区形态。
+        assertTrue("shared dispatcher should flatten: $shared", shared is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        val ok = shared as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue("shared dispatcher should rewrite blocks: $shared", ok.blocks > 0)
+        assertTrue("expected the shared (stronger) dispatcher", !ok.partitioned)
     }
 
 
