@@ -5,12 +5,14 @@ import org.jf.dexlib2.Opcode
 import org.jf.dexlib2.builder.MethodImplementationBuilder
 import org.jf.dexlib2.builder.instruction.BuilderInstruction10x
 import org.jf.dexlib2.builder.instruction.BuilderInstruction12x
+import org.jf.dexlib2.builder.instruction.BuilderInstruction21t
 import org.jf.dexlib2.builder.instruction.BuilderInstruction21s
 import org.jf.dexlib2.builder.instruction.BuilderInstruction21c
 import org.jf.dexlib2.immutable.reference.ImmutableStringReference
 import org.jf.dexlib2.builder.instruction.BuilderInstruction23x
 import org.jf.dexlib2.iface.ClassDef
 import org.jf.dexlib2.iface.Method
+import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction
 import org.jf.dexlib2.immutable.ImmutableClassDef
 import org.jf.dexlib2.immutable.ImmutableMethod
 import org.junit.Assert.assertEquals
@@ -133,16 +135,81 @@ class DexControlFlowTest {
         assertEquals(listOf(Opcode.XOR_INT, Opcode.RETURN_VOID), opcodes(rewritten))
     }
 
-    /** 目标与第一个源相同时没有临时寄存器可用，必须原样保留（否则覆盖源值）。 */
+    /** 目标与第一个源相同、又没有死寄存器可当临时寄存器时，必须原样保留（否则覆盖源值）。 */
     @Test
-    fun leavesTwoAddressArithmeticUntouched() {
-        val method = methodWith {
-            addInstruction(BuilderInstruction23x(Opcode.ADD_INT, 0, 0, 2))
+    fun leavesReusedDestinationUntouchedWithoutDeadScratch() {
+        val method = methodWith(registerCount = 2) {
+            addInstruction(BuilderInstruction12x(Opcode.MOVE, 1, 0))
+            addInstruction(BuilderInstruction23x(Opcode.ADD_INT, 0, 0, 1))
         }
 
         val rewritten = DexControlFlow.rewriteClass(classOf(method), config).classDef.directMethods.single()
 
-        assertEquals(listOf(Opcode.ADD_INT, Opcode.RETURN_VOID), opcodes(rewritten))
+        assertEquals(listOf(Opcode.MOVE, Opcode.ADD_INT, Opcode.RETURN_VOID), opcodes(rewritten))
+    }
+
+    @Test
+    fun splitsReusedDestinationWithDeadScratch() {
+        val method = methodWith(registerCount = 3) {
+            addInstruction(BuilderInstruction23x(Opcode.ADD_INT, 0, 0, 1))
+        }
+
+        val rewritten = DexControlFlow.rewriteClass(classOf(method), config).classDef.directMethods.single()
+
+        assertEquals(
+            listOf(Opcode.NOT_INT, Opcode.SUB_INT, Opcode.ADD_INT_LIT8, Opcode.RETURN_VOID),
+            opcodes(rewritten),
+        )
+        val instructions = rewritten.implementation!!.instructions.toList()
+        assertEquals(2, (instructions[0] as TwoRegisterInstruction).registerA)
+        assertEquals(1, (instructions[0] as TwoRegisterInstruction).registerB)
+    }
+
+    @Test
+    fun splitsSubtractionWithDeadScratch() {
+        val method = methodWith(registerCount = 3) {
+            addInstruction(BuilderInstruction23x(Opcode.SUB_INT, 0, 0, 1))
+        }
+
+        val rewritten = DexControlFlow.rewriteClass(classOf(method), config).classDef.directMethods.single()
+
+        assertEquals(
+            listOf(Opcode.NOT_INT, Opcode.ADD_INT, Opcode.ADD_INT_LIT8, Opcode.RETURN_VOID),
+            opcodes(rewritten),
+        )
+        val lit8 = rewritten.implementation!!.instructions.last { it.opcode == Opcode.ADD_INT_LIT8 }
+        assertEquals(1, (lit8 as org.jf.dexlib2.iface.instruction.formats.Instruction22b).narrowLiteral)
+    }
+
+    /** 另一条路径之后还要读的寄存器不能当临时寄存器。 */
+    @Test
+    fun doesNotClobberRegisterLiveOnAnotherPath() {
+        val method = methodWith(registerCount = 3) {
+            addInstruction(BuilderInstruction21t(Opcode.IF_EQZ, 0, getLabel("join")))
+            addInstruction(BuilderInstruction23x(Opcode.ADD_INT, 0, 0, 1))
+            addLabel("join")
+            addInstruction(BuilderInstruction23x(Opcode.ADD_INT, 0, 0, 2))
+        }
+
+        val rewritten = DexControlFlow.rewriteClass(classOf(method), config).classDef.directMethods.single()
+        val instructions = rewritten.implementation!!.instructions.toList()
+        // 第一个站点：v2 在汇合点之后仍被读取，只能原样保留。
+        assertEquals(Opcode.IF_EQZ, instructions[0].opcode)
+        assertEquals(Opcode.ADD_INT, instructions[1].opcode)
+        // 第二个站点：v1 已死，可当临时寄存器。
+        assertEquals(Opcode.NOT_INT, instructions[2].opcode)
+        assertEquals(1, (instructions[2] as TwoRegisterInstruction).registerA)
+    }
+
+    @Test
+    fun convertsMulIntTwoAddressToThreeAddress() {
+        val method = methodWith {
+            addInstruction(BuilderInstruction12x(Opcode.MUL_INT_2ADDR, 0, 1))
+        }
+
+        val rewritten = DexControlFlow.rewriteClass(classOf(method), config).classDef.directMethods.single()
+
+        assertEquals(listOf(Opcode.MUL_INT, Opcode.RETURN_VOID), opcodes(rewritten))
     }
 
     @Test

@@ -73,8 +73,10 @@ internal class DexFlattenTypeVerifier(
         baseToCandidate: IntArray,
         registerOffset: Int = 0,
         allowConstantPrecision: Boolean = false,
+        registerMap: IntArray? = null,
     ): Result {
         if (!DexArtMergeRules.installed) return Result.Unsupported("art-merge-table")
+        fun mapRegister(register: Int): Int = registerMap?.getOrNull(register) ?: (register + registerOffset)
         val baseImpl = base.implementation ?: return Result.Unsupported("base-no-implementation")
         val candidateImpl = candidate.implementation ?: return Result.Unsupported("candidate-no-implementation")
         val baseInstructions = baseImpl.instructions.toList()
@@ -93,6 +95,13 @@ internal class DexFlattenTypeVerifier(
             return Result.Conflict(it)
         }
         val candidateAnalyzer = analyze(candidate) ?: return Result.Unsupported("candidate-analysis")
+        // ART merges reference types to their common superclass; dexlib2 drops the
+        // descriptor at a merge. A receiver that no longer satisfies the invoked class is
+        // therefore invisible to the per-instruction comparison below.
+        val candidateReferences = DexFamilyAnalysis.analyze(candidate, candidateAnalyzer, classPath)
+        candidateReferences.conflicts.firstOrNull { it.startsWith("reference-receiver") }?.let {
+            return Result.Conflict(it)
+        }
         val baseByIndex = baseAnalyzer.analyzedInstructions.associateBy { it.instructionIndex }
         val candidateByIndex = candidateAnalyzer.analyzedInstructions.associateBy { it.instructionIndex }
         if (baseByIndex.size != baseInstructions.size) {
@@ -125,26 +134,26 @@ internal class DexFlattenTypeVerifier(
             }
             val baseReads = readRegisters(baseAnalyzed, baseImpl.registerCount)
             val candidateReads = readRegisters(candidateAnalyzed, candidateImpl.registerCount)
-            val expectedCandidateReads = baseReads.mapTo(linkedSetOf()) { it + registerOffset }
+            val expectedCandidateReads = baseReads.mapTo(linkedSetOf(), ::mapRegister)
             if (expectedCandidateReads != candidateReads) {
                 return Result.Conflict("read-shape@$baseIndex")
             }
             val baseWrites = writeRegisters(baseAnalyzed)
             val candidateWrites = writeRegisters(candidateAnalyzed)
-            val expectedCandidateWrites = baseWrites.mapTo(linkedSetOf()) { it + registerOffset }
+            val expectedCandidateWrites = baseWrites.mapTo(linkedSetOf(), ::mapRegister)
             if (expectedCandidateWrites != candidateWrites) {
                 return Result.Conflict("write-shape@$baseIndex")
             }
             for (register in baseReads) {
                 val baseType = baseAnalyzed.getPreInstructionRegisterType(register)
-                val candidateType = candidateAnalyzed.getPreInstructionRegisterType(register + registerOffset)
+                val candidateType = candidateAnalyzed.getPreInstructionRegisterType(mapRegister(register))
                 if (typeKey(baseType) != typeKey(candidateType)) {
                     return Result.Conflict("read-type-${typeChangeKind(baseType, candidateType)}@$baseIndex:v$register")
                 }
             }
             for (register in baseWrites) {
                 val baseType = baseAnalyzed.getPostInstructionRegisterType(register)
-                val candidateType = candidateAnalyzed.getPostInstructionRegisterType(register + registerOffset)
+                val candidateType = candidateAnalyzed.getPostInstructionRegisterType(mapRegister(register))
                 if (typeKey(baseType) != typeKey(candidateType)) {
                     return Result.Conflict("write-type-${typeChangeKind(baseType, candidateType)}@$baseIndex:v$register")
                 }

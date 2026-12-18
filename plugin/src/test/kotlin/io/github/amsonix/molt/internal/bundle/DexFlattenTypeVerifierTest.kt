@@ -166,6 +166,88 @@ class DexFlattenTypeVerifierTest {
         )
     }
 
+    @Test
+    fun mergedReferenceReceiverThatArtWouldRejectIsSkipped() {
+        // base 合法：v0 在 invoke 处合并 A/B，公共父类就是 A。
+        // 平坦化后 dispatcher 让后面的 v0=C 也汇入该点，ART 合并成 Object 后不再是 A，
+        // 而 dexlib2 在合并处已丢失描述符，逐指令比较看不到这个差别。
+        val method = ImmutableMethod(
+            "Lfixture/TypeProbe;",
+            "probe",
+            listOf(
+                ImmutableMethodParameter("I", null, null),
+                ImmutableMethodParameter("I", null, null),
+                ImmutableMethodParameter("Lfixture/A;", null, null),
+                ImmutableMethodParameter("Lfixture/B;", null, null),
+                ImmutableMethodParameter("Lfixture/C;", null, null),
+            ),
+            "V",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            ImmutableMethodImplementation(
+                6,
+                listOf(
+                    ImmutableInstruction10x(Opcode.NOP),
+                    ImmutableInstruction21t(Opcode.IF_EQZ, 1, 4),
+                    ImmutableInstruction12x(Opcode.MOVE_OBJECT, 0, 3),
+                    ImmutableInstruction10t(Opcode.GOTO, 2),
+                    ImmutableInstruction12x(Opcode.MOVE_OBJECT, 0, 4),
+                    ImmutableInstruction35c(
+                        Opcode.INVOKE_VIRTUAL,
+                        1,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        ImmutableMethodReference("Lfixture/A;", "run", emptyList(), "V"),
+                    ),
+                    ImmutableInstruction21t(Opcode.IF_EQZ, 2, 5),
+                    ImmutableInstruction12x(Opcode.MOVE_OBJECT, 0, 5),
+                    ImmutableInstruction21t(Opcode.IF_EQZ, 2, 2),
+                    ImmutableInstruction10x(Opcode.RETURN_VOID),
+                ),
+                emptyList(),
+                emptyList(),
+            ),
+        )
+        val verifier = DexFlattenTypeVerifier(
+            classPathFor(
+                method,
+                listOf(
+                    emptyClass("Lfixture/A;"),
+                    ImmutableClassDef(
+                        "Lfixture/B;",
+                        AccessFlags.PUBLIC.value,
+                        "Lfixture/A;",
+                        emptyList(),
+                        null,
+                        emptySet(),
+                        emptyList(),
+                        emptyList(),
+                    ),
+                    emptyClass("Lfixture/C;"),
+                ),
+            ),
+        )
+
+        // 关闭分区回退：分区 dispatcher 保持原前驱集合，可能本来就安全；
+        // 这里要验证的是共享 dispatcher 下的接收者类型检查。
+        val result = DexControlFlowFlattener.flatten(
+            method,
+            DexControlFlowFlattener.Config(partitionedFallback = false),
+            verifier = verifier,
+        )
+
+        assertTrue("unexpected result: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertEquals(
+            "merged receiver no longer satisfies the invoked class",
+            "type-conflict:reference-receiver",
+            (result as DexControlFlowFlattener.SafeFlattenResult.Ok).skipReason,
+        )
+    }
+
     private fun methodWithFloatArrayParam(
         registerCount: Int,
         instructions: List<Instruction>,
@@ -339,6 +421,38 @@ class DexFlattenTypeVerifierTest {
         assertTrue("16-case switch-only method should fit lowered budget: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
         val ok = result as DexControlFlowFlattener.SafeFlattenResult.Ok
         assertTrue("switch-only 16-case should have blocks: $result", ok.blocks > 0)
+    }
+
+    /**
+     * switch-only 降级需要 5 个临时寄存器；低位整体平移会把 11n 的 v13 推到 v18。
+     * 插入点搜索应把新寄存器放在窄编码之上（v14/v15 作 selector/key），方法仍可平坦化。
+     */
+    @Test
+    fun switchOnlyWideningUsesInsertionPointAboveNarrowRegisters() {
+        val m = method(
+            registerCount = 18,
+            instructions = listOf(
+                ImmutableInstruction31t(Opcode.PACKED_SWITCH, 17, 8),
+                ImmutableInstruction11n(Opcode.CONST_4, 13, -1),
+                ImmutableInstruction11x(Opcode.RETURN, 13),
+                ImmutableInstruction11n(Opcode.CONST_4, 13, 2),
+                ImmutableInstruction11x(Opcode.RETURN, 13),
+                ImmutableInstruction10x(Opcode.NOP),
+                ImmutablePackedSwitchPayload(listOf(ImmutableSwitchElement(5, 5))),
+            ),
+        )
+        val verifier = DexFlattenTypeVerifier(classPathFor(m))
+
+        val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
+
+        assertTrue(
+            "switch-only method should flatten via insertion point: $result",
+            result is DexControlFlowFlattener.SafeFlattenResult.Ok,
+        )
+        assertTrue(
+            "switch-only method should have blocks: $result",
+            (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks > 0,
+        )
     }
 
     @Test

@@ -4,6 +4,7 @@ import io.github.amsonix.molt.internal.util.SeedRandom
 import org.jf.dexlib2.AccessFlags
 import org.jf.dexlib2.analysis.ClassPath
 import org.jf.dexlib2.Opcode
+import org.jf.dexlib2.builder.BuilderInstruction
 import org.jf.dexlib2.builder.MutableMethodImplementation
 import org.jf.dexlib2.builder.instruction.BuilderInstruction10t
 import org.jf.dexlib2.builder.instruction.BuilderInstruction12x
@@ -18,6 +19,7 @@ import org.jf.dexlib2.iface.instruction.ThreeRegisterInstruction
 import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction
 import org.jf.dexlib2.immutable.ImmutableClassDef
 import org.jf.dexlib2.immutable.ImmutableMethod
+import org.jf.dexlib2.util.MethodUtil
 import java.util.Random
 
 /**
@@ -247,7 +249,7 @@ internal object DexControlFlow {
             config.seed,
             "dex-control-flow-${method.definingClass}->${method.name}(${method.parameters.size})",
         )
-        val l2Sites = rewriteArithmetic(mmi, config, random)
+        val l2Sites = rewriteArithmetic(mmi, config, random, MethodUtil.getParameterRegisterCount(method))
 
         // L1 换成费马小定理谓词：要 9 个寄存器（long 各占两个），不够就整体平移。
         // 平移会让原本合法的 4 位寄存器指令（12x/35c）越界——这正是序列化验证要接住的。
@@ -419,41 +421,87 @@ internal object DexControlFlow {
         "${method.definingClass}->${method.name}(" +
             method.parameters.joinToString("") { it.type } + ")" + method.returnType
 
-    /** L2：`add-int` / `sub-int`（23x）→ 三条等价指令。 */
+    /**
+     * Every `/2addr` arithmetic opcode has an equivalent 23x form: `x op= y` is exactly
+     * `x = x op y`, only the encoding differs. The 12x source limits are narrower than 23x,
+     * so the conversion is always representable.
+     */
+    private val TWO_ADDRESS_TO_THREE: Map<Opcode, Opcode> = mapOf(
+        Opcode.ADD_INT_2ADDR to Opcode.ADD_INT,
+        Opcode.SUB_INT_2ADDR to Opcode.SUB_INT,
+        Opcode.MUL_INT_2ADDR to Opcode.MUL_INT,
+        Opcode.DIV_INT_2ADDR to Opcode.DIV_INT,
+        Opcode.REM_INT_2ADDR to Opcode.REM_INT,
+        Opcode.AND_INT_2ADDR to Opcode.AND_INT,
+        Opcode.OR_INT_2ADDR to Opcode.OR_INT,
+        Opcode.XOR_INT_2ADDR to Opcode.XOR_INT,
+        Opcode.SHL_INT_2ADDR to Opcode.SHL_INT,
+        Opcode.SHR_INT_2ADDR to Opcode.SHR_INT,
+        Opcode.USHR_INT_2ADDR to Opcode.USHR_INT,
+        Opcode.ADD_FLOAT_2ADDR to Opcode.ADD_FLOAT,
+        Opcode.SUB_FLOAT_2ADDR to Opcode.SUB_FLOAT,
+        Opcode.MUL_FLOAT_2ADDR to Opcode.MUL_FLOAT,
+        Opcode.DIV_FLOAT_2ADDR to Opcode.DIV_FLOAT,
+        Opcode.REM_FLOAT_2ADDR to Opcode.REM_FLOAT,
+        Opcode.ADD_LONG_2ADDR to Opcode.ADD_LONG,
+        Opcode.SUB_LONG_2ADDR to Opcode.SUB_LONG,
+        Opcode.MUL_LONG_2ADDR to Opcode.MUL_LONG,
+        Opcode.DIV_LONG_2ADDR to Opcode.DIV_LONG,
+        Opcode.REM_LONG_2ADDR to Opcode.REM_LONG,
+        Opcode.AND_LONG_2ADDR to Opcode.AND_LONG,
+        Opcode.OR_LONG_2ADDR to Opcode.OR_LONG,
+        Opcode.XOR_LONG_2ADDR to Opcode.XOR_LONG,
+        Opcode.SHL_LONG_2ADDR to Opcode.SHL_LONG,
+        Opcode.SHR_LONG_2ADDR to Opcode.SHR_LONG,
+        Opcode.USHR_LONG_2ADDR to Opcode.USHR_LONG,
+        Opcode.ADD_DOUBLE_2ADDR to Opcode.ADD_DOUBLE,
+        Opcode.SUB_DOUBLE_2ADDR to Opcode.SUB_DOUBLE,
+        Opcode.MUL_DOUBLE_2ADDR to Opcode.MUL_DOUBLE,
+        Opcode.DIV_DOUBLE_2ADDR to Opcode.DIV_DOUBLE,
+        Opcode.REM_DOUBLE_2ADDR to Opcode.REM_DOUBLE,
+    )
+
+    /**
+     * L2: rewrite `add-int` / `sub-int` (23x) into three equivalent instructions.
+     *
+     * Rewrites are collected against the original instruction list and applied from the end,
+     * so liveness indices stay valid even when several sites are rewritten in one method.
+     */
     private fun rewriteArithmetic(
         mmi: MutableMethodImplementation,
         config: DexControlFlowConfig,
         random: Random,
+        parameterRegisterCount: Int,
     ): Int {
-        var count = 0
+        val instructions = mmi.instructions
+        val rewrites = ArrayList<Pair<Int, List<BuilderInstruction>>>()
+        var liveness: DexRegisterLiveness.Analysis? = null
+        var livenessComputed = false
+        fun analysis(): DexRegisterLiveness.Analysis? {
+            if (!livenessComputed) {
+                liveness = DexRegisterLiveness.analyze(mmi)
+                livenessComputed = true
+            }
+            return liveness
+        }
+
         var index = 0
-        while (index < mmi.instructions.size) {
-            val instruction = mmi.instructions[index]
-            when (instruction.opcode) {
-                Opcode.ADD_INT_2ADDR, Opcode.SUB_INT_2ADDR, Opcode.XOR_INT_2ADDR -> {
-                    // `x op= y`（12x）与 `x = x op y`（23x）逐位等价，只是编码格式不同。
-                    // 这两条形态不需要临时寄存器，直接换格式即可改变字节码指纹。
-                    if (instruction is TwoRegisterInstruction && config.l2Selected(random)) {
-                        val wideOpcode = when (instruction.opcode) {
-                            Opcode.ADD_INT_2ADDR -> Opcode.ADD_INT
-                            Opcode.SUB_INT_2ADDR -> Opcode.SUB_INT
-                            else -> Opcode.XOR_INT
-                        }
-                        mmi.replaceInstruction(
-                            index,
-                            BuilderInstruction23x(
-                                wideOpcode,
-                                instruction.registerA,
-                                instruction.registerA,
-                                instruction.registerB,
-                            ),
-                        )
-                        count++
-                    }
-                    index++
-                    continue
+        while (index < instructions.size) {
+            val instruction = instructions[index]
+            val threeAddress = TWO_ADDRESS_TO_THREE[instruction.opcode]
+            if (threeAddress != null) {
+                if (instruction is TwoRegisterInstruction && config.l2Selected(random)) {
+                    rewrites += index to listOf(
+                        BuilderInstruction23x(
+                            threeAddress,
+                            instruction.registerA,
+                            instruction.registerA,
+                            instruction.registerB,
+                        ),
+                    )
                 }
-                else -> Unit
+                index++
+                continue
             }
             val opcode = instruction.opcode
             if (opcode != Opcode.ADD_INT && opcode != Opcode.SUB_INT) {
@@ -467,42 +515,82 @@ internal object DexControlFlow {
             val dest = instruction.registerA
             val left = instruction.registerB
             val right = instruction.registerC
-            // 目标寄存器兼作临时寄存器：必须与第一个源不同，否则会提前覆盖源值。
-            if (dest == left) {
+            if (!config.l2Selected(random)) {
                 index++
                 continue
             }
             // 替换用 12x(NOT_INT) / 22b(ADD_INT_LIT8)：寄存器字段仅 4 位，v0–v15。
             // 真实工程大方法有 v16+ 寄存器，构造窄格式指令会抛 Invalid register。
             // 等价替换是可选优化，跳过不影响正确性（PLAN 的「零寄存器分配风险」原则）。
-            if (dest > 15 || right > 15) {
+            if (right > 15) {
                 index++
                 continue
             }
-            if (!config.l2Selected(random)) {
-                index++
-                continue
-            }
-            val replacement = if (opcode == Opcode.ADD_INT) {
-                listOf(
-                    BuilderInstruction12x(Opcode.NOT_INT, dest, right),
-                    BuilderInstruction23x(Opcode.SUB_INT, dest, left, dest),
-                    BuilderInstruction22b(Opcode.ADD_INT_LIT8, dest, dest, -1),
-                )
+            val scratch: Int
+            if (dest == left) {
+                // `x op= y` written as 23x: the triple overwrites the destination before its
+                // old value is consumed, so a register that is dead afterwards is required.
+                if (dest > 255) {
+                    index++
+                    continue
+                }
+                val registerCount = mmi.registerCount
+                val parameterStart = (registerCount - parameterRegisterCount).coerceAtLeast(0)
+                val excluded = buildSet {
+                    add(dest)
+                    add(right)
+                    addAll(parameterStart until registerCount)
+                }
+                // NOT_INT is 12x: the scratch register must fit four bits.
+                val found = analysis()?.findDeadRegister(index, excluded, limit = 15)
+                if (found == null) {
+                    index++
+                    continue
+                }
+                scratch = found
             } else {
-                listOf(
-                    BuilderInstruction12x(Opcode.NOT_INT, dest, right),
-                    BuilderInstruction23x(Opcode.ADD_INT, dest, left, dest),
-                    BuilderInstruction22b(Opcode.ADD_INT_LIT8, dest, dest, 1),
-                )
+                if (dest > 15) {
+                    index++
+                    continue
+                }
+                scratch = dest
             }
-            mmi.replaceInstruction(index, replacement[0])
-            mmi.addInstruction(index + 1, replacement[1])
-            mmi.addInstruction(index + 2, replacement[2])
-            count++
-            index += 3
+            rewrites += index to arithmeticTriple(opcode, dest, left, right, scratch)
+            index++
         }
-        return count
+        var applied = 0
+        for ((at, replacement) in rewrites.sortedByDescending { it.first }) {
+            mmi.replaceInstruction(at, replacement[0])
+            for (offset in 1 until replacement.size) {
+                mmi.addInstruction(at + offset, replacement[offset])
+            }
+            applied++
+        }
+        return applied
+    }
+
+    /**
+     * `a + b = a - ~b - 1` and `a - b = a + ~b + 1` (`~x = -x - 1`), bit-exact under
+     * two's-complement wraparound.
+     */
+    private fun arithmeticTriple(
+        opcode: Opcode,
+        dest: Int,
+        left: Int,
+        right: Int,
+        scratch: Int,
+    ): List<BuilderInstruction> = if (opcode == Opcode.ADD_INT) {
+        listOf(
+            BuilderInstruction12x(Opcode.NOT_INT, scratch, right),
+            BuilderInstruction23x(Opcode.SUB_INT, dest, left, scratch),
+            BuilderInstruction22b(Opcode.ADD_INT_LIT8, dest, dest, -1),
+        )
+    } else {
+        listOf(
+            BuilderInstruction12x(Opcode.NOT_INT, scratch, right),
+            BuilderInstruction23x(Opcode.ADD_INT, dest, left, scratch),
+            BuilderInstruction22b(Opcode.ADD_INT_LIT8, dest, dest, 1),
+        )
     }
 
     /** L1：在「只写不读」的常量指令前插入恒真的 `if-eqz` 与等价别名路径。 */

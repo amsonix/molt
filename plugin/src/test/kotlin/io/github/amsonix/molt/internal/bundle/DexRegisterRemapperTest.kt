@@ -16,6 +16,8 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11n
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11x
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction12x
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction3rc
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction22t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction23x
@@ -70,6 +72,69 @@ class DexRegisterRemapperTest {
         // 平移后原 v0 变成 v4。
         val first = widened.instructions.first()
         assertEquals(4, (first as org.jf.dexlib2.iface.instruction.OneRegisterInstruction).registerA)
+    }
+
+    /**
+     * 插入点之上的寄存器才平移：低位整体平移会把 12x 的 v14/v15 变成非法的 v16/v17，
+     * 插在 v16 处则保留这两个编号。
+     */
+    @Test
+    fun insertionPointKeepsNarrowEncodingsBelowIt() {
+        val original = ImmutableMethodImplementation(
+            20,
+            listOf(
+                ImmutableInstruction12x(Opcode.MOVE, 14, 15),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+            emptyList(),
+            emptyList(),
+        )
+
+        assertEquals("低位平移应失败（12x 只剩 4 位）", null, DexRegisterRemapper.widen(original, 2))
+
+        val widened = DexRegisterRemapper.widen(original, 2, insertAt = 16)
+        assertNotNull(widened)
+        assertEquals("寄存器总数应增加", 22, widened!!.registerCount)
+        val move = widened.instructions.first() as org.jf.dexlib2.iface.instruction.TwoRegisterInstruction
+        assertEquals(14, move.registerA)
+        assertEquals(15, move.registerB)
+    }
+
+    /** register range 跨越插入点会失去连续性：必须拒绝，而不是拆开 range。 */
+    @Test
+    fun insertionPointRejectsRegisterRangeCrossingIt() {
+        val original = ImmutableMethodImplementation(
+            20,
+            listOf(
+                ImmutableInstruction3rc(
+                    Opcode.INVOKE_STATIC_RANGE,
+                    14,
+                    4,
+                    ImmutableMethodReference("Lfixture/Flow;", "run", emptyList(), "V"),
+                ),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+            emptyList(),
+            emptyList(),
+        )
+
+        assertEquals(null, DexRegisterRemapper.widen(original, 2, insertAt = 16))
+    }
+
+    /** 宽值的两半不能被插入点分开。 */
+    @Test
+    fun insertionPointRejectsWideValueAtBoundary() {
+        val original = ImmutableMethodImplementation(
+            20,
+            listOf(
+                ImmutableInstruction11x(Opcode.MOVE_RESULT_WIDE, 15),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+            emptyList(),
+            emptyList(),
+        )
+
+        assertEquals(null, DexRegisterRemapper.widen(original, 2, insertAt = 16))
     }
 
     /** 三寄存器指令的三个操作数都要平移。 */

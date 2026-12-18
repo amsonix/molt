@@ -58,8 +58,12 @@ internal object DexRegisterRemapper {
         val payloadIndex: Int,
     )
 
-    fun widen(impl: MethodImplementation, extra: Int): MutableMethodImplementation? {
+    fun widen(impl: MethodImplementation, extra: Int, insertAt: Int = 0): MutableMethodImplementation? {
         if (extra <= 0) return null
+        if (insertAt < 0 || insertAt > impl.registerCount) return null
+        // 新寄存器插在 [insertAt, insertAt + extra)：低于该点的寄存器编号不变，
+        // 高于该点的整体上移。insertAt=0 即旧行为（插在最低位）。
+        fun map(register: Int): Int = if (register < insertAt) register else register + extra
         // 统一转成 builder 形态：跳转目标只在 BuilderInstruction 上有 `target`，
         // 直接传 ImmutableInstruction 会拿不到目标（第一版就栽在这里）。
         val src = if (impl is MutableMethodImplementation) impl else MutableMethodImplementation(impl)
@@ -69,6 +73,13 @@ internal object DexRegisterRemapper {
         // 跳转目标用**代码地址**换算索引，不依赖 label 对象——label 在 builder 转换后的
         // 绑定时机不稳定，实测拿不到（第一版和第二版都栽在这里）。
         val instructions = src.instructions.toList()
+        // 跨越插入点的范围/宽值无法整体平移：invoke-range 会失去连续性，宽值的两半会被拆开。
+        // 这类方法直接放弃扩容（调用方跳过），绝不产出半改写的 dex。
+        if (insertAt > 0) {
+            for (insn in instructions) {
+                if (crossesInsertion(insn, insertAt)) return null
+            }
+        }
         val indexToAddress = IntArray(instructions.size)
         val addressToIndex = HashMap<Int, Int>(instructions.size * 2)
         var address = 0
@@ -131,7 +142,7 @@ internal object DexRegisterRemapper {
             switchByIndex[index] = SwitchPlan(
                 switchIndex = index,
                 opcode = insn.opcode,
-                shiftedRegister = ((insn as Instruction31t).registerA) + extra,
+                shiftedRegister = map((insn as Instruction31t).registerA),
                 payloadIndex = payloadIndex,
                 targetIndices = targetIndices,
                 packed = packed,
@@ -156,7 +167,7 @@ internal object DexRegisterRemapper {
             arrayPayloadsByIndex[payloadIndex] = payload
             fillArrayByIndex[index] = FillArrayPlan(
                 instructionIndex = index,
-                shiftedRegister = (insn as Instruction31t).registerA + extra,
+                shiftedRegister = map((insn as Instruction31t).registerA),
                 payloadIndex = payloadIndex,
             )
         }
@@ -187,7 +198,7 @@ internal object DexRegisterRemapper {
                     jumps += index to targetIndex
                 }
                 else -> {
-                    val rebuilt = shift(insn, extra)
+                    val rebuilt = shift(insn, ::map)
                     if (rebuilt == null) {
                         // 无寄存器操作数的普通指令才可以原样复用；任何未知的寄存器格式都
                         // 必须让扩张失败，绝不能像旧实现那样静默保留旧寄存器编号。
@@ -207,7 +218,7 @@ internal object DexRegisterRemapper {
         for ((index, targetIndex) in jumps) {
             val label = out.newLabelForIndex(targetIndex)
             val original = src.instructions.elementAt(index)
-            out.replaceInstruction(index, retarget(original, extra, label) ?: return null)
+            out.replaceInstruction(index, retarget(original, ::map, label) ?: return null)
         }
 
         // Rebuild switch instructions and payloads with fresh labels. All target labels are
@@ -261,10 +272,10 @@ internal object DexRegisterRemapper {
             when (item) {
                 is LineNumber -> location.addLineNumber(item.lineNumber)
                 is StartLocal -> location.addStartLocal(
-                    item.register + extra, item.nameReference, item.typeReference, item.signatureReference,
+                    map(item.register), item.nameReference, item.typeReference, item.signatureReference,
                 )
-                is EndLocal -> location.addEndLocal(item.register + extra)
-                is RestartLocal -> location.addRestartLocal(item.register + extra)
+                is EndLocal -> location.addEndLocal(map(item.register))
+                is RestartLocal -> location.addRestartLocal(map(item.register))
                 is PrologueEnd -> location.addPrologue()
                 is EpilogueBegin -> location.addEpilogue()
                 is SetSourceFile -> location.addSetSourceFile(item.sourceFileReference)
@@ -291,77 +302,126 @@ internal object DexRegisterRemapper {
             else -> false
         }
 
-    private fun shift(insn: Instruction, extra: Int): BuilderInstruction? = when (insn) {
-        is Instruction10x -> BuilderInstruction10x(insn.opcode)
-        // 跳转类：先占位（NOP），第二遍再替换。
-        is Instruction10t -> BuilderInstruction10x(Opcode.NOP)
-        is Instruction20t -> BuilderInstruction10x(Opcode.NOP)
-        is Instruction30t -> BuilderInstruction10x(Opcode.NOP)
-        is Instruction21t -> BuilderInstruction10x(Opcode.NOP)
-        is Instruction22t -> BuilderInstruction10x(Opcode.NOP)
-        is Instruction31t -> BuilderInstruction10x(Opcode.NOP)
-        is Instruction11n -> BuilderInstruction11n(insn.opcode, insn.registerA + extra, insn.narrowLiteral)
-        is Instruction11x -> BuilderInstruction11x(insn.opcode, insn.registerA + extra)
-        is Instruction12x -> BuilderInstruction12x(insn.opcode, insn.registerA + extra, insn.registerB + extra)
-        is Instruction21c -> BuilderInstruction21c(insn.opcode, insn.registerA + extra, insn.reference)
-        is Instruction21s -> BuilderInstruction21s(insn.opcode, insn.registerA + extra, insn.narrowLiteral)
-        is Instruction21ih -> BuilderInstruction21ih(insn.opcode, insn.registerA + extra, insn.narrowLiteral)
-        is Instruction21lh -> BuilderInstruction21lh(insn.opcode, insn.registerA + extra, insn.wideLiteral)
-        is Instruction22b ->
-            BuilderInstruction22b(insn.opcode, insn.registerA + extra, insn.registerB + extra, insn.narrowLiteral)
-        is Instruction22c ->
-            BuilderInstruction22c(insn.opcode, insn.registerA + extra, insn.registerB + extra, insn.reference)
-        is Instruction22x -> BuilderInstruction22x(insn.opcode, insn.registerA + extra, insn.registerB + extra)
-        is Instruction22s ->
-            BuilderInstruction22s(insn.opcode, insn.registerA + extra, insn.registerB + extra, insn.narrowLiteral)
-        is Instruction23x -> BuilderInstruction23x(
-            insn.opcode, insn.registerA + extra, insn.registerB + extra, insn.registerC + extra,
-        )
-        is Instruction31c -> BuilderInstruction31c(insn.opcode, insn.registerA + extra, insn.reference)
-        is Instruction31i -> BuilderInstruction31i(insn.opcode, insn.registerA + extra, insn.wideLiteral.toInt())
-        is Instruction32x -> BuilderInstruction32x(insn.opcode, insn.registerA + extra, insn.registerB + extra)
-        is Instruction35c -> {
-            val n = insn.registerCount
-            fun reg(i: Int, raw: Int) = if (i < n) raw + extra else 0
-            BuilderInstruction35c(
-                insn.opcode, n,
-                reg(0, insn.registerC), reg(1, insn.registerD), reg(2, insn.registerE),
-                reg(3, insn.registerF), reg(4, insn.registerG),
-                insn.reference,
+    /**
+     * Rebuild one instruction with mapped registers. Returns null both for unsupported
+     * formats and for register fields that no longer fit their encoding (4-bit operands
+     * above v15): the caller must fail closed instead of emitting an invalid dex.
+     */
+    private fun shift(insn: Instruction, map: (Int) -> Int): BuilderInstruction? = try {
+        when (insn) {
+            is Instruction10x -> BuilderInstruction10x(insn.opcode)
+            // 跳转类：先占位（NOP），第二遍再替换。
+            is Instruction10t -> BuilderInstruction10x(Opcode.NOP)
+            is Instruction20t -> BuilderInstruction10x(Opcode.NOP)
+            is Instruction30t -> BuilderInstruction10x(Opcode.NOP)
+            is Instruction21t -> BuilderInstruction10x(Opcode.NOP)
+            is Instruction22t -> BuilderInstruction10x(Opcode.NOP)
+            is Instruction31t -> BuilderInstruction10x(Opcode.NOP)
+            is Instruction11n -> BuilderInstruction11n(insn.opcode, map(insn.registerA), insn.narrowLiteral)
+            is Instruction11x -> BuilderInstruction11x(insn.opcode, map(insn.registerA))
+            is Instruction12x -> BuilderInstruction12x(insn.opcode, map(insn.registerA), map(insn.registerB))
+            is Instruction21c -> BuilderInstruction21c(insn.opcode, map(insn.registerA), insn.reference)
+            is Instruction21s -> BuilderInstruction21s(insn.opcode, map(insn.registerA), insn.narrowLiteral)
+            is Instruction21ih -> BuilderInstruction21ih(insn.opcode, map(insn.registerA), insn.narrowLiteral)
+            is Instruction21lh -> BuilderInstruction21lh(insn.opcode, map(insn.registerA), insn.wideLiteral)
+            is Instruction22b ->
+                BuilderInstruction22b(insn.opcode, map(insn.registerA), map(insn.registerB), insn.narrowLiteral)
+            is Instruction22c ->
+                BuilderInstruction22c(insn.opcode, map(insn.registerA), map(insn.registerB), insn.reference)
+            is Instruction22x -> BuilderInstruction22x(insn.opcode, map(insn.registerA), map(insn.registerB))
+            is Instruction22s ->
+                BuilderInstruction22s(insn.opcode, map(insn.registerA), map(insn.registerB), insn.narrowLiteral)
+            is Instruction23x -> BuilderInstruction23x(
+                insn.opcode, map(insn.registerA), map(insn.registerB), map(insn.registerC),
             )
+            is Instruction31c -> BuilderInstruction31c(insn.opcode, map(insn.registerA), insn.reference)
+            is Instruction31i -> BuilderInstruction31i(insn.opcode, map(insn.registerA), insn.wideLiteral.toInt())
+            is Instruction32x -> BuilderInstruction32x(insn.opcode, map(insn.registerA), map(insn.registerB))
+            is Instruction35c -> {
+                val n = insn.registerCount
+                fun reg(i: Int, raw: Int) = if (i < n) map(raw) else 0
+                BuilderInstruction35c(
+                    insn.opcode, n,
+                    reg(0, insn.registerC), reg(1, insn.registerD), reg(2, insn.registerE),
+                    reg(3, insn.registerF), reg(4, insn.registerG),
+                    insn.reference,
+                )
+            }
+            is Instruction45cc -> {
+                val n = insn.registerCount
+                fun reg(i: Int, raw: Int) = if (i < n) map(raw) else 0
+                BuilderInstruction45cc(
+                    insn.opcode, n,
+                    reg(0, insn.registerC), reg(1, insn.registerD), reg(2, insn.registerE),
+                    reg(3, insn.registerF), reg(4, insn.registerG),
+                    insn.reference, insn.reference2,
+                )
+            }
+            is Instruction4rcc ->
+                BuilderInstruction4rcc(
+                    insn.opcode, map(insn.startRegister), insn.registerCount,
+                    insn.reference, insn.reference2,
+                )
+            is Instruction3rc ->
+                BuilderInstruction3rc(insn.opcode, map(insn.startRegister), insn.registerCount, insn.reference)
+            is Instruction51l -> BuilderInstruction51l(insn.opcode, map(insn.registerA), insn.wideLiteral)
+            else -> null
         }
-        is Instruction45cc -> {
-            val n = insn.registerCount
-            fun reg(i: Int, raw: Int) = if (i < n) raw + extra else 0
-            BuilderInstruction45cc(
-                insn.opcode, n,
-                reg(0, insn.registerC), reg(1, insn.registerD), reg(2, insn.registerE),
-                reg(3, insn.registerF), reg(4, insn.registerG),
-                insn.reference, insn.reference2,
-            )
-        }
-        is Instruction4rcc ->
-            BuilderInstruction4rcc(
-                insn.opcode, insn.startRegister + extra, insn.registerCount,
-                insn.reference, insn.reference2,
-            )
-        is Instruction3rc ->
-            BuilderInstruction3rc(insn.opcode, insn.startRegister + extra, insn.registerCount, insn.reference)
-        is Instruction51l -> BuilderInstruction51l(insn.opcode, insn.registerA + extra, insn.wideLiteral)
-        else -> null
+    } catch (_: IllegalArgumentException) {
+        null
     }
 
     private fun retarget(
         insn: Instruction,
-        extra: Int,
+        map: (Int) -> Int,
         label: org.jf.dexlib2.builder.Label,
-    ): BuilderInstruction? = when (insn) {
-        is Instruction10t -> BuilderInstruction10t(insn.opcode, label)
-        is Instruction20t -> BuilderInstruction20t(insn.opcode, label)
-        is Instruction30t -> BuilderInstruction30t(insn.opcode, label)
-        is Instruction21t -> BuilderInstruction21t(insn.opcode, insn.registerA + extra, label)
-        is Instruction22t -> BuilderInstruction22t(insn.opcode, insn.registerA + extra, insn.registerB + extra, label)
-        is Instruction31t -> BuilderInstruction31t(insn.opcode, insn.registerA + extra, label)
-        else -> null
+    ): BuilderInstruction? = try {
+        when (insn) {
+            is Instruction10t -> BuilderInstruction10t(insn.opcode, label)
+            is Instruction20t -> BuilderInstruction20t(insn.opcode, label)
+            is Instruction30t -> BuilderInstruction30t(insn.opcode, label)
+            is Instruction21t -> BuilderInstruction21t(insn.opcode, map(insn.registerA), label)
+            is Instruction22t -> BuilderInstruction22t(insn.opcode, map(insn.registerA), map(insn.registerB), label)
+            is Instruction31t -> BuilderInstruction31t(insn.opcode, map(insn.registerA), label)
+            else -> null
+        }
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
+    /**
+     * A register range must stay contiguous and a wide value's two halves must not be split
+     * by the insertion point. Both would silently change semantics if only the low register
+     * were shifted.
+     */
+    private fun crossesInsertion(insn: Instruction, insertAt: Int): Boolean {
+        if (insn is RegisterRangeInstruction) {
+            val start = insn.startRegister
+            val end = start + insn.registerCount
+            if (start < insertAt && end > insertAt) return true
+        }
+        val wide = insn.opcode.setsWideRegister() ||
+            insn.opcode.name.contains("-wide") ||
+            insn.opcode.name.contains("long") ||
+            insn.opcode.name.contains("double")
+        if (!wide) return false
+        return registerOperands(insn).any { it == insertAt - 1 }
+    }
+
+    private fun registerOperands(instruction: Instruction): List<Int> = when (instruction) {
+        is FiveRegisterInstruction -> {
+            val registers = intArrayOf(
+                instruction.registerC, instruction.registerD, instruction.registerE,
+                instruction.registerF, instruction.registerG,
+            )
+            registers.take(instruction.registerCount)
+        }
+        is RegisterRangeInstruction ->
+            (instruction.startRegister until instruction.startRegister + instruction.registerCount).toList()
+        is ThreeRegisterInstruction ->
+            listOf(instruction.registerA, instruction.registerB, instruction.registerC)
+        is TwoRegisterInstruction -> listOf(instruction.registerA, instruction.registerB)
+        is OneRegisterInstruction -> listOf(instruction.registerA)
+        else -> emptyList()
     }
 }

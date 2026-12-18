@@ -23,11 +23,13 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction12x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21s
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21t
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction22x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31t
 import org.jf.dexlib2.immutable.instruction.ImmutablePackedSwitchPayload
 import org.jf.dexlib2.immutable.instruction.ImmutableSwitchElement
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction35c
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction3rc
 import org.jf.dexlib2.immutable.reference.ImmutableMethodReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -554,9 +556,12 @@ class DexControlFlowFlattenerTest {
         assertEquals("too-many-blocks", (result as DexControlFlowFlattener.SafeFlattenResult.Failed).reason)
     }
 
-    /** 寄存器用满且窄格式无法扩容时必须失败回退，绝不写出非法 DEX。 */
+    /**
+     * 寄存器用满、低位整体平移会把 12x 操作数推出 v15 时，改在窄编码空间之上插入新寄存器：
+     * 原 v0–v15 编号不变，方法因此可以继续平坦化。
+     */
     @Test
-    fun invalidRegisterWideningFailsClosed() {
+    fun narrowRegisterOverflowWidensAboveNarrowSpace() {
         val instructions = buildList<Instruction> {
             for (i in 0 until 16 step 2) {
                 add(ImmutableInstruction12x(Opcode.MOVE, i, i + 1))
@@ -564,12 +569,72 @@ class DexControlFlowFlattenerTest {
             add(ImmutableInstruction21t(Opcode.IF_EQZ, 15, 2))
             add(ImmutableInstruction10x(Opcode.RETURN_VOID))
         }
-        val result = flatten(method(registerCount = 16, instructions = instructions))
+        val probe = method(registerCount = 16, instructions = instructions)
+        val verifier = DexFlattenTypeVerifier(classPathFor(probe))
+        val result = DexControlFlowFlattener.flatten(probe, config, verifier = verifier)
 
-        assertTrue("expected invalid-register failure, got $result", result is DexControlFlowFlattener.SafeFlattenResult.Failed)
+        assertTrue("expected successful flatten, got $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
         assertTrue(
-            "expected Invalid register failure, got $result",
-            (result as DexControlFlowFlattener.SafeFlattenResult.Failed).reason.contains("Invalid register"),
+            "expected rewritten blocks, got $result",
+            (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks > 0,
+        )
+    }
+
+    /** 最低插入点会拆开 register range 时，向上搜索到 range 之上再插入。 */
+    @Test
+    fun registerRangeCrossingFirstInsertionPointIsEscaped() {
+        val instructions = buildList<Instruction> {
+            for (i in 0 until 16 step 2) {
+                add(ImmutableInstruction12x(Opcode.MOVE, i, i + 1))
+            }
+            for (i in 16 until 20 step 2) {
+                add(ImmutableInstruction22x(Opcode.MOVE_FROM16, i, i + 1))
+            }
+            add(ImmutableInstruction21t(Opcode.IF_EQZ, 15, 2))
+            add(
+                ImmutableInstruction3rc(
+                    Opcode.INVOKE_STATIC_RANGE,
+                    14,
+                    4,
+                    ImmutableMethodReference("Lfixture/Probe;", "callee", emptyList(), "V"),
+                ),
+            )
+            add(ImmutableInstruction10x(Opcode.RETURN_VOID))
+        }
+        val result = flatten(method(registerCount = 20, instructions = instructions))
+
+        assertTrue("expected successful flatten, got $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertTrue(
+            "expected rewritten blocks, got $result",
+            (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks > 0,
+        )
+    }
+
+    /** 窄编码操作数落在参数区里时没有安全插入点：必须失败回退，绝不写出非法 DEX。 */
+    @Test
+    fun narrowRegistersInsideParameterRangeFailClosed() {
+        val instructions = listOf<Instruction>(
+            ImmutableInstruction12x(Opcode.MOVE, 14, 15),
+            ImmutableInstruction21t(Opcode.IF_EQZ, 14, 2),
+            ImmutableInstruction10x(Opcode.RETURN_VOID),
+        )
+        val method = ImmutableMethod(
+            "Lfixture/Probe;",
+            "probe",
+            List(16) { ImmutableMethodParameter("I", null, null) },
+            "V",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            ImmutableMethodImplementation(16, instructions, emptyList(), emptyList()),
+        )
+
+        val result = flatten(method)
+
+        assertTrue("expected fail-closed result, got $result", result is DexControlFlowFlattener.SafeFlattenResult.Failed)
+        assertEquals(
+            "no-free-register",
+            (result as DexControlFlowFlattener.SafeFlattenResult.Failed).reason,
         )
     }
 

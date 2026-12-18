@@ -195,11 +195,14 @@ internal object DexControlFlowFlattener {
         if (switchShapeSkip(instructions) != null) return null
         if (fillArrayShapeSkip(instructions) != null) return null
 
-        val widened = try {
-            DexRegisterRemapper.widen(impl, 5)
-        } catch (_: Throwable) {
-            null
-        } ?: return null
+        // The lowered if-eq chain compares the selector and key temps with 22t (4-bit
+        // registers), so the temp pair must stay within v0-v15.
+        val (widened, tempBase) = widenWithTemps(
+            impl,
+            extra = 5,
+            parameterRegisterCount = MethodUtil.getParameterRegisterCount(method),
+            maxBase = 14,
+        ) ?: return null
         val widenedImpl: MethodImplementation = if (impl.tryBlocks.isEmpty()) {
             widened
         } else {
@@ -207,7 +210,7 @@ internal object DexControlFlowFlattener {
             TryBlockPreservingImplementation(widened, impl.tryBlocks)
         }
         val lowered = try {
-            DexSwitchLowerer.lower(widenedImpl, selectorTemp = 0, keyTemp = 1)
+            DexSwitchLowerer.lower(widenedImpl, selectorTemp = tempBase, keyTemp = tempBase + 1)
         } catch (_: Throwable) {
             null
         } ?: return null
@@ -407,7 +410,13 @@ internal object DexControlFlowFlattener {
         partitioned: Boolean,
     ): SafeFlattenResult {
         val stateEncodingSeed = stateEncodingSeedFor(method, config.seed)
-        fun run(kind: DispatcherKind, input: MethodImplementation, forced: Pair<Int, Int>?, registerOffset: Int): SafeFlattenResult? {
+        fun run(
+            kind: DispatcherKind,
+            input: MethodImplementation,
+            forced: Pair<Int, Int>?,
+            registerOffset: Int,
+            registerMap: IntArray? = null,
+        ): SafeFlattenResult? {
             var originalIndexMap: IntArray? = null
             val result = flattenCore(
                 input,
@@ -421,12 +430,18 @@ internal object DexControlFlowFlattener {
             return verifyCandidate(
                 method, impl, result, originalIndexMap, verifier, registerOffset,
                 allowConstantPrecision = partitioned,
+                registerMap = registerMap,
             )
         }
-        fun runWithFallback(input: MethodImplementation, forced: Pair<Int, Int>?, registerOffset: Int): SafeFlattenResult? {
-            val switched = run(DispatcherKind.SWITCH, input, forced, registerOffset) ?: return null
+        fun runWithFallback(
+            input: MethodImplementation,
+            forced: Pair<Int, Int>?,
+            registerOffset: Int,
+            registerMap: IntArray? = null,
+        ): SafeFlattenResult? {
+            val switched = run(DispatcherKind.SWITCH, input, forced, registerOffset, registerMap) ?: return null
             if (!shouldRetryWithIfChain(switched)) return switched
-            return run(DispatcherKind.IF_CHAIN, input, forced, registerOffset) ?: switched
+            return run(DispatcherKind.IF_CHAIN, input, forced, registerOffset, registerMap) ?: switched
         }
         // A switch dispatcher only needs the state register; the second register is
         // exclusively for the if-chain fallback.  Methods with exactly one free register
@@ -457,8 +472,9 @@ internal object DexControlFlowFlattener {
                 }
             }
         }
-        val widened = DexRegisterRemapper.widen(impl, 2)
-        if (widened != null) {
+        val widenedPair = widenWithTemps(impl, 2, parameterRegisterCount)
+        if (widenedPair != null) {
+            val (widened, base) = widenedPair
             // DexRegisterRemapper shifts registers only; instruction widths stay the
             // same, so the original try-block code addresses remain valid. Keep the
             // exception table when flattening a widened method.
@@ -470,8 +486,14 @@ internal object DexControlFlowFlattener {
                 }
                 TryBlockPreservingImplementation(widened, impl.tryBlocks)
             }
-            val registerOffset = widened.registerCount - impl.registerCount
-            runWithFallback(widenedInput, 0 to 1, registerOffset)?.let { return it }
+            if (base == 0) {
+                runWithFallback(widenedInput, 0 to 1, 2)?.let { return it }
+            } else {
+                val registerMap = IntArray(impl.registerCount) {
+                    if (it < base) it else it + 2
+                }
+                runWithFallback(widenedInput, base to base + 1, 0, registerMap)?.let { return it }
+            }
         }
         return SafeFlattenResult.Failed("no-free-register")
     }
@@ -538,6 +560,7 @@ internal object DexControlFlowFlattener {
     private fun typeConflictCategory(reason: String): String = when {
         reason.startsWith("register-family-mix") -> "family-mix"
         reason.startsWith("reference-family-mix") -> "reference-mix"
+        reason.startsWith("reference-receiver") -> "reference-receiver"
         reason.startsWith("constant-precision") -> "constant-precision"
         reason.startsWith("base-conflict") -> "base-conflict"
         reason.startsWith("opcode-shape") || reason.startsWith("read-shape") ||
@@ -559,6 +582,7 @@ internal object DexControlFlowFlattener {
         verifier: DexFlattenTypeVerifier?,
         registerOffset: Int,
         allowConstantPrecision: Boolean = false,
+        registerMap: IntArray? = null,
     ): SafeFlattenResult {
         if (verifier == null || result !is SafeFlattenResult.Ok || result.blocks == 0) return result
         if (originalIndexMap == null) return safeNoOp(originalImpl, "type-analysis-failed")
@@ -570,6 +594,7 @@ internal object DexControlFlowFlattener {
                 originalIndexMap,
                 registerOffset,
                 allowConstantPrecision = allowConstantPrecision,
+                registerMap = registerMap,
             )
         ) {
             DexFlattenTypeVerifier.Result.Safe -> result
@@ -1052,6 +1077,56 @@ internal object DexControlFlowFlattener {
         is TwoRegisterInstruction -> listOf(instruction.registerA, instruction.registerB)
         is OneRegisterInstruction -> listOf(instruction.registerA)
         else -> emptyList()
+    }
+
+    /** DEX formats whose register fields are only 4 bits wide (v0-v15). */
+    private val NARROW_FORMATS = setOf(
+        org.jf.dexlib2.Format.Format12x,
+        org.jf.dexlib2.Format.Format11n,
+        org.jf.dexlib2.Format.Format22c,
+        org.jf.dexlib2.Format.Format22t,
+        org.jf.dexlib2.Format.Format35c,
+        org.jf.dexlib2.Format.Format45cc,
+    )
+
+    /** Highest register referenced by a 4-bit register encoding, or -1 if there is none. */
+    private fun narrowRegisterMax(impl: MethodImplementation): Int {
+        var max = -1
+        for (instruction in impl.instructions) {
+            if (instruction.opcode.format !in NARROW_FORMATS) continue
+            for (register in registerOperands(instruction)) {
+                if (register > max) max = register
+            }
+        }
+        return max
+    }
+
+    /**
+     * Widen [impl] by [extra] registers and return the widened method with the first
+     * register of the new range.
+     *
+     * The bottom insertion is tried first so the common layout is unchanged. When it would
+     * push a 4-bit register encoding above v15, search upward from just above the highest
+     * narrow operand: registers below the insertion point keep their number, which is what
+     * makes the narrow encodings stay valid. [maxBase] bounds the new range for callers whose
+     * own inserted instructions still use 4-bit encodings (switch lowering's if-eq chain).
+     */
+    private fun widenWithTemps(
+        impl: MethodImplementation,
+        extra: Int,
+        parameterRegisterCount: Int,
+        maxBase: Int = Int.MAX_VALUE,
+    ): Pair<MutableMethodImplementation, Int>? {
+        DexRegisterRemapper.widen(impl, extra)?.let { return it to 0 }
+        val parameterStart = (impl.registerCount - parameterRegisterCount).coerceAtLeast(0)
+        val narrowMax = narrowRegisterMax(impl)
+        val limit = minOf(parameterStart, maxBase)
+        var point = (narrowMax + 1).coerceAtLeast(1)
+        while (point <= limit) {
+            DexRegisterRemapper.widen(impl, extra, point)?.let { return it to point }
+            point++
+        }
+        return null
     }
 
     private fun findFreeRegisterExcept(
