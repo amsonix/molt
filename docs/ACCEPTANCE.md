@@ -304,8 +304,8 @@ methods > 0; R6 passes on the AGP 9 rows; the 24 StressProbe results match off/o
 has `flatprobe=ok` / `flatsem=ok`; the 18-row matrix and its R6 column pass. The strict-gate
 fail/warn/off scenarios remain G43 in §1.3.1. Real-project D18 numbers and the Compose/JNI-heavy
 shape check (KMP not covered) are B-class evidence in [releases/1.7.0.md](releases/1.7.0.md) and
-[ROADMAP.md](ROADMAP.md). CI mirror verification, 1.6.0 Central/Portal publication and the 1.7.0
-tag/two-channel release are release-window blockers in the release notes, not functional checks.
+[ROADMAP.md](ROADMAP.md). The 1.7.0 tag-triggered CI passed release-gate and Publish Maven Central &
+Gradle Plugin Portal; 1.6.0/1.7.0 Central and Plugin Portal artifacts are accessible.
 
 ### 1.4 Cross-version and release process
 
@@ -317,7 +317,7 @@ tag/two-channel release are release-window blockers in the release notes, not fu
 
 ### 1.5 External-project and real-device items (class B)
 
-> Latest retest: **2026-12-18** (M1–M5, M7–M8; M6 still incomplete). Molt 1.7.0 was applied to a real external Android project and re-run locally with `scripts/m-acceptance.sh`. The project root, variant, APK/AAB and device serials are supplied by the caller as environment variables; the repository records no project/package name, device identifier or credential. The entry needs an external project and real devices, so default CI does not cover it.
+> Latest retest: **2026-12-18** (M1–M8 all passed; M6 published by tag-triggered CI). Molt 1.7.0 was applied to a real external Android project and re-run locally with `scripts/m-acceptance.sh`. The project root, variant, APK/AAB and device serials are supplied by the caller as environment variables; the repository records no project/package name, device identifier or credential. The entry needs an external project and real devices, so default CI does not cover it.
 
 | ID | Item | Latest retest (2026-12-18) | Entry |
 |---|---|---|---|
@@ -326,11 +326,11 @@ tag/two-channel release are release-window blockers in the release notes, not fu
 | **M3** | **A real project** | **Pass**: an external multi-module project built `googleRelease` APK + AAB in full-feature mode; CFF 500, per-site 9, string source residuals 0, `getIdentifier` 57/36/21, images 1488/1488, keep 73; both devices install and start without FATAL. | `scripts/m-acceptance.sh m3` |
 | **M4** | Vendor ROM differences | **Pass**: device B, Android 16 / API 36 (non-stock ROM), external-project APK installed and cold-started; app, AAR debug, AAR release and JAR runtime channels passed. | `scripts/m-acceptance.sh m4,m8` |
 | **M5** | First real execution | **Pass**: device A, Android 13 / API 33; external-project APK installed and cold-started; home → category UI interaction without FATAL; app runtime passed. | `scripts/m-acceptance.sh m5,m8` |
-| **M6** | Maven Central upload + release | **Re-checked 2026-12-18: still not done**; needs out-of-repo Maven Central/GPG credentials, a pushed tag and a manual Portal release. This round did not publish and did not put credentials in the repository. | Release window: `publish-central` + Portal |
+| **M6** | Maven Central upload + release | **Passed 2026-12-18 (CI)**: tag `1.7.0` triggered `Publish Maven Central & Gradle Plugin Portal` successfully; Central staging, Portal deployment and Plugin Portal steps all succeeded; Maven Central `plugin:1.7.0` and the Plugin Portal marker are accessible. Missing local keys are expected, not a failure. | CI: `publish-central` (tag-triggered) |
 | **M7** | jadx CFG obfuscation cost (P1 criterion 4) | **Pass**: DEX basic blocks 2,177→3,323 (+52.6%), insns 9,678→11,995, jadx lines 6,284→7,893, jadx `if (` 230→837. | `scripts/m-acceptance.sh m7` |
 | **M8** | Real-device control-flow check (second runtime) | **Pass**: the app channel on devices A/B passes with `flatprobe=ok`, `flatsem=ok`, `raw=ok` and no FATAL/`VerifyError`. | `scripts/m-acceptance.sh m8` |
 
-**1.4.0 split**: A = G1–G31 (R1–R12 need a device); S = G28, V3, G32; B = M1–M8 (M1–M5 and M7–M8 retested on 2026-12-18; M6 still incomplete). G22–G25/G27/G29 now run in `regression.sh` (CI `runtime-smoke` / `extra-checks`), and R11/R12 run in `runtime-smoke`.
+**1.4.0 split**: A = G1–G31 (R1–R12 need a device); S = G28, V3, G32; B = M1–M8 (all passed on 2026-12-18; M6 published by CI). G22–G25/G27/G29 now run in `regression.sh` (CI `runtime-smoke` / `extra-checks`), and R11/R12 run in `runtime-smoke`.
 
 **1.6.0 addendum**: A = G34–G38, G40–G43; S = G39; R13–R17 need a device (`runtime-acceptance.sh --app` / `verify-aab.sh`).
 
@@ -649,9 +649,9 @@ A (Android 13 / API 33) and B (Android 16 / API 36, non-stock ROM).
 | M8 | `runtime-acceptance.sh --app` passed on devices A/B: `flatprobe=ok`, `flatsem=ok`, `raw=ok`, no FATAL/`VerifyError`. |
 | M2 | Build log: Crashlytics mapping upload ran after merged mapping; `molt-mapping.txt` exists. Console readback was not reopened; it remains §6.3. |
 | M7 | See §1.5: DEX blocks 2,177→3,323, jadx `if (` 230→837 (2026-12-18). |
-| M6 | Still incomplete: no local Central/GPG/push credentials and no Portal action this round. |
+| M6 | Passed (CI): the tag `1.7.0`-triggered Publish workflow succeeded; 1.7.0 artifacts are accessible on Maven Central and the Plugin Portal. |
 
-**Automation entry**: `scripts/m-acceptance.sh` (`all` = M1–M5, M7, M8; M6 is a release-window item and is not claimed as passed).
+**Automation entry**: `scripts/m-acceptance.sh` (`all` = M1–M5, M7, M8; M6 is verified by the tag-triggered CI publish workflow; missing local keys are expected).
 The caller supplies `MOLT_M_PROJECT`, `MOLT_M_VARIANT`, `MOLT_M_GRADLE_ARGS`, `MOLT_M_APK`, `MOLT_M_AAB`,
 `MOLT_M_MAPPING` and `MOLT_M_DEVICE_A/B` locally (`--help` has the full list; `MOLT_M_SKIP_BUILD=1` reuses
 an existing build); these values are not written into committed docs. Output carries only A/B labels,

@@ -313,8 +313,8 @@ cp sample/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app
 24 个 StressProbe 结果 off/on 一致；运行时日志有 `flatprobe=ok` / `flatsem=ok`；18 行矩阵
 及其 R6 列通过。严格门禁的 fail/warn/off 场景仍是 §1.3.1 的 G43。真实工程 D18 数字与
 Compose/JNI-heavy 形态核查（KMP 未覆盖）是 [releases/1.7.0.zh-CN.md](releases/1.7.0.zh-CN.md)
-和 [ROADMAP.zh-CN.md](ROADMAP.zh-CN.md) 中的 B 类证据。CI 镜像复验、1.6.0 的 Central/Portal
-发布、1.7.0 tag 与双渠道产物是发版说明中的发布窗口阻塞，不是功能验收项。
+和 [ROADMAP.zh-CN.md](ROADMAP.zh-CN.md) 中的 B 类证据。1.7.0 tag 触发的 CI 已通过 release-gate 与
+Publish Maven Central & Gradle Plugin Portal；1.6.0/1.7.0 的 Central 与 Plugin Portal 产物均可访问。
 
 ### 1.4 跨版本与发布流程
 
@@ -326,7 +326,7 @@ Compose/JNI-heavy 形态核查（KMP 未覆盖）是 [releases/1.7.0.zh-CN.md](r
 
 ### 1.5 外部工程与真机专项（B 类）
 
-> 最近一次复验：**2026-12-18**（M1–M5、M7–M8；M6 仍未完成）。本轮把 Molt 1.7.0 接入一份外部真实 Android 工程，用 `scripts/m-acceptance.sh` 在本地自动复跑；项目根、变体、APK/AAB、设备序列号都由调用方通过环境变量传入，仓库不记录项目名、包名、设备标识或凭据。该入口依赖外部工程和真机，默认 CI 不覆盖。
+> 最近一次复验：**2026-12-18**（M1–M8 全部通过；M6 由 tag 触发的 CI 发布）。本轮把 Molt 1.7.0 接入一份外部真实 Android 工程，用 `scripts/m-acceptance.sh` 在本地自动复跑；项目根、变体、APK/AAB、设备序列号都由调用方通过环境变量传入，仓库不记录项目名、包名、设备标识或凭据。该入口依赖外部工程和真机，默认 CI 不覆盖。
 
 | 编号 | 验收点 | 最近复验（2026-12-18） | 复跑入口 |
 |---|---|---|---|
@@ -335,11 +335,11 @@ Compose/JNI-heavy 形态核查（KMP 未覆盖）是 [releases/1.7.0.zh-CN.md](r
 | **M3** | **真实工程**跑通 | **通过**：外部多模块工程以全功能配置构建 `googleRelease` APK + AAB；CFF 500、per-site 9、字符串源残留 0、`getIdentifier` 57/36/21、图片 1488/1488、keep 73；两台设备安装/启动无 FATAL。 | `scripts/m-acceptance.sh m3` |
 | **M4** | 真机 ROM 差异 | **通过**：设备 B，Android 16 / API 36（非原生 ROM），外部工程 APK 安装、冷启动成功；app、AAR debug、AAR release、JAR 运行时通道通过。 | `scripts/m-acceptance.sh m4,m8` |
 | **M5** | 首次真实执行 | **通过**：设备 A，Android 13 / API 33；外部工程 APK 安装、冷启动成功；首页→分类页真机交互无 FATAL；app runtime 通过。 | `scripts/m-acceptance.sh m5,m8` |
-| **M6** | Maven Central 上传 + release | **2026-12-18 复核：仍未完成**；需要仓库外的 Maven Central/GPG 凭据、推送 tag 与 Portal 人工 release。本轮未执行发布，也不把凭据写进仓库。 | 发布窗口：`publish-central` + Portal |
+| **M6** | Maven Central 上传 + release | **2026-12-18 通过（CI）**：tag `1.7.0` 触发 `Publish Maven Central & Gradle Plugin Portal` 成功；Central staging、Portal deployment、Plugin Portal 步骤均 success；Maven Central 的 `plugin:1.7.0` 与 Plugin Portal marker 可访问。本地无密钥是预期，不作为失败。 | CI：`publish-central`（tag 触发） |
 | **M7** | jadx CFG 反混淆成本（P1 判据 4） | **通过**：DEX 基本块 2,177→3,323（+52.6%），指令 9,678→11,995，jadx 行 6,284→7,893，jadx `if (` 230→837。 | `scripts/m-acceptance.sh m7` |
 | **M8** | 真机控制流验证（第二运行环境） | **通过**：设备 A/B 的 app 通道均通过：`flatprobe=ok`、`flatsem=ok`、`raw=ok`、无 FATAL/`VerifyError`。 | `scripts/m-acceptance.sh m8` |
 
-**1.4.0 分布**：A 类 = G1–G31（其中 R1–R12 需设备）；S 类 = G28、V3、G32；B 类 = M1–M8（2026-12-18 复验 M1–M5、M7–M8；M6 未完成）。G22–G25/G27/G29–G32 已进 `regression.sh`（CI `runtime-smoke` / `extra-checks`），R11/R12 已进 `runtime-smoke`。
+**1.4.0 分布**：A 类 = G1–G31（其中 R1–R12 需设备）；S 类 = G28、V3、G32；B 类 = M1–M8（2026-12-18 全部通过；M6 由 CI 发布）。G22–G25/G27/G29–G32 已进 `regression.sh`（CI `runtime-smoke` / `extra-checks`），R11/R12 已进 `runtime-smoke`。
 
 **1.6.0 追加**：A 类 = G34–G38、G40–G43；S 类 = G39；R13–R17 需设备（`runtime-acceptance.sh --app` / `verify-aab.sh`）。
 
@@ -652,9 +652,9 @@ Baseline Profile、Crashlytics）后，以
 | M8 | 设备 A/B 的 `runtime-acceptance.sh --app` 均通过：`flatprobe=ok`、`flatsem=ok`、`raw=ok`、无 FATAL/`VerifyError`。 |
 | M2 | 构建日志显示 Crashlytics mapping upload 在合并 mapping 后执行；`molt-mapping.txt` 存在；控制台回读未重开，沿用 §6.3。 |
 | M7 | 见 §1.5：DEX blocks 2,177→3,323、jadx `if (` 230→837（2026-12-18）。 |
-| M6 | 仍未完成：没有本轮可用的 Central/GPG/推送凭据与 Portal 操作。 |
+| M6 | 通过（CI）：tag `1.7.0` 触发的 Publish workflow success；Maven Central 与 Plugin Portal 的 1.7.0 产物可访问。 |
 
-**自动化入口**：`scripts/m-acceptance.sh`（`all` = M1–M5、M7、M8；M6 单列为发布窗口，不伪造为通过）。
+**自动化入口**：`scripts/m-acceptance.sh`（`all` = M1–M5、M7、M8；M6 由 tag 触发的 CI 发布工作流验收，本地无密钥是预期）。
 调用方本地提供 `MOLT_M_PROJECT`、`MOLT_M_VARIANT`、`MOLT_M_GRADLE_ARGS`、`MOLT_M_APK`、`MOLT_M_AAB`、
 `MOLT_M_MAPPING`、`MOLT_M_DEVICE_A/B`（`--help` 有完整说明，`MOLT_M_SKIP_BUILD=1` 可复用已有构建）；
 这些值不写进入库文档。输出只含 A/B 标签、API level 与数值；仓库不保存真实项目标识或凭据。

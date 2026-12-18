@@ -42,14 +42,14 @@ The plan's P2/out-of-scope items remain in the lower roadmap sections: do not de
 3. Establish DEX flatten's own candidate/success/skip baseline before setting a coverage number; do not use class CFF's 5043 as the DEX metric.
 4. `skip` remains the permanent safety fallback. Use verifier-level analysis to replace coarse guards; use type normalization or partitioned dispatchers only when they remain provably safe.
 5. In 1.7.0 `dexPerturb` loses its implementation but keeps deprecated, no-op DSL shapes and a warning.
-6. Initial Central/Portal publication for 1.6.0 remained a manual release-window task; it does not block starting 1.7.0.
+6. Initial Central/Portal publication for 1.6.0 and 1.7.0 completed via CI.
 
 **Open items**
 
 - KMP shape is not separately verified.
 - The exact ART constant model is still unfinished; DEX flatten keeps conservative skips (read-conflict, family-mix, invalid-register, too-many-blocks). Recent liveness/register experiments produced no meaningful coverage gain and were reverted.
 - Remote CI must confirm the mirror fix; the local fix is not pushed.
-- 1.6.0 Maven Central/Portal publication remains incomplete; the 1.7.0 tag has been created and pushed, and two-channel artifact status follows the release workflow.
+- 1.6.0 and 1.7.0 Maven Central/Portal publication completed via CI; artifacts are accessible.
 - Plan exit criterion 6 (version/docs/release-record sync) closed with the 1.7.0 tag on 2026-12-18; items 1–5 have evidence in the release notes, ACCEPTANCE, DEX-FLATTEN and RESEARCH.
 
 ## Done (closed backlog items)

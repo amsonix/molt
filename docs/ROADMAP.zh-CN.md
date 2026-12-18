@@ -42,14 +42,14 @@
 3. 先建立 DEX flatten 自己的候选/成功/跳过基线，再定覆盖数字；不拿 class CFF 的 5043 当 DEX 指标。
 4. `skip` 永久保留为安全兜底。用 verifier 级分析替代粗守卫；类型归一化或分区 dispatcher 只有在可证明安全时才使用。
 5. 1.7.0 删除 `dexPerturb` 实现，但保留 deprecated 的 no-op DSL 形状与告警。
-6. 1.6.0 的中央仓库/Portal 发布仍由发布窗口人工完成，不阻塞 1.7.0 启动。
+6. 1.6.0 与 1.7.0 的中央仓库/Portal 发布已由 CI 完成。
 
 **未决项**
 
 - KMP 形态未单独验证。
 - ART 精确常量模型仍未完成；DEX flatten 保留保守跳过（read-conflict、family-mix、invalid-register、too-many-blocks）。最近的活跃性/寄存器实验没有实质覆盖增益，已回退。
 - 远端 CI 仍需确认镜像修复；本地修复尚未推送。
-- 1.6.0 的 Maven Central/Portal 发布仍未完成；1.7.0 tag 已创建并推送，双渠道产物状态以发布流程为准。
+- 1.6.0 与 1.7.0 的 Maven Central/Portal 发布已由 CI 完成，产物可访问。
 - 规划退出标准第 6 条（版本/文档/发布记录同步）已随 2026-12-18 的 1.7.0 tag 闭合；第 1–5 条的证据在发布说明、ACCEPTANCE、DEX-FLATTEN 与 RESEARCH。
 
 ## 已完成（历史 Backlog 闭环）
