@@ -504,7 +504,7 @@ gate three states + report + evidence reuse (`leakGate`), retrace task, per-site
 
 **Control flow (class-level CFF / DEX level)**
 - **Multi-region dispatcher** — option C of D2; now implemented (two dispatcher regions when there are enough blocks, unit-tested).
-- **Flattening methods with try/catch** — both DEX-level flatten and class-level CFF now support common shapes (exception table preserved; handler entries; unused-exception handlers); class-level support landed in 1.8.0 development with handler entries kept out of the dispatcher. Only handler starts that are unconditional GOTO remain skipped (1 real method).
+- **Flattening methods with try/catch** — DEX-level flatten supports common shapes (exception table preserved; handler entries; unused-exception handlers). Class-level CFF implemented it too but a full-feature external project hit a real-device `VerifyError`, so it is conservatively skipped again. Only handler starts that are unconditional GOTO remain skipped (1 real method).
 - **Payload relocation** (switch / fill-array-data) — DEX-level flatten now preserves switch instructions/payloads and fill-array-data/ArrayPayload; widening rebuilds those references. Switch case edges remain direct. Class-level CFF now also supports switch (1.8.0 development); `fill-array-data` is not representable in the ASM tree API.
 - **alias/trampoline equivalent paths** replacing dead branches (L1 against DSE) — implemented in 1.8.0 development; benefit still unverified (§9.2).
 - **switch key randomization + padding** — §9.2; not done.

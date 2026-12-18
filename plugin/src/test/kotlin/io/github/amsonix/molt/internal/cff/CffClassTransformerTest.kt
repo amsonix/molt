@@ -632,16 +632,9 @@ class CffClassTransformerTest {
 
         val result = CffClassTransformer.transform(bytes, setOf("fixture/TryCatchFixture"))
 
-        assertEquals(
-            "try/catch 方法应被平坦化；unsupported=${result.skippedUnsupported} " +
-                "other=${result.skippedOther} stack=${result.skippedStack} " +
-                "analysis=${result.skippedAnalysis} blocks=${result.skippedTooManyBlocks}",
-            1,
-            result.methods,
-        )
-        assertEquals(0, result.skippedUnsupported)
-        assertEquals(-1, invokeMethod(result.bytes, "fixture.TryCatchFixture", "run", 0))
-        assertEquals(5, invokeMethod(result.bytes, "fixture.TryCatchFixture", "run", 2))
+        // 真机 VerifyError 后 try/catch 重新退回保守跳过；switch 支持保留。
+        assertEquals("try/catch 暂不参与平坦化", 0, result.methods)
+        assertEquals(1, result.skippedUnsupported)
     }
 
 }

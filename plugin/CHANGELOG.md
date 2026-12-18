@@ -12,12 +12,11 @@
   attempted/success/skipped/failed buckets from build logs and asserts that success plus the
   buckets equals attempted. It has an embedded `--self-test`; the first D18 snapshot is recorded
   in `docs/design/DEX-FLATTEN*.md`.
-- **`cff` now flattens `switch` and `try/catch` methods.** Switch case/default exits are
-  rewritten to trampolines that re-enter the dispatcher, so ASM relocates the payload with
-  the switch instruction. Try/catch start, end and handler labels are block boundaries;
-  exception-handler entries stay out of the dispatcher because they are entered with a
-  one-slot throwable stack, and are only accepted when no normal fall-through reaches them.
-  `fill-array-data` is not representable in the ASM tree API and remains outside this path.
+- **`cff` now flattens `switch` methods.** Case/default exits are rewritten to trampolines
+  that re-enter the dispatcher, so ASM relocates the payload with the switch instruction.
+  Try/catch flattening was implemented but a real-device `VerifyError` appeared in a
+  full-feature build, so it stays conservatively skipped (`unsupported`) until the exception
+  edges are proven safe. `fill-array-data` is not representable in the ASM tree API.
 - **L1 opaque predicates now use an equivalent alias path instead of a dead branch.**
   After `if-eqz`, the fall-through goes through a reachable alias block that writes the same
   value before joining, instead of `const/16 v,1; goto`. Constant propagation can still see

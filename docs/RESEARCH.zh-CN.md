@@ -505,7 +505,7 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 
 **控制流（class 层 CFF / DEX 层）**
 - **多 region dispatcher**——D2 的 C 项；已实现（块数足够时拆两组 dispatch，单测覆盖）。
-- **try/catch 方法的平坦化**——DEX 层 flatten 与 class 层 CFF 均已支持常规形态（保留异常表、handler 入口、R8 省略未使用异常对象的 handler）；class 层 1.8.0 开发中已实现，handler 入口不进 dispatcher。仅 handler 首指令为无条件 GOTO 的真实方法仍保守跳过（1 个）。
+- **try/catch 方法的平坦化**——DEX 层 flatten 已支持常规形态（保留异常表、handler 入口、R8 省略未使用异常对象的 handler）；class 层 CFF 曾实现但全功能外部工程真机报 `VerifyError`，现已退回保守跳过。仅 handler 首指令为无条件 GOTO 的真实方法仍保守跳过（1 个）。
 - **payload 重定位**（switch / fill-array-data）——DEX 层 flatten 已保留 switch 指令/payload 和 fill-array-data/ArrayPayload；寄存器扩容会重建这些引用，switch 的 case 边保持直接。class 层 CFF 也已支持 switch（1.8.0 开发中）；`fill-array-data` 不在 ASM tree 模型内。
 - **alias/trampoline 等价路径**替代死分支（L1 抗 DSE）——§9.2；未做。
 - **switch key 随机化 + padding**——§9.2；未做。

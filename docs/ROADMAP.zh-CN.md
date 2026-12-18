@@ -75,7 +75,7 @@
 
 | 优先级 | 项 | 现状 | 规划判据 |
 |---|---|---|---|
-| P1 | class 层 CFF：try/catch | ✅ 1.8.0 开发中已实现：handler 入口不进 dispatcher；531 单测 / 0 失败，sample 回归 74/0 | 真机无 `VerifyError`/FATAL |
+| P1 | class 层 CFF：try/catch | ⏸ 已实现过，但全功能外部工程在真机报 `VerifyError`；现退回 `unsupported` 保守跳过，待异常边安全证明 | 真机无 `VerifyError`/FATAL |
 | P1 | class 层 CFF：payload 重定位 | ✅ switch 已实现（case/default 走 trampoline，payload 随指令重定位）；`fill-array-data` 不在 ASM tree 模型内，未覆盖 | 同上 |
 | P1 | L1 alias/trampoline 等价路径替代死分支 | ✅ 1.8.0 开发中已实现：fallthrough 经可达 alias 块汇合，不再写显式死分支；sample CFG 基本块增量 1,146→1,719（+79.0% on vs off）；DSE 收益仍未验证 | 关掉回到基线（已由 off/on 基准覆盖） |
 | P2 | switch key 随机化 + payload padding | ✅ 1.8.0 开发中已实现：state key 为互不相同的随机 15 位值（`const/16` 上限），switch payload 前有 0–2 条确定性 NOP padding；531 单测 / 0 失败，sample 回归 74/0 | DEX 确定性与真机语义一致（已有 off/on 基准与真机 runtime） |

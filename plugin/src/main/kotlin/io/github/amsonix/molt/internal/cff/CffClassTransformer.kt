@@ -297,6 +297,9 @@ internal object CffClassTransformer {
     private fun flatten(method: MethodNode, maxInstructions: Int, maxBlocks: Int): Boolean {
         if (method.access and (Opcodes.ACC_ABSTRACT or Opcodes.ACC_NATIVE) != 0) return false
         if (method.name == "<init>" || method.name == "<clinit>") return false
+        // Real-device VerifyError with try/catch support: keep it off until the exception
+        // edges are proven safe. Switch support stays enabled.
+        if (method.tryCatchBlocks?.isNotEmpty() == true) return false
         // 带局部变量的方法：在入口按类型初始化，保证 dispatcher 目标块里 locals 不是 top。
         // 只初始化类型，不重置运行中的值；后续跳转仍保留真实值。
         val paramSlots = parameterSlots(method)
@@ -530,6 +533,7 @@ internal object CffClassTransformer {
     }
 
     private fun classifySkip(method: MethodNode, maxInstructions: Int, maxBlocks: Int): String? {
+        if (method.tryCatchBlocks?.isNotEmpty() == true) return "unsupported"
         if (method.instructions.any { it.opcode in UNSUPPORTED }) return "unsupported"
         if (method.instructions.size() > maxInstructions) return "tooLarge"
         val localTypes = localTypes(method, parameterSlots(method))
