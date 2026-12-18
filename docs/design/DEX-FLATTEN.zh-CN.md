@@ -133,8 +133,8 @@ DEX method
 
 实现状态（2026-12-18）：`DexFamilyAnalysis` 已实现族位集传播、float 存储读取修正，以及
 引用描述符集合 + `invoke-*` 接收者的可赋值性检查（数组、接口、无法解析的类保守不报）。
-接收者检查曾接入类型验证做 A/B：the real project release 上它拒绝 6,946 个候选；关闭后平坦化
-40,973 个方法（开启时 35,643），且关闭检查的 APK 在 Pixel 4 上通过全类 ART verify。
+接收者检查曾接入类型验证做 A/B：the real project release（9 个 dex 合计）上它拒绝 13,393 个候选；
+关闭后平坦化 91,665 个方法（开启时 81,411），且关闭检查的 APK 在 Pixel 4 上通过全类 ART verify。
 ART 接受这些合并，说明该规则目前过度拒绝，**已回退、未接入准入**。基于族位集的保守
 守卫放宽同样未接入：需要能更贴近 ART 合并语义的模型。
 
@@ -214,6 +214,12 @@ constant-precision 从 10,540 降到 2,283。新增的 8,258 个成功全部使�
 集合保持的准入放宽，不是完整的 ART 常量模型。剩余跳过集中在 read-conflict（5,410）、
 family-mix（1,848）与 invalid-register（5,774）。
 
+**2026-12-19 复跑（最终代码，含扩容插入点与多 region dispatcher；the real project Google release，9 dex）：**
+282,678 尝试 / 91,663 成功（共享 45,807 + 分区 45,856）；跳过 181,524（single-block 164,375、
+read-conflict 5,374、no-dispatch-target 4,726、constant-precision 2,283、family-mix 1,849…）；
+失败 9,491（too-many-blocks 5,736、no-free-register 2,928、invalid-register 约 830）。
+相对 D18：成功 +84，invalid-register 下降约 85%，但块预算与寄存器耗尽成为新的主因。
+
 **sample 与 stress 夹具。** 当前 sample：45 次尝试、17 个成功、4 个分区派发；其中有一个
 16-case switch-only 降级夹具运行正确。公开的 `fixtures/dex-flatten-stress/` 中 `StressProbe`
 覆盖 int/float/wide 混用、引用、字段、数组、new/instanceof/check-cast、invoke、switch、throw、
@@ -225,7 +231,7 @@ D3I 83,321 → D3M 91,579。D1/D2 历史见 §7；不支持或不安全的形态
 
 ## 5. 验证
 
-- **单测/TestKit：** 当前 **554 项，0 失败，16 skipped**（2026-12-19）。覆盖类型 verifier 的
+- **单测/TestKit：** 当前 **556 项，0 失败，16 skipped**（2026-12-19）。覆盖类型 verifier 的
   merge 测试、ART merge-table 安装、寄存器扩容格式、dispatcher 标签与行号、try/catch/monitor/
   switch/fill-array 形态、生成类排除、跳过原因计数、字节/指令/寄存器上限回归，以及 stress 夹具
   驱动。门禁见 [ACCEPTANCE](../ACCEPTANCE.zh-CN.md)。

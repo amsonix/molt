@@ -68,9 +68,14 @@
   仍待在 full-feature 语料与真机上复验。sample release（`-PflattenDsl`，AGP 8.0.2）
   构建通过：46 次尝试 / 20 成功 / 分区 6。该 APK 已在 Pixel 4（API 33）上安装启动，
   全部 acceptance/stress 探针输出正确，`cmd package compile -m verify -f` 返回 Success，
-  无 FATAL/VerifyError。the real project release 上的 A/B：接收者类型准入开启时 35,643 个成功方法，
-  关闭时 40,973；关闭检查的 APK 在 Pixel 4 上通过全类 ART verify，因此该准入已回退
-  （`DexFamilyAnalysis` 与单测保留）。
+  无 FATAL/VerifyError。the real project release 上的 A/B（9 个 dex 合计）：接收者类型准入开启时
+  81,411 个成功方法，关闭时 91,665；关闭检查的 APK 在 Pixel 4 上通过全类 ART verify，
+  因此该准入已回退（`DexFamilyAnalysis` 与单测保留）。
+- 2026-12-19 最终代码复跑（the real project Google release，9 dex）：尝试 282,678 / 成功 91,663 /
+  分区派发 45,856（D18 基线为 282,703 / 91,579 / 分区 45,907）。invalid-register 失败从
+  5,774 降到约 830，但 too-many-blocks（5,736）与 no-free-register（2,928）成为主要失败。
+  Pixel 4：全类 ART verify 返回 Success、启动后无 FATAL/VerifyError、冷启动中位数 790 ms
+  （基线 824 ms，未退化）。flatten 与 FLT 仍默认关闭（`flatten=false`、`predicateTier=xorShare`）。
 
 ### 目标 2：完整 L2 控制流替换
 

@@ -159,8 +159,8 @@ how to prove the gain on the sample and full-feature corpora.
 Implementation status (2026-12-18): `DexFamilyAnalysis` implements family-bitset propagation,
 the float-storage read correction, and reference-descriptor sets with an assignability check
 for `invoke-*` receivers (arrays, interfaces and unresolvable classes stay conservative). The
-receiver check was A/B tested as an admission rule: on a the real project release build it rejected
-6,946 candidates; with it disabled 40,973 methods flattened versus 35,643 with it, and the
+receiver check was A/B tested as an admission rule: on a the real project release build (9 dex files)
+it rejected 13,393 candidates; with it disabled 91,665 methods flattened versus 81,411 with it, and the
 check-off APK passed Pixel 4 all-class ART verification. ART accepts those merges, so the rule
 currently over-rejects and is **reverted, not wired into admission**. Relaxing a conservative
 guard based on the family bitsets is likewise not wired yet.
@@ -250,6 +250,14 @@ methods (shared dispatch stayed at 45,672); constant-precision fell from 10,540 
 predecessor sets, not a complete ART constant model. The remaining skips are concentrated in
 read-conflict (5,410), family-mix (1,848) and invalid-register (5,774).
 
+**2026-12-19 rerun (final code, including the widening insertion point and the multi-region
+dispatcher; the real project Google release, 9 dex):** 282,678 attempted / 91,663 success
+(45,807 shared + 45,856 partitioned); skipped 181,524 (single-block 164,375, read-conflict
+5,374, no-dispatch-target 4,726, constant-precision 2,283, family-mix 1,849, ...); failed
+9,491 (too-many-blocks 5,736, no-free-register 2,928, invalid-register about 830). Against
+D18: +84 successes and about 85% fewer invalid-register failures, with the block budget and
+register exhaustion now the dominant failures.
+
 **Sample and stress fixture.** Current sample: 45 attempts, 17 flattened, 4 partitioned; it also
 contains a 16-case switch-only lowering fixture that runs correctly. The public
 `fixtures/dex-flatten-stress/` `StressProbe` covers mixed int/float/wide, references, fields,
@@ -264,7 +272,7 @@ counted as delivered capability.
 
 ## 5. Validation
 
-- **Unit/TestKit:** the current suite is **554 tests, 0 failures, 16 skipped** (2026-12-19). It
+- **Unit/TestKit:** the current suite is **556 tests, 0 failures, 16 skipped** (2026-12-19). It
   includes type-verifier merge tests, ART merge-table installation, register-widening formats,
   dispatcher-label and line-number tests, try/catch/monitor/switch/fill-array cases, generated
   class exclusions, skip-reason counters, byte/instruction/register-limit regression checks, and
