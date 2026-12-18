@@ -168,6 +168,15 @@ internal class DexFlattenTypeVerifier(
     }
 
     /**
+     * True when dexlib2's type analysis accepts [method] as-is.
+     *
+     * Used as a post-rewrite safety net for L1/L2: a real-device FLT `VerifyError` showed
+     * that serializing a method is not a type check. Callers keep the original method when
+     * this returns false.
+     */
+    fun analyzesCleanly(method: Method): Boolean = analyze(method) != null
+
+    /**
      * Find an int-only register whose value is dead at every branch point that the
      * flattener rewrites. A switch dispatcher only needs one state register, so such a
      * register can be reused without widening the whole method.

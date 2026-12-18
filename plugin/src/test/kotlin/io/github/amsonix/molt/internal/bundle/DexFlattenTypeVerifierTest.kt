@@ -42,6 +42,7 @@ import org.jf.dexlib2.immutable.reference.ImmutableTypeReference
 import org.jf.dexlib2.writer.io.MemoryDataStore
 import org.jf.dexlib2.writer.pool.DexPool
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -163,6 +164,32 @@ class DexFlattenTypeVerifierTest {
             "int/String family mix without float storage should be verified, not rejected",
             3,
             (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks,
+        )
+    }
+
+    /** L1/L2 改写后的类型安全网：结构可序列化不代表类型正确。 */
+    @Test
+    fun postRewriteAnalysisRejectsMalformedMethod() {
+        val valid = method(
+            registerCount = 2,
+            instructions = listOf(
+                ImmutableInstruction11n(Opcode.CONST_4, 0, 1),
+                ImmutableInstruction11x(Opcode.RETURN, 0),
+            ),
+        )
+        val invalid = method(
+            registerCount = 2,
+            instructions = listOf(
+                // move-result 必须紧跟 invoke；分析器会拒绝这种结构。
+                ImmutableInstruction11x(Opcode.MOVE_RESULT, 0),
+                ImmutableInstruction11x(Opcode.RETURN, 0),
+            ),
+        )
+
+        assertTrue("valid method must analyze", DexFlattenTypeVerifier(classPathFor(valid)).analyzesCleanly(valid))
+        assertFalse(
+            "malformed move-result must be rejected",
+            DexFlattenTypeVerifier(classPathFor(invalid)).analyzesCleanly(invalid),
         )
     }
 

@@ -87,4 +87,20 @@ class DexRegisterLivenessTest {
         assertTrue(result.liveOut(0)!!.get(0))
         assertTrue(result.liveOut(0)!!.get(1))
     }
+
+    /**
+     * `int-to-long v0, v1` 写宽目标 (v0, v1) 的同时读 v1。不能因为 v1 是目标高半
+     * 就把这次读取删掉，否则会把活寄存器判死。
+     */
+    @Test
+    fun wideDestinationDoesNotHideAnOverlappingSource() {
+        val builder = MethodImplementationBuilder(3)
+        builder.addInstruction(BuilderInstruction11n(Opcode.CONST_4, 1, 1))
+        builder.addInstruction(BuilderInstruction12x(Opcode.INT_TO_LONG, 0, 1))
+        builder.addInstruction(BuilderInstruction10x(Opcode.RETURN_VOID))
+
+        val result = analysis(builder)!!
+
+        assertTrue("v1 被 int-to-long 读取", result.liveOut(0)!!.get(1))
+    }
 }

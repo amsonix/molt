@@ -192,9 +192,10 @@ internal object DexControlFlow {
     )
 
     /**
-     * 插件自己生成的辅助类不参与平坦化：它们不是混淆目标，而且方法里有循环/数组，
-     * 平坦化后 ART 会拒绝验证——真机实测 `Fog` 的 ChaCha20 helper 报
-     * "register v11 has type Conflict but expected Integer"（ks0..ks3），启动即崩。
+     * 插件自己生成的辅助类不参与平坦化或 FLT 谓词：它们不是混淆目标，而且方法里有
+     * 循环/数组，改写后 ART 会拒绝验证——真机实测 `Fog` 的 ChaCha20 helper 在平坦化时报
+     * "register v11 has type Conflict but expected Integer"（ks0..ks3），FLT 档又报
+     * `Flze2.qr0` 的 "type Undefined unexpected as arg to if-eqz"，均启动即崩。
      */
     private fun isFlattenExcluded(classType: String): Boolean =
         classType.contains("/shell/fog/") ||
@@ -262,7 +263,8 @@ internal object DexControlFlow {
         // 合法的方法会变成非法 dex，而 DexPool 写单方法时并不校验寄存器范围
         // （序列化验证接不住，实测过）。
         // 档位不是 flt 时**不做任何扩容**——直接走旧谓词。默认必须是便宜的、已验证的那个。
-        val useFlt = config.predicateTier == "flt"
+        // FLT 是重形态谓词；生成类里的方法已有固定的混淆形态，不值得冒验证风险。
+        val useFlt = config.predicateTier == "flt" && !isFlattenExcluded(method.definingClass)
         if (useFlt) {
             // 先用活跃性挑死的临时寄存器：不扩容就能插入 FLT 时优先这样做，
             // 因为整体平移会把 4 位编码的操作数推出 v15。
@@ -322,6 +324,11 @@ internal object DexControlFlow {
         // "Invalid register: v24" 的话，连是哪个方法都看不出——这个验证把失败点
         // 收敛到单个方法，失败就回退，绝不污染产物。
         if (!isSerializable(rewritten)) {
+            return MethodOutcome(method, 0, 0)
+        }
+        // 序列化只校验结构，不校验类型。真机上的 FLT VerifyError 说明结构合法不等于
+        // 类型正确；有类型上下文时再过一遍 dexlib2 分析，失败就保留原方法。
+        if (typeVerifier != null && !typeVerifier.analyzesCleanly(rewritten)) {
             return MethodOutcome(method, 0, 0)
         }
         return MethodOutcome(rewritten, l1Sites, l2Sites)

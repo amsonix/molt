@@ -128,7 +128,9 @@ internal object DexRegisterLiveness {
             val reads = registerOperands(instruction).toMutableList()
             if (destination != null) {
                 reads.remove(destination)
-                if (instruction.opcode.setsWideRegister()) reads.remove(destination + 1)
+                // Do not drop destination+1: for wide instructions such as int-to-long it can
+                // also be an explicit source operand. Over-approximating reads is safe here
+                // (it can only lose a scratch opportunity); under-approximating is not.
             }
             val name = instruction.opcode.name
             if (instruction.opcode == Opcode.CHECK_CAST || name.endsWith("/2addr")) {
