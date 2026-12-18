@@ -4,6 +4,12 @@
 
 ### Added
 
+- **FLT opaque predicates allocate their scratch registers from liveness.** The nine
+  registers FLT needs (four wide pairs plus the compare result, all within v0-v15 because
+  its operations are `12x`) are now taken from registers dead after the anchor, so the
+  method no longer has to be widened when enough dead registers exist. Widening remains
+  the fallback. FLT is still opt-in (`predicateTier = "flt"`): making it the default needs
+  size/startup measurements and device verification.
 - **R8 keep-rule feedback loop.** The APK/AAB transforms read R8's merged
   `configuration.txt` next to the mapping file and report overly broad keep rules
   (wildcard class specs, `-dont*` globals, `-keepattributes *`) with their source

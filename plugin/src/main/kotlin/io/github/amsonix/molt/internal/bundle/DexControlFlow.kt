@@ -14,7 +14,10 @@ import org.jf.dexlib2.builder.instruction.BuilderInstruction22b
 import org.jf.dexlib2.builder.instruction.BuilderInstruction23x
 import org.jf.dexlib2.iface.ClassDef
 import org.jf.dexlib2.iface.Method
+import org.jf.dexlib2.iface.instruction.Instruction
 import org.jf.dexlib2.iface.instruction.OneRegisterInstruction
+import org.jf.dexlib2.iface.instruction.FiveRegisterInstruction
+import org.jf.dexlib2.iface.instruction.RegisterRangeInstruction
 import org.jf.dexlib2.iface.instruction.ThreeRegisterInstruction
 import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction
 import org.jf.dexlib2.immutable.ImmutableClassDef
@@ -260,30 +263,44 @@ internal object DexControlFlow {
         // （序列化验证接不住，实测过）。
         // 档位不是 flt 时**不做任何扩容**——直接走旧谓词。默认必须是便宜的、已验证的那个。
         val useFlt = config.predicateTier == "flt"
-        val widened = if (!useFlt || hasNarrowRegisterOverflow(mmi, FltPredicate.REGISTERS_NEEDED)) {
-            null
-        } else {
-            DexRegisterRemapper.widen(mmi, FltPredicate.REGISTERS_NEEDED)
-        }
-        if (widened != null) {
-            val base = firstIntParameterRegister(method, widened.registerCount)
+        if (useFlt) {
+            // 先用活跃性挑死的临时寄存器：不扩容就能插入 FLT 时优先这样做，
+            // 因为整体平移会把 4 位编码的操作数推出 v15。
+            val base = firstIntParameterRegister(method, mmi.registerCount)
             if (base != null) {
-                val sites = insertFltPredicates(widened, config, random, base)
+                val sites = insertFltPredicates(mmi, config, random, base)
                 if (sites > 0) {
-                    result = widened
-                    l1Sites = sites
-                }
-            } else {
-                // 没有 int 参数就没有符号值可用，退回旧谓词（弱，但至少不是什么都不插）。
-                val sites = insertOpaquePredicates(widened, config, random)
-                if (sites > 0) {
-                    result = widened
+                    result = mmi
                     l1Sites = sites
                 }
             }
         }
-        if (widened == null) {
-            // 档位是 xorShare，或者 FLT 不可用（寄存器会越界）——两种情况都用旧谓词。
+        if (l1Sites == 0) {
+            val widened = if (!useFlt || hasNarrowRegisterOverflow(mmi, FltPredicate.REGISTERS_NEEDED)) {
+                null
+            } else {
+                DexRegisterRemapper.widen(mmi, FltPredicate.REGISTERS_NEEDED)
+            }
+            if (widened != null) {
+                val base = firstIntParameterRegister(method, widened.registerCount)
+                if (base != null) {
+                    val sites = insertFltPredicates(widened, config, random, base)
+                    if (sites > 0) {
+                        result = widened
+                        l1Sites = sites
+                    }
+                } else {
+                    // 没有 int 参数就没有符号值可用，退回旧谓词（弱，但至少不是什么都不插）。
+                    val sites = insertOpaquePredicates(widened, config, random)
+                    if (sites > 0) {
+                        result = widened
+                        l1Sites = sites
+                    }
+                }
+            }
+        }
+        if (l1Sites == 0) {
+            // 档位是 xorShare，或者 FLT 不可用（寄存器会越界/不够）——两种情况都用旧谓词。
             val sites = insertOpaquePredicates(mmi, config, random)
             if (sites > 0) {
                 result = mmi
@@ -395,7 +412,8 @@ internal object DexControlFlow {
     ): Int {
         var inserted = 0
         var index = 0
-        val scratch = IntArray(FltPredicate.REGISTERS_NEEDED) { it }
+        var shift = 0
+        val liveness = DexRegisterLiveness.analyze(mmi)
         while (index < mmi.instructions.size && inserted < config.maxSitesPerMethod) {
             val instruction = mmi.instructions[index]
             if (instruction.opcode !in L1_ANCHORS || instruction !is OneRegisterInstruction) {
@@ -406,15 +424,76 @@ internal object DexControlFlow {
                 index++
                 continue
             }
+            // liveness 按插入前的指令索引计算；shift 是已经插到前面的指令数。
+            val scratch = selectFltScratch(liveness, index - shift, baseRegister, instruction)
+            if (scratch == null) {
+                index++
+                continue
+            }
             // label 指向原 index 处的指令：序列插在它前面，label 会跟着它后移。
             val live = mmi.newLabelForIndex(index)
             val prime = FltPredicate.PRIMES[random.nextInt(FltPredicate.PRIMES.size)]
             val seq = FltPredicate.build(baseRegister, scratch, prime, live) ?: break
             seq.forEach { mmi.addInstruction(index, it) }
+            shift += seq.size
             inserted++
             index += seq.size + 1
         }
         return inserted
+    }
+
+    /**
+     * FLT 的 9 个临时寄存器必须都在 v0-v15（12x 编码），并且在该锚点之后是死的。
+     * 四个 long 值各占一对相邻寄存器，最后一个是 compare 结果。
+     */
+    private fun selectFltScratch(
+        liveness: DexRegisterLiveness.Analysis?,
+        index: Int,
+        baseRegister: Int,
+        anchor: Instruction,
+    ): IntArray? {
+        val live = liveness?.liveOut(index) ?: return null
+        val excluded = registerOperands(anchor).toMutableSet()
+        excluded += baseRegister
+        val scratch = IntArray(FltPredicate.REGISTERS_NEEDED)
+        var next = 0
+        repeat(4) {
+            var pair = -1
+            for (candidate in 0..13) {
+                if (candidate in excluded || candidate + 1 in excluded) continue
+                if (live[candidate] || live[candidate + 1]) continue
+                pair = candidate
+                break
+            }
+            if (pair < 0) return null
+            scratch[next++] = pair
+            scratch[next++] = pair + 1
+            excluded += pair
+            excluded += pair + 1
+        }
+        for (candidate in 0..15) {
+            if (candidate in excluded || live[candidate]) continue
+            scratch[next] = candidate
+            return scratch
+        }
+        return null
+    }
+
+    private fun registerOperands(instruction: Instruction): List<Int> = when (instruction) {
+        is FiveRegisterInstruction -> {
+            val registers = intArrayOf(
+                instruction.registerC, instruction.registerD, instruction.registerE,
+                instruction.registerF, instruction.registerG,
+            )
+            registers.take(instruction.registerCount)
+        }
+        is RegisterRangeInstruction ->
+            (instruction.startRegister until instruction.startRegister + instruction.registerCount).toList()
+        is ThreeRegisterInstruction ->
+            listOf(instruction.registerA, instruction.registerB, instruction.registerC)
+        is TwoRegisterInstruction -> listOf(instruction.registerA, instruction.registerB)
+        is OneRegisterInstruction -> listOf(instruction.registerA)
+        else -> emptyList()
     }
 
     private fun signatureOf(method: Method): String =

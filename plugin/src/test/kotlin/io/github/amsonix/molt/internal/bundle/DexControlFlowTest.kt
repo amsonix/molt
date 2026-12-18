@@ -5,6 +5,7 @@ import org.jf.dexlib2.Opcode
 import org.jf.dexlib2.builder.MethodImplementationBuilder
 import org.jf.dexlib2.builder.instruction.BuilderInstruction10x
 import org.jf.dexlib2.builder.instruction.BuilderInstruction12x
+import org.jf.dexlib2.builder.instruction.BuilderInstruction11n
 import org.jf.dexlib2.builder.instruction.BuilderInstruction21t
 import org.jf.dexlib2.builder.instruction.BuilderInstruction21s
 import org.jf.dexlib2.builder.instruction.BuilderInstruction21c
@@ -15,6 +16,7 @@ import org.jf.dexlib2.iface.Method
 import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction
 import org.jf.dexlib2.immutable.ImmutableClassDef
 import org.jf.dexlib2.immutable.ImmutableMethod
+import org.jf.dexlib2.immutable.ImmutableMethodParameter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -318,5 +320,31 @@ class DexControlFlowTest {
 
         assertTrue("应至少插入一个谓词点", opcodes(rewritten).contains(Opcode.IF_EQZ))
         assertTrue("不应破坏原有算术", opcodes(rewritten).contains(Opcode.NOT_INT))
+    }
+
+    /** FLT 用活跃性挑死的临时寄存器：够用时不再整体扩容。 */
+    @Test
+    fun fltUsesDeadRegistersWithoutWidening() {
+        val builder = MethodImplementationBuilder(12)
+        builder.addInstruction(BuilderInstruction11n(Opcode.CONST_4, 0, 1))
+        builder.addInstruction(BuilderInstruction10x(Opcode.RETURN_VOID))
+        val method = ImmutableMethod(
+            "Lfixture/Flow;",
+            "run",
+            listOf(ImmutableMethodParameter("I", null, null)),
+            "V",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            builder.methodImplementation,
+        )
+        val flt = DexControlFlowConfig(seed = 7, intensity = "full", predicateTier = "flt")
+
+        val outcome = DexControlFlow.rewriteClass(classOf(method), flt)
+        val rewritten = outcome.classDef.directMethods.single()
+
+        assertTrue("应插入 FLT 站点", outcome.l1Sites > 0)
+        assertEquals("死寄存器够用时不应扩容", 12, rewritten.implementation!!.registerCount)
+        assertTrue("应出现 FLT 的 int-to-long", opcodes(rewritten).contains(Opcode.INT_TO_LONG))
     }
 }

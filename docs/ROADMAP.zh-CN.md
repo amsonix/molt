@@ -91,7 +91,7 @@
 | P2 | 覆盖率 / 体积 CI gate | ✅ 体积半已实现（1.8.0 开发中）：`regression.sh` 断言 APK/DEX ≤ 基线 +3%，`scripts/artifact_budget.py` 含 `--self-test` / `--update`；测试覆盖率 gate 已实现：`jacocoTestCoverageVerification` 行覆盖率下限 55%（2026-12-18 实测 57.63%），进入 `regression.sh` | 阈值进 CI；失败不静默 |
 | P2 | R8 config analyzer 反馈回路 | ✅ 已实现：读取 R8 的 `configuration.txt`，按来源统计过宽 keep 规则并写入构建日志；`-Pmolt.r8ConfigAnalysis.fail=true` 时高危规则让构建失败 | keep 规则过宽时可告警/失败 |
 | P3 | 多 region dispatcher | ✅ 已实现：目标数 ≥4 的 dispatch group 拆成两个 switch region。可证伪指标：单 region 最大目标数 ≤ `ceil(N/2)`。sample 实测：成功数不变（20）、DEX 122,744→122,952 B（+0.17%）、APK 不变、体积预算通过、Pixel 4 全类 ART verify 通过 | 指标可测且不劣化覆盖/体积 |
-| 条件 | FLT 默认启用 | 已实现、opt-in | 先解决通用 4–6 寄存器分配/溢出 |
+| 条件 | FLT 默认启用 | 仍为 opt-in；活跃性临时寄存器分配已实现（v0–v15 内死寄存器够用时不扩容），单测覆盖 | 默认启用仍需体积/启动性能与全类 ART verify 证据 |
 | 低优先 | per-replica（3–10 副本） | 数据已有、未排期 | 体积收益 vs 去重损失 |
 | 低优先 | PNG 无损压缩 | 未做 | 纯体积收益，不改变像素 |
 
