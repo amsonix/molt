@@ -160,7 +160,9 @@ ART 接受这些合并，说明该规则目前过度拒绝，**已回退、未�
 
 从强到弱：
 
-1. **共享 switch dispatcher**：所有分支经同一个 packed/sparse switch；
+1. **共享 switch dispatcher**：所有分支经同一个 packed/sparse switch；目标数 ≥4 时拆成两个
+   region，每个 region 只含目标集的一半（可证伪指标：单 region 最大目标数 ≤ `ceil(N/2)`），
+   因此单个 region 入口的前驱集合比整组更小；
 2. **共享 if 链 dispatcher**：语义相同，当类型验证拒绝 switch 候选或 switch payload 处理不可用时
    回退到 if 链；
 3. **分区 dispatcher 回退**：共享候选被类型验证拒绝时，按源块的精确后继集合分组。每组的 dispatcher
@@ -223,7 +225,7 @@ D3I 83,321 → D3M 91,579。D1/D2 历史见 §7；不支持或不安全的形态
 
 ## 5. 验证
 
-- **单测/TestKit：** 当前 **542 项，0 失败，16 skipped**（2026-12-18）。覆盖类型 verifier 的
+- **单测/TestKit：** 当前 **553 项，0 失败，16 skipped**（2026-12-19）。覆盖类型 verifier 的
   merge 测试、ART merge-table 安装、寄存器扩容格式、dispatcher 标签与行号、try/catch/monitor/
   switch/fill-array 形态、生成类排除、跳过原因计数、字节/指令/寄存器上限回归，以及 stress 夹具
   驱动。门禁见 [ACCEPTANCE](../ACCEPTANCE.zh-CN.md)。

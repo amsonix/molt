@@ -4,6 +4,17 @@
 
 ### Added
 
+- **R8 keep-rule feedback loop.** The APK/AAB transforms read R8's merged
+  `configuration.txt` next to the mapping file and report overly broad keep rules
+  (wildcard class specs, `-dont*` globals, `-keepattributes *`) with their source
+  section. `-Pmolt.r8ConfigAnalysis.fail=true` turns high-severity findings into a build
+  failure; the default only logs.
+- **Multi-region DEX dispatcher.** A dispatch group with at least four targets is split
+  into two switch regions, so one region entry no longer fans in from every block of the
+  group. Falsifiable metric: the largest region has at most `ceil(N/2)` targets. On the
+  sample, flatten successes are unchanged (20), DEX grows by 208 B (+0.17%, inside the +3%
+  budget), the APK size is unchanged, and the rebuilt sample passes Pixel 4 all-class ART
+  verification.
 - **DEX flatten widening can insert above the 4-bit register space.** When the bottom
   shift would push a `12x`/`11n`/`22c`/`22t`/`35c`/`45cc` operand past v15, the flattener
   searches upward from the highest narrow operand for a safe insertion point (bounded by

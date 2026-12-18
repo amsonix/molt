@@ -189,6 +189,9 @@ truncating.
 Forms are listed strongest to weakest for reverse-engineering cost:
 
 1. **shared switch dispatcher** — every branch routes through one packed/sparse switch;
+   groups with at least four targets are split into two regions of at most `ceil(N/2)`
+   targets each (the falsifiable metric), so one region entry has a smaller predecessor set
+   than the whole group;
 2. **shared if-chain dispatcher** — same routing with an if-chain fallback when type verification
    rejects the switch candidate; also used when switch payload handling is not available;
 3. **partitioned dispatcher fallback** — if the shared candidate is rejected by type verification,
@@ -261,7 +264,7 @@ counted as delivered capability.
 
 ## 5. Validation
 
-- **Unit/TestKit:** the current suite is **542 tests, 0 failures, 16 skipped** (2026-12-18). It
+- **Unit/TestKit:** the current suite is **553 tests, 0 failures, 16 skipped** (2026-12-19). It
   includes type-verifier merge tests, ART merge-table installation, register-widening formats,
   dispatcher-label and line-number tests, try/catch/monitor/switch/fill-array cases, generated
   class exclusions, skip-reason counters, byte/instruction/register-limit regression checks, and

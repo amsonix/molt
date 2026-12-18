@@ -80,7 +80,7 @@
 
 ### 其他已纳入的规划项
 
-以下项按调研 §7.1 / §9.2 与当前源码核对（均未实现）后纳入规划；优先级按风险与收益排序，不承诺全部随 1.8.0 交付。
+以下项按调研 §7.1 / §9.2 与当前源码核对（纳入时均未实现）后纳入规划；优先级按风险与收益排序，不承诺全部随 1.8.0 交付。
 
 | 优先级 | 项 | 现状 | 规划判据 |
 |---|---|---|---|
@@ -89,8 +89,8 @@
 | P1 | L1 alias/trampoline 等价路径替代死分支 | ✅ 1.8.0 开发中已实现：fallthrough 经可达 alias 块汇合，不再写显式死分支；sample CFG 基本块增量 1,146→1,719（+79.0% on vs off）；DSE 收益仍未验证 | 关掉回到基线（已由 off/on 基准覆盖） |
 | P2 | switch key 随机化 + payload padding | ✅ 1.8.0 开发中已实现：state key 为互不相同的随机 15 位值（`const/16` 上限），switch payload 前有 0–2 条确定性 NOP padding；531 单测 / 0 失败，sample 回归 74/0 | DEX 确定性与真机语义一致（已有 off/on 基准与真机 runtime） |
 | P2 | 覆盖率 / 体积 CI gate | ✅ 体积半已实现（1.8.0 开发中）：`regression.sh` 断言 APK/DEX ≤ 基线 +3%，`scripts/artifact_budget.py` 含 `--self-test` / `--update`；测试覆盖率 gate 已实现：`jacocoTestCoverageVerification` 行覆盖率下限 55%（2026-12-18 实测 57.63%），进入 `regression.sh` | 阈值进 CI；失败不静默 |
-| P2 | R8 config analyzer 反馈回路 | 未做 | keep 规则过宽时可告警/失败 |
-| P3 | 多 region dispatcher | 未做，收益未验证 | 先给出可证伪指标，再实现 |
+| P2 | R8 config analyzer 反馈回路 | ✅ 已实现：读取 R8 的 `configuration.txt`，按来源统计过宽 keep 规则并写入构建日志；`-Pmolt.r8ConfigAnalysis.fail=true` 时高危规则让构建失败 | keep 规则过宽时可告警/失败 |
+| P3 | 多 region dispatcher | ✅ 已实现：目标数 ≥4 的 dispatch group 拆成两个 switch region。可证伪指标：单 region 最大目标数 ≤ `ceil(N/2)`。sample 实测：成功数不变（20）、DEX 122,744→122,952 B（+0.17%）、APK 不变、体积预算通过、Pixel 4 全类 ART verify 通过 | 指标可测且不劣化覆盖/体积 |
 | 条件 | FLT 默认启用 | 已实现、opt-in | 先解决通用 4–6 寄存器分配/溢出 |
 | 低优先 | per-replica（3–10 副本） | 数据已有、未排期 | 体积收益 vs 去重损失 |
 | 低优先 | PNG 无损压缩 | 未做 | 纯体积收益，不改变像素 |
