@@ -133,9 +133,10 @@ DEX method
 
 实现状态（2026-12-18）：`DexFamilyAnalysis` 已实现族位集传播、float 存储读取修正，以及
 引用描述符集合 + `invoke-*` 接收者的可赋值性检查（数组、接口、无法解析的类保守不报）。
-接收者检查**已接入**类型验证：候选方法里合并后的接收者若可证明不属于被调用类，整方法跳过
-（新原因 `reference-receiver`）；sample 覆盖计数不变，Pixel 4 全类 ART verify 通过。
-基于族位集的保守守卫**放宽**仍未接入：门禁仍需 full-feature 语料证据。
+接收者检查曾接入类型验证做 A/B：the real project release 上它拒绝 6,946 个候选；关闭后平坦化
+40,973 个方法（开启时 35,643），且关闭检查的 APK 在 Pixel 4 上通过全类 ART verify。
+ART 接受这些合并，说明该规则目前过度拒绝，**已回退、未接入准入**。基于族位集的保守
+守卫放宽同样未接入：需要能更贴近 ART 合并语义的模型。
 
 ## 3. 改写与支持的形态
 
@@ -222,7 +223,7 @@ D3I 83,321 → D3M 91,579。D1/D2 历史见 §7；不支持或不安全的形态
 
 ## 5. 验证
 
-- **单测/TestKit：** 当前 **543 项，0 失败，16 skipped**（2026-12-18）。覆盖类型 verifier 的
+- **单测/TestKit：** 当前 **542 项，0 失败，16 skipped**（2026-12-18）。覆盖类型 verifier 的
   merge 测试、ART merge-table 安装、寄存器扩容格式、dispatcher 标签与行号、try/catch/monitor/
   switch/fill-array 形态、生成类排除、跳过原因计数、字节/指令/寄存器上限回归，以及 stress 夹具
   驱动。门禁见 [ACCEPTANCE](../ACCEPTANCE.zh-CN.md)。

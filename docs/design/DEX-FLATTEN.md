@@ -159,10 +159,11 @@ how to prove the gain on the sample and full-feature corpora.
 Implementation status (2026-12-18): `DexFamilyAnalysis` implements family-bitset propagation,
 the float-storage read correction, and reference-descriptor sets with an assignability check
 for `invoke-*` receivers (arrays, interfaces and unresolvable classes stay conservative). The
-receiver check **is wired into verification**: a candidate whose merged receiver is provably
-not the invoked class is skipped (new `reference-receiver` reason); sample counts are unchanged
-and Pixel 4 all-class ART verification passes. Relaxing a conservative guard based on the
-family bitsets is **still not wired**: that needs full-feature corpus evidence.
+receiver check was A/B tested as an admission rule: on a the real project release build it rejected
+6,946 candidates; with it disabled 40,973 methods flattened versus 35,643 with it, and the
+check-off APK passed Pixel 4 all-class ART verification. ART accepts those merges, so the rule
+currently over-rejects and is **reverted, not wired into admission**. Relaxing a conservative
+guard based on the family bitsets is likewise not wired yet.
 
 ## 3. Rewriting and supported shapes
 
@@ -260,7 +261,7 @@ counted as delivered capability.
 
 ## 5. Validation
 
-- **Unit/TestKit:** the current suite is **543 tests, 0 failures, 16 skipped** (2026-12-18). It
+- **Unit/TestKit:** the current suite is **542 tests, 0 failures, 16 skipped** (2026-12-18). It
   includes type-verifier merge tests, ART merge-table installation, register-widening formats,
   dispatcher-label and line-number tests, try/catch/monitor/switch/fill-array cases, generated
   class exclusions, skip-reason counters, byte/instruction/register-limit regression checks, and

@@ -28,12 +28,13 @@
   concrete reference descriptors reaching each register and flags an `invoke-*` receiver
   when a merged type is provably not assignable to the invoked class. Relaxing a
   conservative guard with it still requires all-class ART verification.
-- **Reference-receiver admission check.** The type verifier analyzes the flattened
-  candidate with `DexFamilyAnalysis` and skips it (new `reference-receiver` reason) when a
-  merged reference receiver is provably not assignable to the invoked class. This is the
-  `Object`-passed-as-`HashMap` VerifyError class that dexlib2 cannot see once a merge drops
-  the descriptor. Sample flatten counts are unchanged; the rebuilt sample still passes
-  Pixel 4 all-class ART verification.
+- **Reference-receiver admission was measured and is disabled.** Using `DexFamilyAnalysis`
+  to reject a flattened candidate whose merged `invoke-*` receiver is provably not
+  assignable to the invoked class was tested on a the real project release build: it rejected 6,946
+  candidates. Without it 40,973 methods flattened versus 35,643 with it, and the APK built
+  without the check passed Pixel 4 all-class ART verification. ART therefore accepts those
+  merges, so the rule is not wired into admission until the model matches ART's merge
+  semantics more closely. `DexFamilyAnalysis` and its tests are kept as the foundation.
 - **Line-coverage gate**: `:plugin:jacocoTestCoverageVerification` enforces a 55% line floor
   (measured 57.63% on 2026-12-18) and runs in `regression.sh` next to the unit tests.
   `:plugin:jacocoTestReport` writes the XML/HTML report.

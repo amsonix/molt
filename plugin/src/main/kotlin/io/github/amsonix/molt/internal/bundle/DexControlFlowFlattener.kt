@@ -560,7 +560,6 @@ internal object DexControlFlowFlattener {
     private fun typeConflictCategory(reason: String): String = when {
         reason.startsWith("register-family-mix") -> "family-mix"
         reason.startsWith("reference-family-mix") -> "reference-mix"
-        reason.startsWith("reference-receiver") -> "reference-receiver"
         reason.startsWith("constant-precision") -> "constant-precision"
         reason.startsWith("base-conflict") -> "base-conflict"
         reason.startsWith("opcode-shape") || reason.startsWith("read-shape") ||

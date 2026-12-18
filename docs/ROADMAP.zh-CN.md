@@ -68,7 +68,9 @@
   仍待在 full-feature 语料与真机上复验。sample release（`-PflattenDsl`，AGP 8.0.2）
   构建通过：46 次尝试 / 20 成功 / 分区 6。该 APK 已在 Pixel 4（API 33）上安装启动，
   全部 acceptance/stress 探针输出正确，`cmd package compile -m verify -f` 返回 Success，
-  无 FATAL/VerifyError。
+  无 FATAL/VerifyError。the real project release 上的 A/B：接收者类型准入开启时 35,643 个成功方法，
+  关闭时 40,973；关闭检查的 APK 在 Pixel 4 上通过全类 ART verify，因此该准入已回退
+  （`DexFamilyAnalysis` 与单测保留）。
 
 ### 目标 2：完整 L2 控制流替换
 

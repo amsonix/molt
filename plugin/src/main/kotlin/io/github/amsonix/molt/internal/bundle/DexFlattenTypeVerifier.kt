@@ -95,13 +95,6 @@ internal class DexFlattenTypeVerifier(
             return Result.Conflict(it)
         }
         val candidateAnalyzer = analyze(candidate) ?: return Result.Unsupported("candidate-analysis")
-        // ART merges reference types to their common superclass; dexlib2 drops the
-        // descriptor at a merge. A receiver that no longer satisfies the invoked class is
-        // therefore invisible to the per-instruction comparison below.
-        val candidateReferences = DexFamilyAnalysis.analyze(candidate, candidateAnalyzer, classPath)
-        candidateReferences.conflicts.firstOrNull { it.startsWith("reference-receiver") }?.let {
-            return Result.Conflict(it)
-        }
         val baseByIndex = baseAnalyzer.analyzedInstructions.associateBy { it.instructionIndex }
         val candidateByIndex = candidateAnalyzer.analyzedInstructions.associateBy { it.instructionIndex }
         if (baseByIndex.size != baseInstructions.size) {
