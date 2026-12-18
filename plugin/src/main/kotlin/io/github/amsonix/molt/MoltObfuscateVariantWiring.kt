@@ -581,6 +581,11 @@ internal object MoltObfuscateVariantWiring {
                     resolveControlFlowFlattenEnabled(project, extension.dexControlFlow),
                 )
                 controlFlowExcludeMethods.set(extension.dexControlFlow.excludeMethods)
+                r8ConfigAnalysisFail.set(
+                    project.providers.gradleProperty("molt.r8ConfigAnalysis.fail")
+                        .map { value -> value.toBoolean() }
+                        .orElse(false),
+                )
                 obfuscateAttrNames.set(extension.obfuscateAttrNames)
                 expectedCertificateSha256.set(extension.expectedCertificateSha256)
                 assetsEncryptEnabled.set(variantSettings.assetsEncryptEnabled)
@@ -710,6 +715,11 @@ internal object MoltObfuscateVariantWiring {
                     resolveControlFlowFlattenEnabled(project, extension.dexControlFlow),
                 )
                 controlFlowExcludeMethods.set(extension.dexControlFlow.excludeMethods)
+                r8ConfigAnalysisFail.set(
+                    project.providers.gradleProperty("molt.r8ConfigAnalysis.fail")
+                        .map { value -> value.toBoolean() }
+                        .orElse(false),
+                )
                 obfuscateAttrNames.set(extension.obfuscateAttrNames)
                 expectedCertificateSha256.set(extension.expectedCertificateSha256)
                 assetsEncryptEnabled.set(variantSettings.assetsEncryptEnabled)

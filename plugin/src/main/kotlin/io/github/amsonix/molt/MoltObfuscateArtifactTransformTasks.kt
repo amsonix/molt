@@ -18,6 +18,7 @@ import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.work.DisableCachingByDefault
+import io.github.amsonix.molt.internal.util.R8ConfigAnalyzer
 import com.android.build.api.artifact.ArtifactTransformationRequest
 import com.android.build.api.variant.BuiltArtifact
 import io.github.amsonix.molt.internal.bundle.ApkResourceObfuscateEngine
@@ -219,6 +220,10 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
     @get:Input
     abstract val controlFlowExcludeMethods: org.gradle.api.provider.ListProperty<String>
 
+    /** 合并后的 R8 配置里 keep 规则过宽时是否让构建失败（默认只告警）。 */
+    @get:Input
+    abstract val r8ConfigAnalysisFail: Property<Boolean>
+
     @get:Input
     abstract val obfuscateAttrNames: Property<Boolean>
 
@@ -257,6 +262,7 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
 
     @TaskAction
     fun transform() {
+        analyzeR8Configuration()
         val keepRules = KeepXmlParser.mergeKeepXmlFiles(keepXmlFiles.files) + attrKeepRules()
         val declaredKeepRules = KeepXmlParser.parseDeclaredKeepXmlFiles(keepXmlFiles.files)
         val inputAab = inputBundle.get().asFile
@@ -424,6 +430,26 @@ abstract class MoltObfuscateTransformBundleTask : DefaultTask() {
             onWarning = { warning -> logger.warn(warning) },
             onInfo = { info -> logger.info("$name: $info") },
         )
+
+    /**
+     * keep 规则反馈回路：读取与 R8 mapping 同目录的 `configuration.txt`（R8 自己的
+     * `-printconfiguration` 输出），统计过宽 keep 规则并写进构建日志；是否失败由
+     * `molt.r8ConfigAnalysis.fail` 决定。文件不存在时静默跳过（旧 AGP 不产出）。
+     */
+    private fun analyzeR8Configuration() {
+        val mapping = r8MappingFile.orNull?.asFile ?: return
+        val configuration = mapping.parentFile?.resolve("configuration.txt")?.takeIf { it.isFile } ?: return
+        val report = try {
+            R8ConfigAnalyzer.analyze(configuration.readText())
+        } catch (t: Throwable) {
+            logger.warn("molt: 无法读取 R8 配置做 keep 规则分析：${t.message}")
+            return
+        }
+        logger.lifecycle("molt: ${report.summary()}")
+        if (r8ConfigAnalysisFail.getOrElse(false) && report.high.isNotEmpty()) {
+            error("molt: R8 keep 规则过宽 ${report.high.size} 条；请收窄 keep 规则，或设 -Pmolt.r8ConfigAnalysis.fail=false")
+        }
+    }
 
     private fun collectRuntimeLookupKeepResourcesForAab(
         aab: File,
@@ -671,6 +697,10 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
     @get:Input
     abstract val controlFlowExcludeMethods: org.gradle.api.provider.ListProperty<String>
 
+    /** 合并后的 R8 配置里 keep 规则过宽时是否让构建失败（默认只告警）。 */
+    @get:Input
+    abstract val r8ConfigAnalysisFail: Property<Boolean>
+
     @get:Input
     abstract val obfuscateAttrNames: Property<Boolean>
 
@@ -709,6 +739,7 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
 
     @TaskAction
     fun transform() {
+        analyzeR8Configuration()
         val keepRules = KeepXmlParser.mergeKeepXmlFiles(keepXmlFiles.files) + attrKeepRules()
         val declaredKeepRules = KeepXmlParser.parseDeclaredKeepXmlFiles(keepXmlFiles.files)
         val signing = resolveSigning()
@@ -1055,6 +1086,26 @@ abstract class MoltObfuscateTransformApkTask : DefaultTask() {
             onWarning = { warning -> logger.warn(warning) },
             onInfo = { info -> logger.info("$name: $info") },
         )
+
+    /**
+     * keep 规则反馈回路：读取与 R8 mapping 同目录的 `configuration.txt`（R8 自己的
+     * `-printconfiguration` 输出），统计过宽 keep 规则并写进构建日志；是否失败由
+     * `molt.r8ConfigAnalysis.fail` 决定。文件不存在时静默跳过（旧 AGP 不产出）。
+     */
+    private fun analyzeR8Configuration() {
+        val mapping = r8MappingFile.orNull?.asFile ?: return
+        val configuration = mapping.parentFile?.resolve("configuration.txt")?.takeIf { it.isFile } ?: return
+        val report = try {
+            R8ConfigAnalyzer.analyze(configuration.readText())
+        } catch (t: Throwable) {
+            logger.warn("molt: 无法读取 R8 配置做 keep 规则分析：${t.message}")
+            return
+        }
+        logger.lifecycle("molt: ${report.summary()}")
+        if (r8ConfigAnalysisFail.getOrElse(false) && report.high.isNotEmpty()) {
+            error("molt: R8 keep 规则过宽 ${report.high.size} 条；请收窄 keep 规则，或设 -Pmolt.r8ConfigAnalysis.fail=false")
+        }
+    }
 }
 
 private fun ConfigurableFileCollection.singleFileOrNull(): File? =
