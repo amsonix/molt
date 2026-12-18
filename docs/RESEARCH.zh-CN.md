@@ -216,7 +216,7 @@ cryptolux 的 Alexandrina 论文描述的 opaque data structure 是针对 **4/16
 
 ### 4.1 【采纳】L1 不是"弱谓词"，是常量条件
 
-`const/16 v,0` + `if-eqz v,:live` + 死分支——常量传播/DCE 直接删，**不需要 SMT**。
+`const/16 v,0` + `if-eqz v,:live` + 分支路径——常量传播/DCE 仍能看穿（1.8.0 已把死分支换成等价 alias 路径，收益未验证），**不需要 SMT**。
 实测 Z3 5.5.0 证明教科书数值恒真 `x(x+1)%2 != 0`（32-bit）只要 **0.112 s**。
 
 ### 4.2 【采纳·纠正】post-R8 注入不会被编译器删
@@ -504,7 +504,7 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 - **R8 配置分析器反馈回路 / full mode 开关自查**——首轮调研（§9.2）；未做。
 
 **控制流（class 层 CFF / DEX 层）**
-- **多 region dispatcher**——D2 的 C 项；未做、收益未验证。
+- **多 region dispatcher**——D2 的 C 项；已实现（块数足够时拆两组 dispatch，单测覆盖）。
 - **try/catch 方法的平坦化**——DEX 层 flatten 与 class 层 CFF 均已支持常规形态（保留异常表、handler 入口、R8 省略未使用异常对象的 handler）；class 层 1.8.0 开发中已实现，handler 入口不进 dispatcher。仅 handler 首指令为无条件 GOTO 的真实方法仍保守跳过（1 个）。
 - **payload 重定位**（switch / fill-array-data）——DEX 层 flatten 已保留 switch 指令/payload 和 fill-array-data/ArrayPayload；寄存器扩容会重建这些引用，switch 的 case 边保持直接。class 层 CFF 也已支持 switch（1.8.0 开发中）；`fill-array-data` 不在 ASM tree 模型内。
 - **alias/trampoline 等价路径**替代死分支（L1 抗 DSE）——§9.2；未做。
@@ -771,7 +771,7 @@ ConstantValue 通道与 1.7.0 的严格泄露门禁都建立在这套 class 层�
 ### 9.2 尚未被其他章节吸收的条目
 
 - **alias/trampoline 路径**：DexCfgObfuscator 用"可达的等价 alias/trampoline 路径"替代死分支；
-  molt 的 L1 仍是死分支（`const v,0; if-eqz`）或 FLT。收益未验证，记**待定**。
+  molt 的 L1 在 1.8.0 开发中已改为 alias 路径（两条路径写入同一个值）。收益仍未验证。
 - **switch key 随机化 + padding**：DexCfgObfuscator 对 switch key 做 32 位随机编码并加 padding；
   molt 已保留 switch 指令/payload，但尚未做 key 随机化或 payload padding。
 - **3SAT 不透明常量**（Moser 2007）：把常量变成"求解需要解 3SAT"的形式；当时判断是

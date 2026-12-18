@@ -213,7 +213,7 @@ and whether the string pool still contains plaintext.
 
 ### 4.1 [Adopted] L1 is not a "weak predicate", it is a constant condition
 
-`const/16 v,0` + `if-eqz v,:live` + dead branch — constant propagation/DCE removes it directly, **no SMT needed**.
+`const/16 v,0` + `if-eqz v,:live` + branch path — constant propagation/DCE still sees through it (1.8.0 development replaced the dead branch with an equivalent alias path; benefit unverified), **no SMT needed**.
 Measured with Z3 5.5.0: proving the textbook numeric tautology `x(x+1)%2 != 0` (32-bit) takes only **0.112 s**.
 
 ### 4.2 [Adopted · Corrected] post-R8 injection will not be removed by the compiler
@@ -503,10 +503,10 @@ gate three states + report + evidence reuse (`leakGate`), retrace task, per-site
 - **R8 config-analyzer feedback loop / full mode switch self-check** — first-round research (§9.2); not done.
 
 **Control flow (class-level CFF / DEX level)**
-- **Multi-region dispatcher** — option C of D2; not done, benefit unverified.
+- **Multi-region dispatcher** — option C of D2; now implemented (two dispatcher regions when there are enough blocks, unit-tested).
 - **Flattening methods with try/catch** — both DEX-level flatten and class-level CFF now support common shapes (exception table preserved; handler entries; unused-exception handlers); class-level support landed in 1.8.0 development with handler entries kept out of the dispatcher. Only handler starts that are unconditional GOTO remain skipped (1 real method).
-- **Payload relocation** (switch / fill-array-data) — DEX-level flatten now preserves switch instructions/payloads and fill-array-data/ArrayPayload; widening rebuilds those references. Switch case edges remain direct. Class-level CFF still skips these shapes.
-- **alias/trampoline equivalent paths** replacing dead branches (L1 against DSE) — §9.2; not done.
+- **Payload relocation** (switch / fill-array-data) — DEX-level flatten now preserves switch instructions/payloads and fill-array-data/ArrayPayload; widening rebuilds those references. Switch case edges remain direct. Class-level CFF now also supports switch (1.8.0 development); `fill-array-data` is not representable in the ASM tree API.
+- **alias/trampoline equivalent paths** replacing dead branches (L1 against DSE) — implemented in 1.8.0 development; benefit still unverified (§9.2).
 - **switch key randomization + padding** — §9.2; not done.
 - **FLT default-on** — implemented, opt-in; needs general register-pressure handling (D3I covers only one switch-state register).
 - **DEX-level flatten coverage expansion** — DEX flatten is live as opt-in (91,579 methods in the current full-feature: 45,672 shared + 45,907 partitioned); the exact ART constant/liveness model, read-conflict/family-mix skips and broader API coverage remain. See [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md).
@@ -800,12 +800,12 @@ declare `keep.xml`.
 | 4 | state → dual XOR share | **Implemented** (D2) |
 | 5 | Multi-region dispatcher | not done (option C of D2, benefit unverified) |
 | 6 | Support flattening try/catch methods | **Landed**: DEX-level flatten preserves exception tables and supports handler entries, including R8 handlers without `move-exception`; class-level CFF also supports it in 1.8.0 development |
-| 7 | Payload relocation (fill-array-data / switch) | **Landed at DEX level**: switches and fill-array payloads are preserved and re-bound during register widening; switch case edges remain direct. Class-level CFF still skips these shapes |
+| 7 | Payload relocation (fill-array-data / switch) | **Landed at DEX level**: switches and fill-array payloads are preserved and re-bound during register widening; switch case edges remain direct. Class-level CFF also supports switch in 1.8.0 development; `fill-array-data` is not representable in the ASM tree API |
 
 ### 9.2 Items not yet absorbed by other sections
 
 - **alias/trampoline paths**: DexCfgObfuscator replaces dead branches with "reachable equivalent alias/trampoline paths";
-  molt's L1 is still a dead branch (`const v,0; if-eqz`) or FLT. Benefit unverified; marked **pending**.
+  molt's L1 now uses an alias path in 1.8.0 development (both paths write the same value). Benefit still unverified.
 - **switch key randomization + padding**: DexCfgObfuscator encodes switch keys with 32-bit random values and adds padding;
   molt now preserves switch instructions/payloads but does not yet randomize keys or pad payloads.
 - **3SAT opaque constants** (Moser 2007): turn constants into a form where "solving requires solving 3SAT"; the judgment at the time was

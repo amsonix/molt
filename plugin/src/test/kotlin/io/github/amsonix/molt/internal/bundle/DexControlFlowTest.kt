@@ -157,8 +157,8 @@ class DexControlFlowTest {
             listOf(
                 Opcode.CONST_16,
                 Opcode.IF_EQZ,
-                Opcode.CONST_16,
                 Opcode.GOTO,
+                Opcode.CONST_16,
                 Opcode.CONST_16,
                 Opcode.RETURN_VOID,
             ),

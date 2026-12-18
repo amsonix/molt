@@ -55,7 +55,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **G26** | Central metadata | `publishToMavenLocal -PcentralPublish` emits sources/javadoc and a POM with licenses/developers/scm (sources/javadoc are only attached with `centralPublish`, to avoid duplicates on Plugin Portal) | **A · auto** (local; real upload is M6) | `~/.m2/.../1.7.0/` |
 | **G27** | AAB control flow | bundle build log reports the same L1/L2 counts | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `:app:bundleGoogleRelease` log |
 | **G28** | Control-flow startup cost | cold-start median regression ≤5% with control flow on | **S · semi-auto** (`am start -W` samples; threshold judged by hand) | see §1.3; retest in §6.4 |
-| **G29** | Deobfuscation cost (CFG) | DEX basic blocks must increase with control flow on (sample 2026-12-18: 2,177→3,323, +52.6%; jadx `if (` 230→837) | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `scripts/bench-control-flow.sh` |
+| **G29** | Deobfuscation cost (CFG) | DEX basic blocks must increase with control flow on (sample 2026-12-18: 2,177→3,896, +79.0%; jadx `if (` 230→837) | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `scripts/bench-control-flow.sh` |
 | **G30** | Native `.so` plaintext scan | APK/AAB emit `native-scan.txt`; URLs/key names/tokens warn at build time | **A · auto** (built into transform) | report + `regression.sh` |
 | **G31** | Build-time integrity | `integrity-report.txt` with the signing certificate SHA-256; pin with `expectedCertificateSha256` | **A · auto** (built into transform) | report + `regression.sh` |
 | **G32** | ASM CFF (1.6/1.7 P0-3) | With `-Pcff`, `CffProbe.compute` is a state machine in DEX; device log `cff=` correct, no `VerifyError`. 1.7 P0-3: deterministic method budget (`priorityClasses`/`priorityPackages` → loop-bearing → top-level → nested → generated; generated junk/fog/fogassets excluded), honest `候选`/`因上限未尝试`/skip-reason logs, local-type-conflict pre-skip and BasicVerifier fallback; final real full-feature run flattened 500 methods / 93 loop methods without R8 stack-map errors; CFF-off→on cold-start median 957→958ms, AAB +7KB, DEX +0.05%; class CFF now supports switch and try/catch (handler entries stay out of the dispatcher); sample `-Pcff` still 6 methods; G32 regression matches `-Pcff` against `-PcffKeep` CFG per class (3 classes improve; representative top-2 9/3→26/14) instead of trusting a mapping class name | **S · semi-auto** (sample fixture + device) | see [ROADMAP](ROADMAP.md) (1.7.0 plan and delivery status); see §1.3; retest in §6.4 |
@@ -182,7 +182,7 @@ done
 
 # 9. Deobfuscation cost (G29)
 scripts/bench-control-flow.sh --jadx
-# expect: blocks increase; jadx lines/if for reference (sample 2026-12-18: 2,177→3,323, if 230→837)
+# expect: blocks increase; jadx lines/if for reference (sample 2026-12-18: 2,177→3,896, if 230→837)
 
 # 10. Native scan + integrity (G30/G31)
 cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/native-scan.txt
@@ -327,7 +327,7 @@ Gradle Plugin Portal; 1.6.0/1.7.0 Central and Plugin Portal artifacts are access
 | **M4** | Vendor ROM differences | **Pass**: device B, Android 16 / API 36 (non-stock ROM), external-project APK installed and cold-started; app, AAR debug, AAR release and JAR runtime channels passed. | `scripts/m-acceptance.sh m4,m8` |
 | **M5** | First real execution | **Pass**: device A, Android 13 / API 33; external-project APK installed and cold-started; home → category UI interaction without FATAL; app runtime passed. | `scripts/m-acceptance.sh m5,m8` |
 | **M6** | Maven Central upload + release | **Passed 2026-12-18 (CI)**: tag `1.7.0` triggered `Publish Maven Central & Gradle Plugin Portal` successfully; Central staging, Portal deployment and Plugin Portal steps all succeeded; Maven Central `plugin:1.7.0` and the Plugin Portal marker are accessible. Missing local keys are expected, not a failure. | CI: `publish-central` (tag-triggered) |
-| **M7** | jadx CFG obfuscation cost (P1 criterion 4) | **Pass**: DEX basic blocks 2,177→3,323 (+52.6%), insns 9,678→11,995, jadx lines 6,284→7,893, jadx `if (` 230→837. | `scripts/m-acceptance.sh m7` |
+| **M7** | jadx CFG obfuscation cost (P1 criterion 4) | **Pass**: DEX basic blocks 2,177→3,896 (+79.0%), insns 9,678→11,995, jadx lines 6,284→7,893, jadx `if (` 230→837. | `scripts/m-acceptance.sh m7` |
 | **M8** | Real-device control-flow check (second runtime) | **Pass**: the app channel on devices A/B passes with `flatprobe=ok`, `flatsem=ok`, `raw=ok` and no FATAL/`VerifyError`. | `scripts/m-acceptance.sh m8` |
 
 **1.4.0 split**: A = G1–G31 (R1–R12 need a device); S = G28, V3, G32; B = M1–M8 (all passed on 2026-12-18; M6 published by CI). G22–G25/G27/G29 now run in `regression.sh` (CI `runtime-smoke` / `extra-checks`), and R11/R12 run in `runtime-smoke`.
@@ -648,7 +648,7 @@ A (Android 13 / API 33) and B (Android 16 / API 36, non-stock ROM).
 | M4 / M5 | Both devices installed and cold-started the external-project APK, process alive, no FATAL/`VerifyError`; device B passed the app, AAR debug, AAR release and JAR channels; device A did a real home → category interaction. |
 | M8 | `runtime-acceptance.sh --app` passed on devices A/B: `flatprobe=ok`, `flatsem=ok`, `raw=ok`, no FATAL/`VerifyError`. |
 | M2 | Build log: Crashlytics mapping upload ran after merged mapping; `molt-mapping.txt` exists. Console readback was not reopened; it remains §6.3. |
-| M7 | See §1.5: DEX blocks 2,177→3,323, jadx `if (` 230→837 (2026-12-18). |
+| M7 | See §1.5: DEX blocks 2,177→3,896, jadx `if (` 230→837 (2026-12-18). |
 | M6 | Passed (CI): the tag `1.7.0`-triggered Publish workflow succeeded; 1.7.0 artifacts are accessible on Maven Central and the Plugin Portal. |
 
 **Automation entry**: `scripts/m-acceptance.sh` (`all` = M1–M5, M7, M8; M6 is verified by the tag-triggered CI publish workflow; missing local keys are expected).

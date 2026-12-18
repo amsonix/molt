@@ -55,7 +55,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **G26** | Central 元数据 | `publishToMavenLocal -PcentralPublish` 产出 sources/javadoc，POM 含 licenses/developers/scm（sources/javadoc 只在 centralPublish 时附加，避免与 Plugin Portal 重复） | **A 类·自动**（本地；真实上传见 M6） | `~/.m2/.../1.7.0/` |
 | **G27** | AAB 控制流 | AAB 构建日志同样出现 L1/L2 计数 | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `:app:bundleGoogleRelease` 日志 |
 | **G28** | 控制流启动开销 | 开/关控制流的冷启动中位数退化 ≤5% | **S 类·半自动**（`am start -W` 采样，阈值人工判定） | 见 §1.3 命令块；复测见 §6.4 |
-| **G29** | 反混淆成本（CFG） | 开控制流后 DEX 基本块数必须增加（sample 2026-12-18：2,177→3,323，+52.6%；jadx `if (` 230→837） | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `scripts/bench-control-flow.sh` |
+| **G29** | 反混淆成本（CFG） | 开控制流后 DEX 基本块数必须增加（sample 2026-12-18：2,177→3,896，+79.0%；jadx `if (` 230→837） | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `scripts/bench-control-flow.sh` |
 | **G30** | so 明文扫描 | APK/AAB 生成 `native-scan.txt`；命中 URL/key/token 时构建期 warn | **A 类·自动**（transform 内置） | 报告 + `regression.sh` |
 | **G31** | 构建期完整性 | 生成 `integrity-report.txt`，含签名证书 SHA-256；可用 `expectedCertificateSha256` 钉死 | **A 类·自动**（transform 内置） | 报告 + `regression.sh` |
 | **G32** | ASM CFF（opt-in 稳定；1.7 P0-3 预算） | 1.6 起默认 `skipLoops=false`、`maxInstructions=1000`、`maxBlocks=100`、`includeClasses` 可留空；sample 当前默认：候选 8、实平坦化 6、跳过循环 0（旧默认 `skipLoops=true` 时候选 6、实平坦化 5、跳过循环 1，CffProbe.sum）；日志区分不支持/指令超限/块超限/分析失败/其他；DEX 基本块 3,453→3,480（+27）；keep-only 基线逐类比较：3 个类 top2 同时增加（代表 9/3→26/14），不再依赖 mapping 类名选类；连续两次构建 DEX SHA-256 一致；Pixel 4 微基准：compute+clamp 2M 调用 12ms→23ms（约 1.9×），sum 200k 调用 3ms→14ms（约 4.7×）；AGP 矩阵 4/4 通过；真机 `cff=`/`cffsum=` 正确、无 `VerifyError`；1.7 P0-3：预算按 `priorityClasses`/`priorityPackages` → 含循环非生成类 → 顶层 → 嵌套 → 生成类排序（自动排除 junk/fog/fogassets），日志给出候选/因上限未尝试/跳过原因，局部类型冲突 128 个跳过并加 BasicVerifier 回退；真实 full-feature 500 方法/93 含循环无 R8 栈映射错误；CFF-off→on 冷启动中位 957→958ms、AAB +7KB、DEX +0.05%；class 层 CFF 现支持 switch 与 try/catch（handler 入口不进 dispatcher） | **S 类·半自动**（sample 夹具 + 真机） | 见 [ROADMAP](ROADMAP.zh-CN.md)（1.7.0 计划与交付状态）、§1.3；复测见 §6.4 |
@@ -187,7 +187,7 @@ done
 
 # 9. 反混淆成本（G29）
 scripts/bench-control-flow.sh --jadx
-# 期望：blocks 增加；jadx 行数/if 对照（sample 2026-12-18：2,177→3,323，if 230→837）
+# 期望：blocks 增加；jadx 行数/if 对照（sample 2026-12-18：2,177→3,896，if 230→837）
 
 # 11. ASM CFF（G32，opt-in 默认关）
 cd sample
@@ -336,7 +336,7 @@ Publish Maven Central & Gradle Plugin Portal；1.6.0/1.7.0 的 Central 与 Plugi
 | **M4** | 真机 ROM 差异 | **通过**：设备 B，Android 16 / API 36（非原生 ROM），外部工程 APK 安装、冷启动成功；app、AAR debug、AAR release、JAR 运行时通道通过。 | `scripts/m-acceptance.sh m4,m8` |
 | **M5** | 首次真实执行 | **通过**：设备 A，Android 13 / API 33；外部工程 APK 安装、冷启动成功；首页→分类页真机交互无 FATAL；app runtime 通过。 | `scripts/m-acceptance.sh m5,m8` |
 | **M6** | Maven Central 上传 + release | **2026-12-18 通过（CI）**：tag `1.7.0` 触发 `Publish Maven Central & Gradle Plugin Portal` 成功；Central staging、Portal deployment、Plugin Portal 步骤均 success；Maven Central 的 `plugin:1.7.0` 与 Plugin Portal marker 可访问。本地无密钥是预期，不作为失败。 | CI：`publish-central`（tag 触发） |
-| **M7** | jadx CFG 反混淆成本（P1 判据 4） | **通过**：DEX 基本块 2,177→3,323（+52.6%），指令 9,678→11,995，jadx 行 6,284→7,893，jadx `if (` 230→837。 | `scripts/m-acceptance.sh m7` |
+| **M7** | jadx CFG 反混淆成本（P1 判据 4） | **通过**：DEX 基本块 2,177→3,896（+79.0%），指令 9,678→11,995，jadx 行 6,284→7,893，jadx `if (` 230→837。 | `scripts/m-acceptance.sh m7` |
 | **M8** | 真机控制流验证（第二运行环境） | **通过**：设备 A/B 的 app 通道均通过：`flatprobe=ok`、`flatsem=ok`、`raw=ok`、无 FATAL/`VerifyError`。 | `scripts/m-acceptance.sh m8` |
 
 **1.4.0 分布**：A 类 = G1–G31（其中 R1–R12 需设备）；S 类 = G28、V3、G32；B 类 = M1–M8（2026-12-18 全部通过；M6 由 CI 发布）。G22–G25/G27/G29–G32 已进 `regression.sh`（CI `runtime-smoke` / `extra-checks`），R11/R12 已进 `runtime-smoke`。
@@ -651,7 +651,7 @@ Baseline Profile、Crashlytics）后，以
 | M4 / M5 | 设备 A/B 均安装、冷启动外部工程 APK 成功，进程存活、无 FATAL/`VerifyError`；设备 B 的 app、AAR debug、AAR release、JAR 四通道通过；设备 A 上实际点了首页与分类页。 |
 | M8 | 设备 A/B 的 `runtime-acceptance.sh --app` 均通过：`flatprobe=ok`、`flatsem=ok`、`raw=ok`、无 FATAL/`VerifyError`。 |
 | M2 | 构建日志显示 Crashlytics mapping upload 在合并 mapping 后执行；`molt-mapping.txt` 存在；控制台回读未重开，沿用 §6.3。 |
-| M7 | 见 §1.5：DEX blocks 2,177→3,323、jadx `if (` 230→837（2026-12-18）。 |
+| M7 | 见 §1.5：DEX blocks 2,177→3,896、jadx `if (` 230→837（2026-12-18）。 |
 | M6 | 通过（CI）：tag `1.7.0` 触发的 Publish workflow success；Maven Central 与 Plugin Portal 的 1.7.0 产物可访问。 |
 
 **自动化入口**：`scripts/m-acceptance.sh`（`all` = M1–M5、M7、M8；M6 由 tag 触发的 CI 发布工作流验收，本地无密钥是预期）。

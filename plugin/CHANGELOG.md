@@ -10,6 +10,11 @@
   exception-handler entries stay out of the dispatcher because they are entered with a
   one-slot throwable stack, and are only accepted when no normal fall-through reaches them.
   `fill-array-data` is not representable in the ASM tree API and remains outside this path.
+- **L1 opaque predicates now use an equivalent alias path instead of a dead branch.**
+  After `if-eqz`, the fall-through goes through a reachable alias block that writes the same
+  value before joining, instead of `const/16 v,1; goto`. Constant propagation can still see
+  through it; the DSE benefit is unverified. The sample CFG block delta grows from +1,146 to
+  +1,719 (+79.0% versus control flow off).
 
 ## 1.7.0
 

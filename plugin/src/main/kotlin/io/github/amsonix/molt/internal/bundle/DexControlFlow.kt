@@ -36,16 +36,20 @@ import java.util.Random
  *
  * ## L1 不透明谓词
  *
- * 在「只写不读」的常量指令前插入：
+ * 在「只写不读」的常量指令前插入（两条路径等价，不留下语法上的死分支）：
  *
  * ```
  * const/16 vA, 0
  * if-eqz  vA, :live     # 恒成立
- * const/16 vA, 1        # 死分支（永不执行）
- * goto    :live
+ * goto    :alias
+ * :alias
+ * const/16 vA, 0       # 等价别名路径：与 taken 路径写入同一个值
  * :live
  * <原常量指令，重新写 vA>
  * ```
+ *
+ * 旧形态的 `const/16 vA, 1; goto :live` 是明显的死分支；现在 fallthrough 经过一个
+ * 可达的 alias 块再汇合。常量传播仍能看穿它，收益未验证（见 ACCEPTANCE G29）。
  *
  * 两条路径在 `:live` 汇合时 vA 都是 int，原指令随后覆盖它，语义不变。
  *
@@ -501,7 +505,7 @@ internal object DexControlFlow {
         return count
     }
 
-    /** L1：在「只写不读」的常量指令前插入恒真的 `if-eqz` 与死分支。 */
+    /** L1：在「只写不读」的常量指令前插入恒真的 `if-eqz` 与等价别名路径。 */
     private fun insertOpaquePredicates(
         mmi: MutableMethodImplementation,
         config: DexControlFlowConfig,
@@ -534,8 +538,11 @@ internal object DexControlFlow {
             val live = mmi.newLabelForIndex(index)
             mmi.addInstruction(index, BuilderInstruction21s(Opcode.CONST_16, register, 0))
             mmi.addInstruction(index + 1, BuilderInstruction21t(Opcode.IF_EQZ, register, live))
-            mmi.addInstruction(index + 2, BuilderInstruction21s(Opcode.CONST_16, register, 1))
-            mmi.addInstruction(index + 3, BuilderInstruction10t(Opcode.GOTO, live))
+            mmi.addInstruction(index + 2, BuilderInstruction21s(Opcode.CONST_16, register, 0))
+            // 先插入别名路径的常量，再把 label 绑到它上面，最后在它前面放 goto：
+            // 这样顺序是 goto -> :alias -> const/16 vA, 0 -> :live。
+            val alias = mmi.newLabelForIndex(index + 2)
+            mmi.addInstruction(index + 2, BuilderInstruction10t(Opcode.GOTO, alias))
             inserted++
             // 跳过插入的 4 条与原锚点，避免在原锚点前反复下钩。
             index += 5

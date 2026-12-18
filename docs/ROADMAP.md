@@ -76,7 +76,7 @@ These were checked against RESEARCH §7.1 / §9.2 and the current source (none i
 |---|---|---|---|
 | P1 | Class-layer CFF: try/catch | ✅ implemented in 1.8.0 development: handler entries stay out of the dispatcher; 531 unit tests / 0 failures, sample regression 74/0 | No `VerifyError`/FATAL on devices |
 | P1 | Class-layer CFF: payload relocation | ✅ switch implemented (case/default trampolines; payload relocates with the instruction); `fill-array-data` is not representable in the ASM tree API and is not covered | Same |
-| P1 | L1 alias/trampoline equivalent paths instead of dead branches | L1 is still a dead branch or FLT | Decompilation/symbolic-execution cost measurable; off restores baseline |
+| P1 | L1 alias/trampoline equivalent paths instead of dead branches | ✅ implemented in 1.8.0 development: fallthrough joins through a reachable alias block instead of an explicit dead branch; sample CFG block delta 1,146→1,719 (+79.0% on vs off); DSE benefit still unverified | Off restores baseline (covered by the off/on benchmark) |
 | P2 | Switch key randomization + payload padding | Not done | DEX determinism and device semantics unchanged |
 | P2 | Coverage / size CI gate | Not done | Thresholds in CI; failures are not silent |
 | P2 | R8 config-analyzer feedback loop | Not done | Over-broad keep rules warn/fail |
