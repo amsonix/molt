@@ -1,6 +1,6 @@
 # Molt Roadmap / Backlog
 
-Discussed directions and their status (including the 1.6.0 closure and 1.7.0 delivery), ordered by value.
+Discussed directions and their status (including the 1.6.0 closure, 1.7.0 delivery and 1.8.0 goals), ordered by value.
 
 > 1.7.0 release notes: **[releases/1.7.0.md](releases/1.7.0.md)**; 1.6.0: **[releases/1.6.0.md](releases/1.6.0.md)**; remaining items and investigations: [RESEARCH §12](RESEARCH.md).
 
@@ -33,7 +33,7 @@ Discussed directions and their status (including the 1.6.0 closure and 1.7.0 del
 | P1-3 CI/release hygiene | F01/F06/AGP-smoke failures were fixture dependency-resolution Maven Central 429s, not plugin logic; probe workflows now prefer the GCS Maven Central mirror and run without duplicate setup-gradle. Local reruns pass; remote CI verification is pending a push. |
 | P1-4 remove `dexPerturb` | Implementation/injection paths removed; deprecated `enabled`/`intensity` switches remain no-ops with a warning. Listed as a breaking change. |
 
-The plan's P2/out-of-scope items remain in the lower roadmap sections: do not default per-site/per-replica, no full L2 substitution, no 3SAT opaque constants, no additional artifact channels, and no VMP/native/RASP.
+1.8.0 commits only to the two goals in "1.8.0 goals" below; the remaining P2/out-of-scope items stay in the lower roadmap sections: do not default per-site/per-replica, no 3SAT opaque constants, no additional artifact channels, and no VMP/native/RASP.
 
 **Confirmed planning decisions**
 
@@ -43,14 +43,32 @@ The plan's P2/out-of-scope items remain in the lower roadmap sections: do not de
 4. `skip` remains the permanent safety fallback. Use verifier-level analysis to replace coarse guards; use type normalization or partitioned dispatchers only when they remain provably safe.
 5. In 1.7.0 `dexPerturb` loses its implementation but keeps deprecated, no-op DSL shapes and a warning.
 6. Initial Central/Portal publication for 1.6.0 and 1.7.0 completed via CI.
+7. 1.8.0 commits only to two goals: the DEX flatten coverage model and full L2 control-flow substitution; other backlog items are not automatically in scope.
 
 **Open items**
 
-- KMP shape is not separately verified.
-- The exact ART constant model is still unfinished; DEX flatten keeps conservative skips (read-conflict, family-mix, invalid-register, too-many-blocks). Recent liveness/register experiments produced no meaningful coverage gain and were reverted.
-- Remote CI must confirm the mirror fix; the local fix is not pushed.
-- 1.6.0 and 1.7.0 Maven Central/Portal publication completed via CI; artifacts are accessible.
+- KMP shape is not separately verified (not a committed 1.8.0 goal).
+- The exact ART constant model is still unfinished; DEX flatten keeps conservative skips (read-conflict, family-mix, invalid-register, too-many-blocks). This is 1.8.0 goal 1; recent liveness/register experiments produced no meaningful coverage gain and were reverted.
+- The remote CI mirror fix passed the tag workflows.
 - Plan exit criterion 6 (version/docs/release-record sync) closed with the 1.7.0 tag on 2026-12-18; items 1–5 have evidence in the release notes, ACCEPTANCE, DEX-FLATTEN and RESEARCH.
+
+## 1.8.0 goals (confirmed 2026-12-18)
+
+1.8.0 commits only to the following two goals; other backlog items are not automatically in scope.
+
+### Goal 1: DEX flatten coverage model
+
+- Current state: full-feature 282,703 attempts / 91,579 successes; the main skip/failure buckets are read-conflict, family-mix, invalid-register and too-many-blocks. D3K/D3L/D3N register heuristics showed no coverage gain and were reverted.
+- Goal: build a failure corpus first, then implement an exact type/constant model and improve provably safe coverage bucket by bucket; do not repeat the unproductive register heuristics.
+- Acceptance: every newly supported shape has a negative/regression test; full-feature successes increase with explainable skip classes; all-class ART verify and cold-start regression ≤5%; still opt-in by default.
+
+### Goal 2: full L2 control-flow substitution
+
+- Current state: 1.4.0 only does register-free equivalent rewrites; `2addr` arithmetic splitting needs liveness analysis to find a scratch register and is unscheduled.
+- Goal: complete full L2 substitution (including `2addr` arithmetic forms), using liveness analysis to find a scratch register and falling back conservatively when safety cannot be proven.
+- Acceptance: unit/negative tests, no `VerifyError`/FATAL on real devices, and the startup-performance threshold; fall back rather than force it on.
+
+**Non-goals**: KMP/dynamic features, PNG lossless compression, per-replica and 3SAT remain unscheduled candidates; VMP/native/RASP remain explicitly out of scope.
 
 ## Done (closed backlog items)
 
@@ -76,7 +94,7 @@ The plan's P2/out-of-scope items remain in the lower roadmap sections: do not de
 | **`dexControlFlow` gains a `flatten` tier** (dex-stage CFG split + state dispatch, per-method fallback) — closes the gap vs the pre-R8 `cff`, rather than rebuilding a second perturber | Real decompilation cost at dex stage | 1–2 weeks | **1.6.0 shelved; restarted in 1.7.0 and delivered as opt-in `dexControlFlow.flatten`; current full-feature 282,703 attempted / 91,579 flattened (45,672 shared + 45,907 partitioned), D3M recovered 8,258 constant-precision methods; Pixel 4 all-class ART verify and cold start pass; conservative admission still limits coverage** — see [DEX-FLATTEN](design/DEX-FLATTEN.md) and the [1.7.0 release notes](releases/1.7.0.md) |
 | CI stability: `runtime-smoke` emulator + `agp-matrix` cold-cache time | CI reliability | 1–2 days | **1.6.0 partial; 1.7.0 root cause found (2026-12-17)**: F06/AGP smoke failures were fixture dependency-resolution Maven Central 429s (kotlin-stdlib-jdk8 via firebase-crashlytics-gradle), not plugin assertions; probe workflows now prefer the GCS Maven Central mirror and await remote CI verification — see RESEARCH §12.3 |
 | Additional project shapes (Compose/JNI-heavy/KMP) | Coverage of untested shapes | ~1 week | **Compose and JNI-heavy shapes covered in 1.7.0 by the existing real project** (Compose BOM, 192 `@Composable`/`setContent` source files, a Compose screen, full-class ART verify; 25 `.so`/ABI, 527 native methods, native libs unchanged); KMP not separately covered — see RESEARCH §12.4 |
-| Full L2 substitution (split `2addr` arithmetic) | Control-flow coverage | 1 week | unscheduled: needs liveness analysis to find a scratch register; 1.4.0 only does register-free equivalent rewrites |
+| Full L2 substitution (split `2addr` arithmetic) | Control-flow coverage | 1 week | **1.8.0 goal 2**: needs liveness analysis to find a scratch register; 1.4.0 only does register-free equivalent rewrites |
 
 
 

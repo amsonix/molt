@@ -1,6 +1,6 @@
 # Molt Roadmap / Backlog
 
-记录已讨论的方向与状态（含 1.6.0 闭环与 1.7.0 交付），按优先级排序。
+记录已讨论的方向与状态（含 1.6.0 闭环、1.7.0 交付与 1.8.0 目标），按优先级排序。
 
 > 1.7.0 发布说明：**[releases/1.7.0.zh-CN.md](releases/1.7.0.zh-CN.md)**；1.6.0：**[releases/1.6.0.zh-CN.md](releases/1.6.0.zh-CN.md)**；未完成项与调查见 [RESEARCH §12](RESEARCH.zh-CN.md)。
 
@@ -33,7 +33,7 @@
 | P1-3 CI/发布卫生 | F01/F06/AGP-smoke 的失败是 fixture 依赖解析的 Maven Central 429，不是插件逻辑；probe workflow 已优先使用 GCS Maven Central 镜像，并移除重复 setup-gradle。本地复跑通过；远端 CI 验证待推送。 |
 | P1-4 移除 `dexPerturb` | 实现/注入链路已删除；deprecated 的 `enabled`/`intensity` 开关保留为 no-op 并告警，列入 breaking change。 |
 
-规划中的 P2/范围外事项仍保留在下方 roadmap 章节：不默认 per-site/per-replica、不做 full L2 substitution、不做 3SAT 不透明常量、不新增产物通道、不做 VMP/native/RASP。
+1.8.0 只承诺下方「1.8.0 目标」中的两项；其余 P2/范围外事项仍保留在下方 roadmap 章节：不默认 per-site/per-replica、不做 3SAT 不透明常量、不新增产物通道、不做 VMP/native/RASP。
 
 **已确认的规划决策**
 
@@ -43,14 +43,32 @@
 4. `skip` 永久保留为安全兜底。用 verifier 级分析替代粗守卫；类型归一化或分区 dispatcher 只有在可证明安全时才使用。
 5. 1.7.0 删除 `dexPerturb` 实现，但保留 deprecated 的 no-op DSL 形状与告警。
 6. 1.6.0 与 1.7.0 的中央仓库/Portal 发布已由 CI 完成。
+7. 1.8.0 只承诺两个目标：DEX flatten 覆盖模型、完整 L2 控制流替换；其他 backlog 不自动进入范围。
 
 **未决项**
 
-- KMP 形态未单独验证。
-- ART 精确常量模型仍未完成；DEX flatten 保留保守跳过（read-conflict、family-mix、invalid-register、too-many-blocks）。最近的活跃性/寄存器实验没有实质覆盖增益，已回退。
-- 远端 CI 仍需确认镜像修复；本地修复尚未推送。
-- 1.6.0 与 1.7.0 的 Maven Central/Portal 发布已由 CI 完成，产物可访问。
+- KMP 形态未单独验证（未列入 1.8.0 承诺目标）。
+- ART 精确常量模型仍未完成；DEX flatten 保留保守跳过（read-conflict、family-mix、invalid-register、too-many-blocks）。已列为 1.8.0 目标 1；最近的活跃性/寄存器实验没有实质覆盖增益，已回退。
+- 远端 CI 镜像修复已随 tag 工作流验证通过。
 - 规划退出标准第 6 条（版本/文档/发布记录同步）已随 2026-12-18 的 1.7.0 tag 闭合；第 1–5 条的证据在发布说明、ACCEPTANCE、DEX-FLATTEN 与 RESEARCH。
+
+## 1.8.0 目标（2026-12-18 确认）
+
+1.8.0 只承诺以下两个目标；其他 backlog 不自动进入版本范围。
+
+### 目标 1：DEX flatten 覆盖模型
+
+- 现状：full-feature 282,703 次尝试 / 91,579 个成功；主要跳过/失败桶为 read-conflict、family-mix、invalid-register、too-many-blocks。D3K/D3L/D3N 寄存器启发式已证明无覆盖增益并回退。
+- 目标：先建立失败样本库，再实现精确类型/常量模型，按桶提升可证明安全的覆盖；不重复无收益的寄存器启发式。
+- 验收：每个新增支持形态有反向/回归测试；full-feature 成功数提升且跳过分类可解释；全类 ART verify、冷启动退化 ≤5%；默认仍 opt-in。
+
+### 目标 2：完整 L2 控制流替换
+
+- 现状：1.4.0 只做无需额外寄存器的等价替换；`2addr` 算术拆分需要活跃变量分析找临时寄存器，尚未排期。
+- 目标：补齐完整 L2 替换（含 `2addr` 算术形态），以活跃变量分析找临时寄存器，无法证明安全时保守回退。
+- 验收：单测/负对照、真机无 `VerifyError`/FATAL、启动性能门槛；不满足则回退，不强行开启。
+
+**非目标**：KMP/动态特性、PNG 无损压缩、per-replica、3SAT 等仍为未排期候选；VMP/native/RASP 等继续明确不做。
 
 ## 已完成（历史 Backlog 闭环）
 
@@ -76,7 +94,7 @@
 | **`dexControlFlow` 增加 `flatten` 档**（dex 层 CFG 切块 + 状态 dispatch，逐方法回退）——补上与 pre-R8 `cff` 的差距，而不是再造一个扰动器 | dex 层的真实反编译成本 | 1–2 周 | **1.6.0 暂停（shelved）；1.7.0 重启并以 opt-in `dexControlFlow.flatten` 交付；当前 full-feature 282,703 次尝试 / 91,579 个成功（共享 45,672 + 分区 45,907），D3M 恢复 8,258 个 constant-precision 方法；Pixel 4 全类 ART verify 与冷启动通过；保守准入仍限制覆盖**，见 [DEX-FLATTEN](design/DEX-FLATTEN.zh-CN.md) 与 [1.7.0 发布说明](releases/1.7.0.zh-CN.md) |
 | CI 稳定性：`runtime-smoke` 模拟器 + `agp-matrix` 冷缓存耗时 | CI 可靠性 | 1–2 天 | **1.6.0 部分完成；1.7.0 根因已定位（2026-12-17）**：F06/AGP smoke 是 fixture 依赖解析时 Maven Central 返回 429（kotlin-stdlib-jdk8，经 firebase-crashlytics-gradle 传递），不是插件断言失败；probe workflow 已改用 GCS Maven Central 镜像，等待远端 CI 复验，见 RESEARCH §12.3 |
 | 额外工程形态（Compose/JNI-heavy/KMP） | 补齐未验证形态 | 约 1 周 | **1.7.0 已由现有真实工程覆盖 Compose 与 JNI-heavy 形态**（Compose BOM、192 个 `@Composable`/`setContent` 源文件、Compose 页面、全类 ART verify；每 ABI 25 个 `.so`、527 个 native 方法、native 库未变）；KMP 未单独覆盖，见 RESEARCH §12.4 |
-| L2 控制流替换的完整形态（`2addr` 算术拆分） | 控制流混淆覆盖 | 1 周 | 未排期：需要活跃变量分析找临时寄存器；1.4.0 只做不需要额外寄存器的等价替换，避免寄存器分配风险 |
+| L2 控制流替换的完整形态（`2addr` 算术拆分） | 控制流混淆覆盖 | 1 周 | **1.8.0 目标 2**：需要活跃变量分析找临时寄存器；1.4.0 只做不需要额外寄存器的等价替换，避免寄存器分配风险 |
 
 
 
