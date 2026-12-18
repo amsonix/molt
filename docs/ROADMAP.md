@@ -59,7 +59,8 @@ Discussed directions and their status (including the 1.6.0 closure, 1.7.0 delive
 ### Goal 1: DEX flatten coverage model
 
 - Current state: full-feature 282,703 attempts / 91,579 successes; the main skip/failure buckets are read-conflict, family-mix, invalid-register and too-many-blocks. D3K/D3L/D3N register heuristics showed no coverage gain and were reverted.
-- Goal: build a failure corpus first, then implement an exact type/constant model and improve provably safe coverage bucket by bucket; do not repeat the unproductive register heuristics.
+- First step done: `scripts/flatten_report.py` aggregates the failure corpus and checks `success + skipped + failed == attempted` (D18 snapshot 282,703 = 91,579 + 181,329 + 9,795).
+- Goal: use that corpus to implement an exact type/constant model and improve provably safe coverage bucket by bucket; do not repeat the unproductive register heuristics.
 - Acceptance: every newly supported shape has a negative/regression test; full-feature successes increase with explainable skip classes; all-class ART verify and cold-start regression ≤5%; still opt-in by default.
 
 ### Goal 2: full L2 control-flow substitution

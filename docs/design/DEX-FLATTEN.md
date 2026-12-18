@@ -229,6 +229,7 @@ counted as delivered capability.
   dispatcher-label and line-number tests, try/catch/monitor/switch/fill-array cases, generated
   class exclusions, skip-reason counters, byte/instruction/register-limit regression checks, and
   the stress-fixture harness. See [ACCEPTANCE](../ACCEPTANCE.md) for gates.
+- **Coverage failure corpus:** `scripts/flatten_report.py` aggregates the `DEX flatten attempted/success/skipped/failed` buckets from build logs and checks `success + skipped + failed == attempted`. The 2026-12-18 D18 snapshot: 282,703 attempted / 91,579 success; skipped 181,329 (single-block 164,170, read-conflict 5,410, no-dispatch-target 4,698, constant-precision 2,283, family-mix 1,848, ...); failed 9,795 (invalid-register 5,774 = v16 4,307 + v17 1,467, too-many-blocks 4,021). The script has a `--self-test`.
 - **Semantic stress fixture:** 24 labels in `StressProbe` must agree off/on; a second device and a
   16KB-page emulator were used. This complements, not replaces, the real project.
 - **Real project and ART:** across the D2R/D3M milestones, full-feature APK/AAB builds were

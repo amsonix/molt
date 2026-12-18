@@ -4,6 +4,11 @@
 
 ### Added
 
+- **Flatten failure-corpus report**: `scripts/flatten_report.py` aggregates the DEX flatten
+  attempted/success/skipped/failed buckets from build logs and asserts that success plus the
+  buckets equals attempted. It has an embedded `--self-test`; the first D18 snapshot is recorded
+  in `docs/design/DEX-FLATTEN*.md`.
+
 - **`cff` now flattens `switch` and `try/catch` methods.** Switch case/default exits are
   rewritten to trampolines that re-enter the dispatcher, so ASM relocates the payload with
   the switch instruction. Try/catch start, end and handler labels are block boundaries;

@@ -197,6 +197,7 @@ D3I 83,321 → D3M 91,579。D1/D2 历史见 §7；不支持或不安全的形态
   merge 测试、ART merge-table 安装、寄存器扩容格式、dispatcher 标签与行号、try/catch/monitor/
   switch/fill-array 形态、生成类排除、跳过原因计数、字节/指令/寄存器上限回归，以及 stress 夹具
   驱动。门禁见 [ACCEPTANCE](../ACCEPTANCE.zh-CN.md)。
+- **覆盖失败语料：** `scripts/flatten_report.py` 从构建日志聚合 `DEX flatten 尝试/成功/跳过/失败` 各桶，并校验 `成功 + 跳过 + 失败 == 尝试`。2026-12-18 对 D18 日志：282,703 尝试 / 91,579 成功；跳过 181,329（single-block 164,170、read-conflict 5,410、no-dispatch-target 4,698、constant-precision 2,283、family-mix 1,848…）；失败 9,795（invalid-register 5,774 = v16 4,307 + v17 1,467、too-many-blocks 4,021）。脚本自带 `--self-test`。
 - **语义 stress 夹具：** `StressProbe` 的 24 个标签必须在关闭/开启时一致；第二台设备与
   16KB 页模拟器也参与验证。它补充而不是替代真实工程。
 - **真实工程与 ART：** 在 D2R/D3M 各检查点，full-feature APK/AAB 在可用时安装到 Pixel 4
