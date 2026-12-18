@@ -1,6 +1,7 @@
 plugins {
     `kotlin-dsl`
     java
+    jacoco
     `maven-publish`
     signing
 }
@@ -845,4 +846,49 @@ tasks.matching {
     it.name.startsWith("moltObfuscate") || it.name in moltPluginTaskNames
 }.configureEach {
     group = "molt"
+}
+
+
+// 代码覆盖率门禁：先产出报告，再由 jacocoCoverageVerification 按行覆盖率下限判定。
+jacoco {
+    toolVersion = "0.8.12"
+}
+
+tasks.withType<Test>().configureEach {
+    extensions.configure<org.gradle.testing.jacoco.plugins.JacocoTaskExtension> {
+        isEnabled = true
+    }
+}
+
+val jacocoClasses = files(
+    layout.buildDirectory.dir("classes/kotlin/main"),
+    layout.buildDirectory.dir("classes/java/main"),
+)
+val jacocoSources = files("src/main/kotlin", "src/main/java")
+
+tasks.named<org.gradle.testing.jacoco.tasks.JacocoReport>("jacocoTestReport") {
+    dependsOn(tasks.named("test"))
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+    classDirectories.from(jacocoClasses)
+    sourceDirectories.from(jacocoSources)
+    executionData.from(layout.buildDirectory.file("jacoco/test.exec"))
+}
+
+tasks.named<org.gradle.testing.jacoco.tasks.JacocoCoverageVerification>("jacocoTestCoverageVerification") {
+    dependsOn(tasks.named("test"))
+    classDirectories.from(jacocoClasses)
+    sourceDirectories.from(jacocoSources)
+    executionData.from(layout.buildDirectory.file("jacoco/test.exec"))
+    violationRules {
+        rule {
+            limit {
+                counter = "LINE"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.55")
+            }
+        }
+    }
 }

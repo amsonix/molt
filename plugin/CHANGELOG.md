@@ -4,6 +4,9 @@
 
 ### Added
 
+- **Line-coverage gate**: `:plugin:jacocoTestCoverageVerification` enforces a 55% line floor
+  (measured 57.63% on 2026-12-18) and runs in `regression.sh` next to the unit tests.
+  `:plugin:jacocoTestReport` writes the XML/HTML report.
 - **Artifact size budget gate**: `scripts/artifact_budget.py` measures the sample APK and its
   uncompressed DEX bytes and fails regression when either grows more than 3% over
   `scripts/artifact-budget.json`. `--update` is the explicit refresh path and the tool has a

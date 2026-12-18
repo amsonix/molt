@@ -74,10 +74,10 @@ android_tool() {
 }
 
 step "1/6 单元 + 集成测试"
-if "$GRADLEW" -p "$ROOT" :plugin:test --console=plain > /tmp/molt-regression-unit.log 2>&1; then
+if "$GRADLEW" -p "$ROOT" :plugin:test :plugin:jacocoTestCoverageVerification --console=plain > /tmp/molt-regression-unit.log 2>&1; then
   TOTAL=$(grep -ho 'tests="[0-9]*"' "$ROOT"/plugin/build/test-results/test/TEST-*.xml 2>/dev/null \
     | sed 's/[^0-9]//g' | awk '{s+=$1} END {print s+0}')
-  ok "单元测试通过（${TOTAL:-?} 条）"
+  ok "单元测试通过（${TOTAL:-?} 条；行覆盖率 ≥55%）"
 else
   bad "单元测试失败 → /tmp/molt-regression-unit.log"
 fi
