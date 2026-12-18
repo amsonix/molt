@@ -102,10 +102,19 @@ def measure(adb: str, serial: str | None, package: str, runs: int) -> list[int]:
     if "/" not in activity:
         raise SystemExit(f"could not resolve launcher activity for {package}: {resolved.stdout.strip()}")
     times: list[int] = []
+    # Warm-up launch: right after install the first start may report no TotalTime
+    # (dexopt/first-run work) and would otherwise pollute the median.
+    run_adb(adb, serial, ["shell", "am", "force-stop", package])
+    run_adb(adb, serial, ["shell", "am", "start", "-W", "-n", activity])
     for _ in range(runs):
         run_adb(adb, serial, ["shell", "am", "force-stop", package])
         started = run_adb(adb, serial, ["shell", "am", "start", "-W", "-n", activity])
         total = parse_total_time(started.stdout + started.stderr)
+        if total is None:
+            # One retry: am start -W omits TotalTime when the process was not torn down.
+            run_adb(adb, serial, ["shell", "am", "force-stop", package])
+            started = run_adb(adb, serial, ["shell", "am", "start", "-W", "-n", activity])
+            total = parse_total_time(started.stdout + started.stderr)
         if total is None:
             raise SystemExit(f"could not parse TotalTime from: {started.stdout}{started.stderr}")
         times.append(total)
