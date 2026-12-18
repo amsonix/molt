@@ -10,18 +10,25 @@ import org.objectweb.asm.tree.InsnList
 import org.objectweb.asm.tree.InsnNode
 import org.objectweb.asm.tree.IntInsnNode
 import org.objectweb.asm.tree.FrameNode
+import org.objectweb.asm.tree.FieldInsnNode
 import org.objectweb.asm.tree.JumpInsnNode
-import org.objectweb.asm.tree.LineNumberNode
 import org.objectweb.asm.tree.LabelNode
+import org.objectweb.asm.tree.LdcInsnNode
+import org.objectweb.asm.tree.LineNumberNode
 import org.objectweb.asm.tree.LookupSwitchInsnNode
+import org.objectweb.asm.tree.MethodInsnNode
 import org.objectweb.asm.tree.MethodNode
+import org.objectweb.asm.tree.MultiANewArrayInsnNode
 import org.objectweb.asm.tree.TableSwitchInsnNode
+import org.objectweb.asm.tree.TypeInsnNode
 import org.objectweb.asm.tree.VarInsnNode
 import org.objectweb.asm.tree.analysis.Analyzer
 import org.objectweb.asm.tree.analysis.BasicInterpreter
 import org.objectweb.asm.tree.analysis.BasicVerifier
 import org.objectweb.asm.tree.analysis.AnalyzerException
 import org.objectweb.asm.tree.analysis.BasicValue
+import org.objectweb.asm.tree.analysis.SourceInterpreter
+import org.objectweb.asm.tree.analysis.SourceValue
 
 /**
  * ASM 层的块级控制流平坦化（P3 的正确实现层：class 文件，有完整栈图与局部变量槽）。
@@ -67,7 +74,7 @@ internal object CffClassTransformer {
         val skippedBudget: Int = 0,
         /** 平坦化后未通过 ASM 类型校验、已回退为原方法的方法数。 */
         val skippedVerification: Int = 0,
-        /** 同一局部变量槽在方法不同位置承载了不同种类类型；扁平化会破坏类型流。 */
+        /** 同一局部变量槽在不同位置承载了不兼容的 primitive/reference 类型。 */
         val skippedLocalTypes: Int = 0,
     )
 
@@ -304,7 +311,7 @@ internal object CffClassTransformer {
         // 只初始化类型，不重置运行中的值；后续跳转仍保留真实值。
         val paramSlots = parameterSlots(method)
         val localTypes = localTypes(method, paramSlots)
-        if (localTypes == null || localTypes.mixedSorts) return false
+        if (localTypes == null || localTypes.mixedSorts || localTypes.mixedReferenceTypes) return false
         // 行号先记下来再移除节点：平坦化会重排指令，行号节点自身的位置不再成立，
         // 但**行号值**必须跟着原指令走——否则线上堆栈还原不到源码行（AGP 默认配置
         // 已让绝大多数方法没有行号，这里再丢就彻底没救了）。
@@ -538,7 +545,7 @@ internal object CffClassTransformer {
         if (method.instructions.size() > maxInstructions) return "tooLarge"
         val localTypes = localTypes(method, parameterSlots(method))
         if (localTypes == null) return "analysis"
-        if (localTypes.mixedSorts) return "locals"
+        if (localTypes.mixedSorts || localTypes.mixedReferenceTypes) return "locals"
         if (blockCount(method) > maxBlocks) return "blocks"
         // 块边界处栈非空时，插入的 `push(state); istore; goto dispatch` 会破坏栈深一致性，
         // ASM COMPUTE_FRAMES 的 Frame.merge 会崩（真实工程暴露）。这种结构跳过。
@@ -661,8 +668,10 @@ internal object CffClassTransformer {
 
     private data class LocalTypeInfo(
         val types: Array<Type?>,
-        /** True when one slot carried different primitive/reference kinds across frames. */
+        /** True when a slot's verifier kind disagrees across frames. */
         val mixedSorts: Boolean,
+        /** True when a slot can carry distinct concrete reference types across frames. */
+        val mixedReferenceTypes: Boolean,
     )
 
     private fun localTypes(method: MethodNode, paramSlots: Int): LocalTypeInfo? {
@@ -673,20 +682,43 @@ internal object CffClassTransformer {
         }
         val types = arrayOfNulls<Type>(method.maxLocals)
         val sorts = Array(method.maxLocals) { mutableSetOf<Int>() }
-        frames.filterNotNull().forEach { frame ->
+        val referenceTypes = Array(method.maxLocals) { mutableSetOf<Type>() }
+        val insns = method.instructions.toArray()
+        val instructionIndices = java.util.IdentityHashMap<AbstractInsnNode, Int>()
+        insns.forEachIndexed { index, insn -> instructionIndices[insn] = index }
+        val sourceFrames = try {
+            Analyzer(SourceInterpreter()).analyze("java/lang/Object", method)
+        } catch (_: Throwable) {
+            return null
+        }
+        for ((index, frame) in frames.withIndex()) {
+            if (frame == null) continue
             for (slot in paramSlots until method.maxLocals) {
                 val value = frame.getLocal(slot)
                 if (value is BasicValue && value.type != null) {
                     val type = value.type
                     types[slot] = type
-                    // Reference kinds are interchangeable for initialization: null works for
-                    // both object and array uses. Mixing int with a reference (or different
-                    // primitive kinds) is what breaks the flattened dispatcher's type flow.
-                    sorts[slot] += if (type.sort == Type.OBJECT || type.sort == Type.ARRAY) {
-                        Type.OBJECT
+                    if (type.sort == Type.OBJECT || type.sort == Type.ARRAY) {
+                        sorts[slot] += Type.OBJECT
                     } else {
-                        type.sort
+                        sorts[slot] += type.sort
                     }
+                }
+            }
+            val storeSlot = (insns[index] as? VarInsnNode)
+                ?.takeIf { it.opcode == Opcodes.ASTORE }
+                ?.`var`
+            if (storeSlot != null && storeSlot >= paramSlots) {
+                val sourceFrame = sourceFrames[index] ?: continue
+                if (sourceFrame.stackSize == 0) continue
+                val value = sourceFrame.getStack(sourceFrame.stackSize - 1) as? SourceValue
+                if (value != null) {
+                    referenceTypes[storeSlot] += referenceTypesOf(
+                        value,
+                        sourceFrames,
+                        frames,
+                        instructionIndices,
+                    )
                 }
             }
         }
@@ -695,7 +727,97 @@ internal object CffClassTransformer {
             val type = types[slot] ?: continue
             if (type.size == 2 && slot + 1 < method.maxLocals) types[slot + 1] = null
         }
-        return LocalTypeInfo(types, sorts.any { it.size > 1 })
+        return LocalTypeInfo(
+            types = types,
+            mixedSorts = sorts.any { it.size > 1 },
+            mixedReferenceTypes = referenceTypes.any { it.size > 1 },
+        )
+    }
+
+    private fun referenceTypesOf(
+        value: SourceValue,
+        frames: Array<org.objectweb.asm.tree.analysis.Frame<SourceValue>?>,
+        basicFrames: Array<org.objectweb.asm.tree.analysis.Frame<BasicValue>?>,
+        instructionIndices: java.util.IdentityHashMap<AbstractInsnNode, Int>,
+        visiting: MutableSet<Int> = mutableSetOf(),
+    ): Set<Type> = buildSet {
+        for (source in value.insns) {
+            val index = instructionIndices[source] ?: continue
+            if (index < 0 || !visiting.add(index)) continue
+            referenceTypeOf(source)?.let(::add)
+            val frame = frames[index]
+            if (frame == null) {
+                visiting.remove(index)
+                continue
+            }
+            when {
+                source is VarInsnNode && source.opcode == Opcodes.ALOAD -> {
+                    val local = frame.getLocal(source.`var`) as? SourceValue
+                    if (local != null) {
+                        addAll(referenceTypesOf(local, frames, basicFrames, instructionIndices, visiting))
+                        if (local.insns.isEmpty()) {
+                            val localType = basicFrames[index]?.getLocal(source.`var`)?.type
+                            if (localType != null && (localType.sort == Type.OBJECT || localType.sort == Type.ARRAY) &&
+                                localType != Type.getObjectType("java/lang/Object")
+                            ) add(localType)
+                        }
+                    }
+                }
+                source.opcode == Opcodes.DUP || source.opcode == Opcodes.DUP_X1 || source.opcode == Opcodes.DUP_X2 -> {
+                    if (frame.stackSize > 0) {
+                        val stackValue = frame.getStack(frame.stackSize - 1) as? SourceValue
+                        if (stackValue != null) {
+                            addAll(referenceTypesOf(stackValue, frames, basicFrames, instructionIndices, visiting))
+                        }
+                    }
+                }
+                source is VarInsnNode && source.opcode == Opcodes.ASTORE -> {
+                    if (frame.stackSize > 0) {
+                        val stored = frame.getStack(frame.stackSize - 1) as? SourceValue
+                        if (stored != null) {
+                            addAll(referenceTypesOf(stored, frames, basicFrames, instructionIndices, visiting))
+                        }
+                    }
+                }
+            }
+            visiting.remove(index)
+        }
+    }
+
+    private fun referenceTypeOf(insn: AbstractInsnNode): Type? = when (insn) {
+        is TypeInsnNode -> when (insn.opcode) {
+            Opcodes.NEW -> Type.getObjectType(insn.desc)
+            Opcodes.CHECKCAST -> Type.getType(insn.desc.let { if (it.startsWith("[")) it else "L$it;" })
+            Opcodes.ANEWARRAY -> Type.getType("[L${insn.desc};")
+            else -> null
+        }
+        is IntInsnNode -> if (insn.opcode == Opcodes.NEWARRAY) {
+            when (insn.operand) {
+                Opcodes.T_BOOLEAN -> Type.getType("[Z")
+                Opcodes.T_CHAR -> Type.getType("[C")
+                Opcodes.T_FLOAT -> Type.getType("[F")
+                Opcodes.T_DOUBLE -> Type.getType("[D")
+                Opcodes.T_BYTE -> Type.getType("[B")
+                Opcodes.T_SHORT -> Type.getType("[S")
+                Opcodes.T_INT -> Type.getType("[I")
+                Opcodes.T_LONG -> Type.getType("[J")
+                else -> null
+            }
+        } else null
+        is MultiANewArrayInsnNode -> Type.getType(insn.desc)
+        is LdcInsnNode -> when (insn.cst) {
+            is String -> Type.getObjectType("java/lang/String")
+            is Type -> Type.getObjectType("java/lang/Class")
+            else -> null
+        }
+        is FieldInsnNode -> when (insn.opcode) {
+            Opcodes.GETFIELD, Opcodes.GETSTATIC -> Type.getType(insn.desc)
+            else -> null
+        }
+        is MethodInsnNode -> Type.getReturnType(insn.desc).takeIf {
+            it.sort == Type.OBJECT || it.sort == Type.ARRAY
+        }
+        else -> null
     }
 
     private fun parameterSlots(method: MethodNode): Int {

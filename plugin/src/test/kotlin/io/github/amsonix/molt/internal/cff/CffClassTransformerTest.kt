@@ -16,6 +16,7 @@ import org.objectweb.asm.tree.LdcInsnNode
 import org.objectweb.asm.tree.LineNumberNode
 import org.objectweb.asm.tree.MethodInsnNode
 import org.objectweb.asm.tree.MethodNode
+import org.objectweb.asm.tree.TypeInsnNode
 import org.objectweb.asm.tree.TableSwitchInsnNode
 import org.objectweb.asm.tree.TryCatchBlockNode
 import org.objectweb.asm.tree.VarInsnNode
@@ -223,6 +224,53 @@ class CffClassTransformerTest {
                 it.opcode == Opcodes.TABLESWITCH
             },
         )
+    }
+
+    @Test
+    fun localSlotWithDifferentReferenceTypesIsSkipped() {
+        val node = ClassNode()
+        node.version = Opcodes.V17
+        node.access = Opcodes.ACC_PUBLIC
+        node.name = "fixture/ReferenceMerge"
+        node.superName = "java/lang/Object"
+        val method = MethodNode(
+            Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC,
+            "conflictingReferences",
+            "(I)I",
+            null,
+            null,
+        )
+        val hashMapPath = LabelNode()
+        val join = LabelNode()
+        method.instructions.add(VarInsnNode(Opcodes.ILOAD, 0))
+        method.instructions.add(JumpInsnNode(Opcodes.IFLE, hashMapPath))
+        method.instructions.add(LdcInsnNode("not a HashMap"))
+        method.instructions.add(VarInsnNode(Opcodes.ASTORE, 1))
+        method.instructions.add(JumpInsnNode(Opcodes.GOTO, join))
+        method.instructions.add(hashMapPath)
+        method.instructions.add(TypeInsnNode(Opcodes.NEW, "java/util/HashMap"))
+        method.instructions.add(InsnNode(Opcodes.DUP))
+        method.instructions.add(MethodInsnNode(Opcodes.INVOKESPECIAL, "java/util/HashMap", "<init>", "()V", false))
+        method.instructions.add(VarInsnNode(Opcodes.ASTORE, 1))
+        method.instructions.add(join)
+        method.instructions.add(VarInsnNode(Opcodes.ALOAD, 1))
+        method.instructions.add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/util/HashMap", "size", "()I", false))
+        method.instructions.add(InsnNode(Opcodes.IRETURN))
+        method.maxLocals = 2
+        method.maxStack = 2
+        node.methods.add(method)
+
+        val result = CffClassTransformer.transform(
+            classBytesOf(node),
+            setOf("fixture/ReferenceMerge"),
+        )
+
+        assertEquals(0, result.methods)
+        assertEquals(1, result.skippedLocalTypes)
+        assertEquals(1, result.candidates)
+        val output = ClassNode()
+        ClassReader(result.bytes).accept(output, ClassReader.SKIP_FRAMES)
+        assertTrue(output.methods.single().instructions.none { it.opcode == Opcodes.TABLESWITCH })
     }
 
     @Test
