@@ -171,7 +171,7 @@ else
   if [ -n "$off1" ] && [ "$off1" = "$off2" ]; then
     ok "G22 控制流关闭：两次构建 classes.dex 哈希一致"
   else
-    bad "G22 控制流关闭：两次构建 dex 不一致（$off1 vs $off2）"
+    bad "G22 控制流关闭：两次构建 dex 不一致（$off1 vs ${off2}）"
   fi
 
   "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease \
@@ -660,7 +660,7 @@ JAVA
           && grep -q '^constantValueStillInStaticValues=0$' "$GATE_REPORT"; then
         ok "工程范围内真实明文泄漏：gate=fail 失败并写出 inScopeLeaked>0"
       else
-        bad "真实明文泄漏报告不符（见 $GATE_REPORT）→ /tmp/molt-real-leak-fail.log"
+        bad "真实明文泄漏报告不符（见 ${GATE_REPORT}）→ /tmp/molt-real-leak-fail.log"
       fi
     fi
     if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -PleakProbe \
@@ -671,7 +671,7 @@ JAVA
           && grep -qE '^inScopeLeaked=[1-9][0-9]*$' "$GATE_REPORT"; then
         ok "工程范围内真实明文泄漏：gate=warn 仅告警（status=PASS_WITH_WARNINGS）"
       else
-        bad "真实明文泄漏 warn 报告不符（见 $GATE_REPORT）→ /tmp/molt-real-leak-warn.log"
+        bad "真实明文泄漏 warn 报告不符（见 ${GATE_REPORT}）→ /tmp/molt-real-leak-warn.log"
       fi
     else
       bad "真实明文泄漏 warn 档不应让构建失败 → /tmp/molt-real-leak-warn.log"
@@ -696,7 +696,7 @@ JAVA
       if grep -q '^gate=warn$' "$GATE_REPORT" && grep -q '^status=PASS_WITH_WARNINGS$' "$GATE_REPORT"; then
         ok "1.6 空清单 + leakGate=warn 只告警（gate=warn, PASS_WITH_WARNINGS）"
       else
-        bad "1.6 空清单 + leakGate=warn 报告不符（见 $GATE_REPORT）"
+        bad "1.6 空清单 + leakGate=warn 报告不符（见 ${GATE_REPORT}）"
       fi
     else
       bad "1.6 空清单 + leakGate=warn 构建失败 → /tmp/molt-1.6-gate-empty-warn.log"
