@@ -504,7 +504,7 @@ gate three states + report + evidence reuse (`leakGate`), retrace task, per-site
 
 **Control flow (class-level CFF / DEX level)**
 - **Multi-region dispatcher** — option C of D2; not done, benefit unverified.
-- **Flattening methods with try/catch** — class-level CFF still skips it. DEX-level flatten now supports common shapes (exception table preserved; handler entries; unused-exception handlers); only handler starts that are unconditional GOTO remain skipped (1 real method).
+- **Flattening methods with try/catch** — both DEX-level flatten and class-level CFF now support common shapes (exception table preserved; handler entries; unused-exception handlers); class-level support landed in 1.8.0 development with handler entries kept out of the dispatcher. Only handler starts that are unconditional GOTO remain skipped (1 real method).
 - **Payload relocation** (switch / fill-array-data) — DEX-level flatten now preserves switch instructions/payloads and fill-array-data/ArrayPayload; widening rebuilds those references. Switch case edges remain direct. Class-level CFF still skips these shapes.
 - **alias/trampoline equivalent paths** replacing dead branches (L1 against DSE) — §9.2; not done.
 - **switch key randomization + padding** — §9.2; not done.
@@ -655,7 +655,7 @@ molt column is updated to 1.7.0.
 know whether disabling a switch changes the artifact, whether it introduces a VerifyError, or whether
 it keeps working across AGP versions. Molt turns each capability into a falsifiable assertion:
 
-- the current unit/TestKit suite is 529 tests (0 failures, 16 skipped at the 2026-12-18 snapshot), plus
+- the current unit/TestKit suite is 531 tests (0 failures, 16 skipped at the 2026-12-18 snapshot), plus
   artifact assertions, device runs, the AGP matrix and real-project checks;
 - each new capability has a negative assertion: switching it off must restore the baseline, otherwise
   it is not considered delivered;
@@ -799,7 +799,7 @@ declare `keep.xml`.
 | 3 | L1 predicate → a DSE-resistant form | **Implemented, opt-in**: `predicateTier=flt` (needs 4–6 free registers; default remains `xorShare`) |
 | 4 | state → dual XOR share | **Implemented** (D2) |
 | 5 | Multi-region dispatcher | not done (option C of D2, benefit unverified) |
-| 6 | Support flattening try/catch methods | **Partially landed**: DEX-level flatten preserves exception tables and supports handler entries, including R8 handlers without `move-exception`; class-level CFF still skips try/catch |
+| 6 | Support flattening try/catch methods | **Landed**: DEX-level flatten preserves exception tables and supports handler entries, including R8 handlers without `move-exception`; class-level CFF also supports it in 1.8.0 development |
 | 7 | Payload relocation (fill-array-data / switch) | **Landed at DEX level**: switches and fill-array payloads are preserved and re-bound during register widening; switch case edges remain direct. Class-level CFF still skips these shapes |
 
 ### 9.2 Items not yet absorbed by other sections
@@ -903,7 +903,7 @@ and `tools/agp-compat.sh` reports R6 for AGP 9.1+. No silent skip or downgrade w
 - **D2 (CFF hardening tier)**: chose B — split `state` into `stateA`/`stateB`, with `stateA ^ stateB == block number`;
   each jump writes two shares, dispatch does `ILOAD/ILOAD/IXOR/TABLESWITCH`; `push` extended to SIPUSH.
   Implemented, with 13 unit tests covering semantics and shape verification. The FLT predicate was later implemented as opt-in (off by default); C (multi-region),
-  D (try/catch) not done for class-level CFF (DEX-level flatten independently supports try/catch now).
+  C (multi-region) is now implemented in class-level CFF (two dispatcher regions when there are enough blocks, unit-tested), and D (try/catch) landed in 1.8.0 development (DEX-level flatten supported it earlier).
 - **D4 (static final String)**: the original choice C (do not encrypt and record as a limitation) was overturned. Finally implemented the class-level
   ConstantValue channel (initial value becomes ciphertext + `<clinit>` restore), with an artifact gate; pitfalls documented in §6.4.
 - **D1 (string-encryption diversification)**: the R3 direction has landed per-class independent key + per-site; R4 real-project data is available

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.0 (unreleased)
+
+### Added
+
+- **`cff` now flattens `switch` and `try/catch` methods.** Switch case/default exits are
+  rewritten to trampolines that re-enter the dispatcher, so ASM relocates the payload with
+  the switch instruction. Try/catch start, end and handler labels are block boundaries;
+  exception-handler entries stay out of the dispatcher because they are entered with a
+  one-slot throwable stack, and are only accepted when no normal fall-through reaches them.
+  `fill-array-data` is not representable in the ASM tree API and remains outside this path.
+
 ## 1.7.0
 
 ### Breaking

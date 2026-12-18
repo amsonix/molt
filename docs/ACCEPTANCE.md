@@ -27,7 +27,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 
 | ID | Item | Pass condition | How | Entry point |
 |---|---|---|---|---|
-| **G1** | Unit tests | 529 tests, 0 failures (16 skipped) | **auto** | `./gradlew :plugin:test :resource-keep:test` |
+| **G1** | Unit tests | 531 tests, 0 failures (16 skipped) | **auto** | `./gradlew :plugin:test :resource-keep:test` |
 | **G2** | AGP E2E probes | 8 probes (APK/AAB transform + AAR merge) pass | **auto** | `regression.sh` (skipped by `--fast`) |
 | **G3** | app-channel artifacts | APK and AAB both build | **auto** | `regression.sh` |
 | **G4** | APK resource obfuscation | original name `color_2E79B8` gone from arsc | **auto** | `regression.sh` |
@@ -58,7 +58,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **G29** | Deobfuscation cost (CFG) | DEX basic blocks must increase with control flow on (sample 2026-12-18: 2,177→3,323, +52.6%; jadx `if (` 230→837) | **A · auto** (`regression.sh`; CI `runtime-smoke`) | `scripts/bench-control-flow.sh` |
 | **G30** | Native `.so` plaintext scan | APK/AAB emit `native-scan.txt`; URLs/key names/tokens warn at build time | **A · auto** (built into transform) | report + `regression.sh` |
 | **G31** | Build-time integrity | `integrity-report.txt` with the signing certificate SHA-256; pin with `expectedCertificateSha256` | **A · auto** (built into transform) | report + `regression.sh` |
-| **G32** | ASM CFF (1.6/1.7 P0-3) | With `-Pcff`, `CffProbe.compute` is a state machine in DEX; device log `cff=` correct, no `VerifyError`. 1.7 P0-3: deterministic method budget (`priorityClasses`/`priorityPackages` → loop-bearing → top-level → nested → generated; generated junk/fog/fogassets excluded), honest `候选`/`因上限未尝试`/skip-reason logs, local-type-conflict pre-skip and BasicVerifier fallback; final real full-feature run flattened 500 methods / 93 loop methods without R8 stack-map errors; CFF-off→on cold-start median 957→958ms, AAB +7KB, DEX +0.05%; sample `-Pcff` still 6 methods; G32 regression matches `-Pcff` against `-PcffKeep` CFG per class (3 classes improve; representative top-2 9/3→26/14) instead of trusting a mapping class name | **S · semi-auto** (sample fixture + device) | see [ROADMAP](ROADMAP.md) (1.7.0 plan and delivery status); see §1.3; retest in §6.4 |
+| **G32** | ASM CFF (1.6/1.7 P0-3) | With `-Pcff`, `CffProbe.compute` is a state machine in DEX; device log `cff=` correct, no `VerifyError`. 1.7 P0-3: deterministic method budget (`priorityClasses`/`priorityPackages` → loop-bearing → top-level → nested → generated; generated junk/fog/fogassets excluded), honest `候选`/`因上限未尝试`/skip-reason logs, local-type-conflict pre-skip and BasicVerifier fallback; final real full-feature run flattened 500 methods / 93 loop methods without R8 stack-map errors; CFF-off→on cold-start median 957→958ms, AAB +7KB, DEX +0.05%; class CFF now supports switch and try/catch (handler entries stay out of the dispatcher); sample `-Pcff` still 6 methods; G32 regression matches `-Pcff` against `-PcffKeep` CFG per class (3 classes improve; representative top-2 9/3→26/14) instead of trusting a mapping class name | **S · semi-auto** (sample fixture + device) | see [ROADMAP](ROADMAP.md) (1.7.0 plan and delivery status); see §1.3; retest in §6.4 |
 | **G33** | JVM/JAR channel (all 3 features) | Unified id `io.github.amsonix.molt` on `java-library` dispatches to `moltObfuscateJar`. CFF flattens ≥1 method; strings encrypted with `molt/jvm/StringFog.class` packed and plaintext absent from jar; class rename maps `SecretFixture`→`Xf3` (old gone, new present) with references rewritten; `java -cp <jar> com.example.molt.jvm.Main` still prints the original plaintext; published POM has zero Android deps (no bundletool/AGP); on a connected device an Android host (`jvm-consumer`, no molt applied) references the obfuscated jar and logs the decrypted plaintext | **A · auto** (`regression.sh` 3c + device section 7/7, 18 assertions incl. advanced CFF knobs) | `sample/jvm`, `sample/jvm-consumer` |
 | **G34** | Runtime name lookup keeps resources (1.6/1.7 P0-2) | Build log shows `运行时按名查找的资源 N 个（扫描 M 个 dex），已保留原名 K 条`; `getIdentifier` constants are kept (R13); AAB scans `base/dex` + `base/resources.pb`; fully-qualified `package:type/name` kept only when the package is in the table; unresolved names are logged as platform/third-party/app-owned and never blindly kept; `RuntimeLookupResourceScannerTest` covers name/type/package/caller, qualified resolution and classification; sample `lookupfull=ok` | **A · auto** | sample build log + `runtime-acceptance.sh --app` |
 | **G35** | Publish-artifact sensitive scan (1.6) | `./gradlew :plugin:verifyPublishArtifacts` passes; injecting a token that exists in the jar via `-PmoltSensitivePatterns=<word>` FAILS (exit 0/1/2 semantics) | **A · auto** | `plugin/build.gradle.kts` / `scripts/scan_publish_artifacts.py` |
@@ -193,7 +193,7 @@ cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity
 ### 1.3.1 1.6.0-specific checks (G34–G42 / R13–R15)
 
 ```bash
-# 0. Unit tests (automatic assertions for G36–G40; currently 529)
+# 0. Unit tests (automatic assertions for G36–G40; currently 531)
 ./gradlew :plugin:test
 
 # 1. Publish-artifact sensitive scan (G35): pass normally; injecting a word found in the jar must FAIL
@@ -299,7 +299,7 @@ cp sample/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app
 ./tools/agp-compat.sh
 ```
 
-Expected: the unit suite is 529 / 0; F22/F23 pass and report DEX flatten attempted and flattened
+Expected: the unit suite is 531 / 0; F22/F23 pass and report DEX flatten attempted and flattened
 methods > 0; R6 passes on the AGP 9 rows; the 24 StressProbe results match off/on; the runtime log
 has `flatprobe=ok` / `flatsem=ok`; the 18-row matrix and its R6 column pass. The strict-gate
 fail/warn/off scenarios remain G43 in §1.3.1. Real-project D18 numbers and the Compose/JNI-heavy

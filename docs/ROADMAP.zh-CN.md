@@ -74,8 +74,8 @@
 
 | 优先级 | 项 | 现状 | 规划判据 |
 |---|---|---|---|
-| P1 | class 层 CFF：try/catch | class 层仍跳过；DEX 层已支持 | 反向/回归测试；真机无 `VerifyError`/FATAL |
-| P1 | class 层 CFF：payload 重定位（switch / fill-array-data） | class 层仍跳过；DEX 层已保留并重建引用 | 同上 |
+| P1 | class 层 CFF：try/catch | ✅ 1.8.0 开发中已实现：handler 入口不进 dispatcher；531 单测 / 0 失败，sample 回归 74/0 | 真机无 `VerifyError`/FATAL |
+| P1 | class 层 CFF：payload 重定位 | ✅ switch 已实现（case/default 走 trampoline，payload 随指令重定位）；`fill-array-data` 不在 ASM tree 模型内，未覆盖 | 同上 |
 | P1 | L1 alias/trampoline 等价路径替代死分支 | L1 仍是死分支或 FLT | 反编译/符号执行成本可测；关掉回到基线 |
 | P2 | switch key 随机化 + payload padding | 未做 | DEX 确定性与真机语义一致 |
 | P2 | 覆盖率 / 体积 CI gate | 未做 | 阈值进 CI；失败不静默 |

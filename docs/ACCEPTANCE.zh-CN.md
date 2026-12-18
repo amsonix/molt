@@ -27,7 +27,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 
 | 编号 | 验收点 | 判定标准 | 方式 | 执行入口 |
 |---|---|---|---|---|
-| **G1** | 单元测试 | 529 条全绿、0 失败（16 skipped） | **自动** | `./gradlew :plugin:test :resource-keep:test` |
+| **G1** | 单元测试 | 531 条全绿、0 失败（16 skipped） | **自动** | `./gradlew :plugin:test :resource-keep:test` |
 | **G2** | AGP E2E 探针 | APK / AAB 变换 + AAR 合并 8 条全过 | **自动** | `regression.sh`（`--fast` 会跳过） |
 | **G3** | app 通道产物 | APK 与 AAB 都能构建出来 | **自动** | `regression.sh` |
 | **G4** | APK 资源名混淆 | 原资源名 `color_2E79B8` 在 arsc 里消失 | **自动** | `regression.sh` |
@@ -58,7 +58,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **G29** | 反混淆成本（CFG） | 开控制流后 DEX 基本块数必须增加（sample 2026-12-18：2,177→3,323，+52.6%；jadx `if (` 230→837） | **A 类·自动**（`regression.sh`；CI `runtime-smoke`） | `scripts/bench-control-flow.sh` |
 | **G30** | so 明文扫描 | APK/AAB 生成 `native-scan.txt`；命中 URL/key/token 时构建期 warn | **A 类·自动**（transform 内置） | 报告 + `regression.sh` |
 | **G31** | 构建期完整性 | 生成 `integrity-report.txt`，含签名证书 SHA-256；可用 `expectedCertificateSha256` 钉死 | **A 类·自动**（transform 内置） | 报告 + `regression.sh` |
-| **G32** | ASM CFF（opt-in 稳定；1.7 P0-3 预算） | 1.6 起默认 `skipLoops=false`、`maxInstructions=1000`、`maxBlocks=100`、`includeClasses` 可留空；sample 当前默认：候选 8、实平坦化 6、跳过循环 0（旧默认 `skipLoops=true` 时候选 6、实平坦化 5、跳过循环 1，CffProbe.sum）；日志区分不支持/指令超限/块超限/分析失败/其他；DEX 基本块 3,453→3,480（+27）；keep-only 基线逐类比较：3 个类 top2 同时增加（代表 9/3→26/14），不再依赖 mapping 类名选类；连续两次构建 DEX SHA-256 一致；Pixel 4 微基准：compute+clamp 2M 调用 12ms→23ms（约 1.9×），sum 200k 调用 3ms→14ms（约 4.7×）；AGP 矩阵 4/4 通过；真机 `cff=`/`cffsum=` 正确、无 `VerifyError`；1.7 P0-3：预算按 `priorityClasses`/`priorityPackages` → 含循环非生成类 → 顶层 → 嵌套 → 生成类排序（自动排除 junk/fog/fogassets），日志给出候选/因上限未尝试/跳过原因，局部类型冲突 128 个跳过并加 BasicVerifier 回退；真实 full-feature 500 方法/93 含循环无 R8 栈映射错误；CFF-off→on 冷启动中位 957→958ms、AAB +7KB、DEX +0.05% | **S 类·半自动**（sample 夹具 + 真机） | 见 [ROADMAP](ROADMAP.zh-CN.md)（1.7.0 计划与交付状态）、§1.3；复测见 §6.4 |
+| **G32** | ASM CFF（opt-in 稳定；1.7 P0-3 预算） | 1.6 起默认 `skipLoops=false`、`maxInstructions=1000`、`maxBlocks=100`、`includeClasses` 可留空；sample 当前默认：候选 8、实平坦化 6、跳过循环 0（旧默认 `skipLoops=true` 时候选 6、实平坦化 5、跳过循环 1，CffProbe.sum）；日志区分不支持/指令超限/块超限/分析失败/其他；DEX 基本块 3,453→3,480（+27）；keep-only 基线逐类比较：3 个类 top2 同时增加（代表 9/3→26/14），不再依赖 mapping 类名选类；连续两次构建 DEX SHA-256 一致；Pixel 4 微基准：compute+clamp 2M 调用 12ms→23ms（约 1.9×），sum 200k 调用 3ms→14ms（约 4.7×）；AGP 矩阵 4/4 通过；真机 `cff=`/`cffsum=` 正确、无 `VerifyError`；1.7 P0-3：预算按 `priorityClasses`/`priorityPackages` → 含循环非生成类 → 顶层 → 嵌套 → 生成类排序（自动排除 junk/fog/fogassets），日志给出候选/因上限未尝试/跳过原因，局部类型冲突 128 个跳过并加 BasicVerifier 回退；真实 full-feature 500 方法/93 含循环无 R8 栈映射错误；CFF-off→on 冷启动中位 957→958ms、AAB +7KB、DEX +0.05%；class 层 CFF 现支持 switch 与 try/catch（handler 入口不进 dispatcher） | **S 类·半自动**（sample 夹具 + 真机） | 见 [ROADMAP](ROADMAP.zh-CN.md)（1.7.0 计划与交付状态）、§1.3；复测见 §6.4 |
 | **G33** | JVM/JAR 通道（三项能力全覆盖） | `java-library` 应用统一 id `io.github.amsonix.molt` 自动分流到 `moltObfuscateJar`。CFF 平坦化 ≥1 个方法；字符串加密、`molt/jvm/StringFog.class` 打进 jar、jar 内无明文；类名改名 `SecretFixture`→`Xf3`（旧类名消失、新类名存在、引用同步改写）；`java -cp <jar> com.example.molt.jvm.Main` 仍输出原文明文；发布 POM 零 Android 依赖（无 bundletool/AGP）；连接真机时 Android 宿主（jvm-consumer，不应用 molt）引用混淆 jar 并打出解密后的明文 | **A 类·自动**（`regression.sh` 3c + 真机段 7/7，18 条断言，含进阶 CFF 参数） | `sample/jvm`、`sample/jvm-consumer` |
 | **G34** | 运行时按名查找保留（1.6/1.7 P0-2） | 构建日志出现 `运行时按名查找的资源 N 个（扫描 M 个 dex），已保留原名 K 条`；`getIdentifier` 常量名保留（真机 R13）；AAB 扫 `base/dex` + `base/resources.pb`；仅当包名在资源表中时才保留全限定 `package:type/name`；未反查名字按平台/三方/应用自有分类记入日志且不盲目保留；`RuntimeLookupResourceScannerTest` 覆盖 name/type/package/caller、全限定解析与分类；sample `lookupfull=ok` | **A 类·自动** | sample 构建日志 + `runtime-acceptance.sh --app` |
 | **G35** | 发布产物敏感扫描（1.6） | `./gradlew :plugin:verifyPublishArtifacts` 通过；`-PmoltSensitivePatterns=<jar 中存在的词>` 时 FAILED（退出码语义 0/1/2） | **A 类·自动** | `plugin/build.gradle.kts` / `scripts/scan_publish_artifacts.py` |
@@ -206,7 +206,7 @@ cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity
 ### 1.3.1 1.6.0 专项验收（G34–G42 / R13–R15）
 
 ```bash
-# 0. 单测（G36–G40 的自动断言；当前 529 条）
+# 0. 单测（G36–G40 的自动断言；当前 531 条）
 ./gradlew :plugin:test
 
 # 1. 发布产物敏感扫描（G35）：正常通过；注入一个 jar 里存在的词应 FAILED
@@ -309,7 +309,7 @@ cp sample/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app
 ./tools/agp-compat.sh
 ```
 
-期望：单测 529 / 0；F22/F23 通过且报告 DEX flatten 尝试数与成功数 > 0；R6 在 AGP 9 两行通过；
+期望：单测 531 / 0；F22/F23 通过且报告 DEX flatten 尝试数与成功数 > 0；R6 在 AGP 9 两行通过；
 24 个 StressProbe 结果 off/on 一致；运行时日志有 `flatprobe=ok` / `flatsem=ok`；18 行矩阵
 及其 R6 列通过。严格门禁的 fail/warn/off 场景仍是 §1.3.1 的 G43。真实工程 D18 数字与
 Compose/JNI-heavy 形态核查（KMP 未覆盖）是 [releases/1.7.0.zh-CN.md](releases/1.7.0.zh-CN.md)

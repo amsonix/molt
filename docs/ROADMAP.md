@@ -74,8 +74,8 @@ These were checked against RESEARCH §7.1 / §9.2 and the current source (none i
 
 | Priority | Item | Current state | Planned criterion |
 |---|---|---|---|
-| P1 | Class-layer CFF: try/catch | Class layer still skips; DEX layer supports it | Negative/regression test; no `VerifyError`/FATAL on devices |
-| P1 | Class-layer CFF: payload relocation (switch / fill-array-data) | Class layer still skips; DEX layer preserves and rebuilds references | Same |
+| P1 | Class-layer CFF: try/catch | ✅ implemented in 1.8.0 development: handler entries stay out of the dispatcher; 531 unit tests / 0 failures, sample regression 74/0 | No `VerifyError`/FATAL on devices |
+| P1 | Class-layer CFF: payload relocation | ✅ switch implemented (case/default trampolines; payload relocates with the instruction); `fill-array-data` is not representable in the ASM tree API and is not covered | Same |
 | P1 | L1 alias/trampoline equivalent paths instead of dead branches | L1 is still a dead branch or FLT | Decompilation/symbolic-execution cost measurable; off restores baseline |
 | P2 | Switch key randomization + payload padding | Not done | DEX determinism and device semantics unchanged |
 | P2 | Coverage / size CI gate | Not done | Thresholds in CI; failures are not silent |

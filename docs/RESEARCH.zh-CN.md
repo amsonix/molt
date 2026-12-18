@@ -505,8 +505,8 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 
 **控制流（class 层 CFF / DEX 层）**
 - **多 region dispatcher**——D2 的 C 项；未做、收益未验证。
-- **try/catch 方法的平坦化**——class 层 CFF 仍跳过。DEX 层 flatten 已支持常规形态（保留异常表、handler 入口、R8 省略未使用异常对象的 handler）；仅 handler 首指令为无条件 GOTO 的真实方法仍保守跳过（1 个）。
-- **payload 重定位**（switch / fill-array-data）——DEX 层 flatten 已保留 switch 指令/payload 和 fill-array-data/ArrayPayload；寄存器扩容会重建这些引用，switch 的 case 边保持直接。class 层 CFF 仍跳过这些形态。
+- **try/catch 方法的平坦化**——DEX 层 flatten 与 class 层 CFF 均已支持常规形态（保留异常表、handler 入口、R8 省略未使用异常对象的 handler）；class 层 1.8.0 开发中已实现，handler 入口不进 dispatcher。仅 handler 首指令为无条件 GOTO 的真实方法仍保守跳过（1 个）。
+- **payload 重定位**（switch / fill-array-data）——DEX 层 flatten 已保留 switch 指令/payload 和 fill-array-data/ArrayPayload；寄存器扩容会重建这些引用，switch 的 case 边保持直接。class 层 CFF 也已支持 switch（1.8.0 开发中）；`fill-array-data` 不在 ASM tree 模型内。
 - **alias/trampoline 等价路径**替代死分支（L1 抗 DSE）——§9.2；未做。
 - **switch key 随机化 + padding**——§9.2；未做。
 - **FLT 默认启用**——已实现、opt-in；需要通用寄存器压力处理（D3I 只覆盖单个 switch state 寄存器）。
@@ -646,7 +646,7 @@ molt 在 L2，且是这一层中覆盖面较广的开源实现之一。它不参
 **为什么「可验证性」是真正的差异化。** 竞品大多是黑盒：不容易知道关掉某个开关后产物是否变化、
 是否引入 VerifyError、跨 AGP 版本是否稳定。molt 把每条能力做成**可反驳的断言**：
 
-- 当前单测/TestKit 套件 **529 项**（2026-12-18 快照，0 失败、16 skipped），另有产物断言、真机、
+- 当前单测/TestKit 套件 **531 项**（2026-12-18 快照，0 失败、16 skipped），另有产物断言、真机、
   AGP 矩阵和真实工程验证；
 - 每条新能力都有反向断言：关掉必须恢复基线，否则不算交付；
 - DEX 输出确定性（SHA-256）与跨 AGP 运行让回退可见。
@@ -765,8 +765,8 @@ ConstantValue 通道与 1.7.0 的严格泄露门禁都建立在这套 class 层�
 | 3 | L1 谓词改为抗 DSE 形态 | **已实现，opt-in**：`predicateTier=flt`（需 4–6 空闲寄存器；默认仍 `xorShare`） |
 | 4 | state 改双 XOR share | **已实施**（D2） |
 | 5 | 多 region dispatcher | 未做（D2 的 C 项，收益未验证） |
-| 6 | 支持 try/catch 方法平坦化 | **部分落地**：DEX 层 flatten 保留异常表并支持 handler 入口，包括 R8 省略 `move-exception` 的 handler；class 层 CFF 仍跳过 try/catch |
-| 7 | payload 重定位（fill-array-data / switch） | **DEX 层已落地**：保留 switch/fill-array payload，扩容时重建引用；switch case 边保持直接。class 层 CFF 仍跳过 |
+| 6 | 支持 try/catch 方法平坦化 | **已落地**：DEX 层 flatten 保留异常表并支持 handler 入口，包括 R8 省略 `move-exception` 的 handler；class 层 CFF 在 1.8.0 开发中也已支持 |
+| 7 | payload 重定位（fill-array-data / switch） | **已落地**：DEX 层保留 switch/fill-array payload，扩容时重建引用；switch case 边保持直接。class 层 CFF 在 1.8.0 开发中也已支持 switch；fill-array-data 不在 ASM tree 模型内 |
 
 ### 9.2 尚未被其他章节吸收的条目
 
@@ -866,8 +866,8 @@ Caveat：FLT 已知定理可被领域性重写绕过，Z3 数据是本机单查�
 
 - **D2（CFF 加固档位）**：选 B——`state` 拆成 `stateA`/`stateB`，`stateA ^ stateB == 块号`；
   每次跳转写两条 share，dispatch 处 `ILOAD/ILOAD/IXOR/TABLESWITCH`；`push` 扩到 SIPUSH。
-  已实施，13 例单测含语义与形态验证。FLT 谓词后来已实现为 opt-in（默认关）；C（多 region）、
-  D（try/catch）在 class 层 CFF 未做（DEX 层 flatten 已独立支持 try/catch）。
+  已实施，13 例单测含语义与形态验证。FLT 谓词后来已实现为 opt-in（默认关）；C（多 region）已在 class 层实现（块数足够时拆两组 dispatch，单测覆盖），
+  D（try/catch）也已在 1.8.0 开发中支持（DEX 层 flatten 早已支持）。
 - **D4（static final String）**：原选 C（不加密并记为限制）被推翻。最终在 class 层实现
   ConstantValue 通道（初值换密文 + `<clinit>` 还原），带产物门禁；踩坑记录见 §6.4。
 - **D1（字符串加密分化）**：R3 方向已落地 per-class 独立 key + per-site；R4 真实工程数据已获得，

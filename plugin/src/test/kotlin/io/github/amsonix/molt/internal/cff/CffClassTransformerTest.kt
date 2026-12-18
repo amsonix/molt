@@ -9,12 +9,15 @@ import org.objectweb.asm.ClassWriter
 import org.objectweb.asm.Opcodes
 import org.objectweb.asm.tree.ClassNode
 import org.objectweb.asm.tree.InsnNode
+import org.objectweb.asm.tree.IntInsnNode
 import org.objectweb.asm.tree.JumpInsnNode
 import org.objectweb.asm.tree.LabelNode
 import org.objectweb.asm.tree.LdcInsnNode
 import org.objectweb.asm.tree.LineNumberNode
 import org.objectweb.asm.tree.MethodInsnNode
 import org.objectweb.asm.tree.MethodNode
+import org.objectweb.asm.tree.TableSwitchInsnNode
+import org.objectweb.asm.tree.TryCatchBlockNode
 import org.objectweb.asm.tree.VarInsnNode
 
 class CffClassTransformerTest {
@@ -107,6 +110,14 @@ class CffClassTransformerTest {
             fun define(): Class<*> = defineClass("fixture.CffFixture", bytes, 0, bytes.size)
         }
         val method = loader.define().getMethod("run", Int::class.javaPrimitiveType)
+        return method.invoke(null, arg) as Int
+    }
+
+    private fun invokeMethod(bytes: ByteArray, className: String, name: String, arg: Int): Int {
+        val loader = object : ClassLoader() {
+            fun define(): Class<*> = defineClass(className, bytes, 0, bytes.size)
+        }
+        val method = loader.define().getMethod(name, Int::class.javaPrimitiveType)
         return method.invoke(null, arg) as Int
     }
 
@@ -521,6 +532,116 @@ class CffClassTransformerTest {
         val switches = run.instructions.count { it.opcode == Opcodes.TABLESWITCH }
 
         assertEquals("块数够多时应拆成两个 region", 2, switches)
+    }
+
+    /**
+     * switch 的 payload 必须跟着 switch 指令一起重定位，case/default 出口改走
+     * trampoline，语义不变。
+     */
+    @Test
+    fun switchPayloadIsFlattenedAndPreserved() {
+        val node = ClassNode()
+        node.version = Opcodes.V17
+        node.access = Opcodes.ACC_PUBLIC
+        node.name = "fixture/SwitchFixture"
+        node.superName = "java/lang/Object"
+        val method = MethodNode(
+            Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC,
+            "run",
+            "(I)I",
+            null,
+            null,
+        )
+        val case0 = LabelNode()
+        val case1 = LabelNode()
+        val default = LabelNode()
+        method.instructions.add(VarInsnNode(Opcodes.ILOAD, 0))
+        method.instructions.add(TableSwitchInsnNode(0, 1, default, case0, case1))
+        method.instructions.add(case0)
+        method.instructions.add(IntInsnNode(Opcodes.BIPUSH, 10))
+        method.instructions.add(InsnNode(Opcodes.IRETURN))
+        method.instructions.add(case1)
+        method.instructions.add(IntInsnNode(Opcodes.BIPUSH, 20))
+        method.instructions.add(InsnNode(Opcodes.IRETURN))
+        method.instructions.add(default)
+        method.instructions.add(IntInsnNode(Opcodes.BIPUSH, 30))
+        method.instructions.add(InsnNode(Opcodes.IRETURN))
+        method.maxLocals = 1
+        method.maxStack = 1
+        node.methods.add(method)
+        val bytes = classBytesOf(node)
+
+        val result = CffClassTransformer.transform(bytes, setOf("fixture/SwitchFixture"))
+
+        assertEquals(
+            "switch 方法应被平坦化；unsupported=${result.skippedUnsupported} " +
+                "other=${result.skippedOther} stack=${result.skippedStack} " +
+                "blocks=${result.skippedTooManyBlocks}",
+            1,
+            result.methods,
+        )
+        assertEquals(0, result.skippedUnsupported)
+        assertEquals(10, invokeMethod(result.bytes, "fixture.SwitchFixture", "run", 0))
+        assertEquals(20, invokeMethod(result.bytes, "fixture.SwitchFixture", "run", 1))
+        assertEquals(30, invokeMethod(result.bytes, "fixture.SwitchFixture", "run", 7))
+    }
+
+    /**
+     * try/catch 的 start/end/handler 都是块边界；handler 入口允许栈深 1，
+     * 但块尾的状态赋值仍必须在空栈上执行。
+     */
+    @Test
+    fun tryCatchIsFlattenedAndPreserved() {
+        val node = ClassNode()
+        node.version = Opcodes.V17
+        node.access = Opcodes.ACC_PUBLIC
+        node.name = "fixture/TryCatchFixture"
+        node.superName = "java/lang/Object"
+        val method = MethodNode(
+            Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC,
+            "run",
+            "(I)I",
+            null,
+            null,
+        )
+        val start = LabelNode()
+        val end = LabelNode()
+        val handler = LabelNode()
+        val after = LabelNode()
+        method.instructions.add(start)
+        method.instructions.add(IntInsnNode(Opcodes.BIPUSH, 10))
+        method.instructions.add(VarInsnNode(Opcodes.ILOAD, 0))
+        method.instructions.add(InsnNode(Opcodes.IDIV))
+        method.instructions.add(VarInsnNode(Opcodes.ISTORE, 1))
+        method.instructions.add(JumpInsnNode(Opcodes.GOTO, after))
+        method.instructions.add(end)
+        method.instructions.add(handler)
+        method.instructions.add(VarInsnNode(Opcodes.ASTORE, 2))
+        method.instructions.add(InsnNode(Opcodes.ICONST_M1))
+        method.instructions.add(VarInsnNode(Opcodes.ISTORE, 1))
+        method.instructions.add(after)
+        method.instructions.add(VarInsnNode(Opcodes.ILOAD, 1))
+        method.instructions.add(InsnNode(Opcodes.IRETURN))
+        method.tryCatchBlocks = mutableListOf(
+            TryCatchBlockNode(start, end, handler, "java/lang/ArithmeticException"),
+        )
+        method.maxLocals = 3
+        method.maxStack = 2
+        node.methods.add(method)
+        val bytes = classBytesOf(node)
+
+        val result = CffClassTransformer.transform(bytes, setOf("fixture/TryCatchFixture"))
+
+        assertEquals(
+            "try/catch 方法应被平坦化；unsupported=${result.skippedUnsupported} " +
+                "other=${result.skippedOther} stack=${result.skippedStack} " +
+                "analysis=${result.skippedAnalysis} blocks=${result.skippedTooManyBlocks}",
+            1,
+            result.methods,
+        )
+        assertEquals(0, result.skippedUnsupported)
+        assertEquals(-1, invokeMethod(result.bytes, "fixture.TryCatchFixture", "run", 0))
+        assertEquals(5, invokeMethod(result.bytes, "fixture.TryCatchFixture", "run", 2))
     }
 
 }
