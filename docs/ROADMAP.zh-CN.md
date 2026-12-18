@@ -33,7 +33,7 @@
 | P1-3 CI/发布卫生 | F01/F06/AGP-smoke 的失败是 fixture 依赖解析的 Maven Central 429，不是插件逻辑；probe workflow 已优先使用 GCS Maven Central 镜像，并移除重复 setup-gradle。本地复跑通过；远端 CI 验证待推送。 |
 | P1-4 移除 `dexPerturb` | 实现/注入链路已删除；deprecated 的 `enabled`/`intensity` 开关保留为 no-op 并告警，列入 breaking change。 |
 
-1.8.0 只承诺下方「1.8.0 目标」中的两项；其余 P2/范围外事项仍保留在下方 roadmap 章节：不默认 per-site/per-replica、不做 3SAT 不透明常量、不新增产物通道、不做 VMP/native/RASP。
+1.8.0 的承诺目标仍是下方「1.8.0 目标」中的两项；其他可实施项已纳入「其他已纳入的规划项」，按优先级推进，但不承诺全部随 1.8.0 交付。范围外事项仍保留在下方 roadmap 章节。
 
 **已确认的规划决策**
 
@@ -43,7 +43,7 @@
 4. `skip` 永久保留为安全兜底。用 verifier 级分析替代粗守卫；类型归一化或分区 dispatcher 只有在可证明安全时才使用。
 5. 1.7.0 删除 `dexPerturb` 实现，但保留 deprecated 的 no-op DSL 形状与告警。
 6. 1.6.0 与 1.7.0 的中央仓库/Portal 发布已由 CI 完成。
-7. 1.8.0 只承诺两个目标：DEX flatten 覆盖模型、完整 L2 控制流替换；其他 backlog 不自动进入范围。
+7. 1.8.0 承诺两个目标：DEX flatten 覆盖模型、完整 L2 控制流替换；其他可实施项已纳入规划范围、按优先级排队，不承诺全部随 1.8.0 交付。
 
 **未决项**
 
@@ -52,9 +52,9 @@
 - 远端 CI 镜像修复已随 tag 工作流验证通过。
 - 规划退出标准第 6 条（版本/文档/发布记录同步）已随 2026-12-18 的 1.7.0 tag 闭合；第 1–5 条的证据在发布说明、ACCEPTANCE、DEX-FLATTEN 与 RESEARCH。
 
-## 1.8.0 目标（2026-12-18 确认）
+## 1.8.0 规划与目标（2026-12-18 确认）
 
-1.8.0 只承诺以下两个目标；其他 backlog 不自动进入版本范围。
+1.8.0 承诺以下两个目标；其他可实施项见「其他已纳入的规划项」，不自动视为 1.8.0 交付。
 
 ### 目标 1：DEX flatten 覆盖模型
 
@@ -68,7 +68,24 @@
 - 目标：补齐完整 L2 替换（含 `2addr` 算术形态），以活跃变量分析找临时寄存器，无法证明安全时保守回退。
 - 验收：单测/负对照、真机无 `VerifyError`/FATAL、启动性能门槛；不满足则回退，不强行开启。
 
-**非目标**：KMP/动态特性、PNG 无损压缩、per-replica、3SAT 等仍为未排期候选；VMP/native/RASP 等继续明确不做。
+### 其他已纳入的规划项
+
+以下项按调研 §7.1 / §9.2 与当前源码核对（均未实现）后纳入规划；优先级按风险与收益排序，不承诺全部随 1.8.0 交付。
+
+| 优先级 | 项 | 现状 | 规划判据 |
+|---|---|---|---|
+| P1 | class 层 CFF：try/catch | class 层仍跳过；DEX 层已支持 | 反向/回归测试；真机无 `VerifyError`/FATAL |
+| P1 | class 层 CFF：payload 重定位（switch / fill-array-data） | class 层仍跳过；DEX 层已保留并重建引用 | 同上 |
+| P1 | L1 alias/trampoline 等价路径替代死分支 | L1 仍是死分支或 FLT | 反编译/符号执行成本可测；关掉回到基线 |
+| P2 | switch key 随机化 + payload padding | 未做 | DEX 确定性与真机语义一致 |
+| P2 | 覆盖率 / 体积 CI gate | 未做 | 阈值进 CI；失败不静默 |
+| P2 | R8 config analyzer 反馈回路 | 未做 | keep 规则过宽时可告警/失败 |
+| P3 | 多 region dispatcher | 未做，收益未验证 | 先给出可证伪指标，再实现 |
+| 条件 | FLT 默认启用 | 已实现、opt-in | 先解决通用 4–6 寄存器分配/溢出 |
+| 低优先 | per-replica（3–10 副本） | 数据已有、未排期 | 体积收益 vs 去重损失 |
+| 低优先 | PNG 无损压缩 | 未做 | 纯体积收益，不改变像素 |
+
+**非目标**：KMP/动态特性、3SAT 不透明常量仍为未排期候选；VMP/native/RASP 等继续明确不做。调研已否决的方向（hash/单向函数谓词、白盒 T-box、全量 per-site、`d0..dN` 同体轮换、字符统计门禁）不重新立项。
 
 ## 已完成（历史 Backlog 闭环）
 

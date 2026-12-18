@@ -33,7 +33,7 @@ Discussed directions and their status (including the 1.6.0 closure, 1.7.0 delive
 | P1-3 CI/release hygiene | F01/F06/AGP-smoke failures were fixture dependency-resolution Maven Central 429s, not plugin logic; probe workflows now prefer the GCS Maven Central mirror and run without duplicate setup-gradle. Local reruns pass; remote CI verification is pending a push. |
 | P1-4 remove `dexPerturb` | Implementation/injection paths removed; deprecated `enabled`/`intensity` switches remain no-ops with a warning. Listed as a breaking change. |
 
-1.8.0 commits only to the two goals in "1.8.0 goals" below; the remaining P2/out-of-scope items stay in the lower roadmap sections: do not default per-site/per-replica, no 3SAT opaque constants, no additional artifact channels, and no VMP/native/RASP.
+1.8.0 still commits only to the two goals in "1.8.0 goals" below; the other feasible items are now planned in "Other planned items" and will be worked in priority order without promising all for 1.8.0. Out-of-scope items stay in the lower roadmap sections.
 
 **Confirmed planning decisions**
 
@@ -43,7 +43,7 @@ Discussed directions and their status (including the 1.6.0 closure, 1.7.0 delive
 4. `skip` remains the permanent safety fallback. Use verifier-level analysis to replace coarse guards; use type normalization or partitioned dispatchers only when they remain provably safe.
 5. In 1.7.0 `dexPerturb` loses its implementation but keeps deprecated, no-op DSL shapes and a warning.
 6. Initial Central/Portal publication for 1.6.0 and 1.7.0 completed via CI.
-7. 1.8.0 commits only to two goals: the DEX flatten coverage model and full L2 control-flow substitution; other backlog items are not automatically in scope.
+7. 1.8.0 commits to two goals: the DEX flatten coverage model and full L2 control-flow substitution; other feasible items are planned and prioritized without promising all for 1.8.0.
 
 **Open items**
 
@@ -52,9 +52,9 @@ Discussed directions and their status (including the 1.6.0 closure, 1.7.0 delive
 - The remote CI mirror fix passed the tag workflows.
 - Plan exit criterion 6 (version/docs/release-record sync) closed with the 1.7.0 tag on 2026-12-18; items 1–5 have evidence in the release notes, ACCEPTANCE, DEX-FLATTEN and RESEARCH.
 
-## 1.8.0 goals (confirmed 2026-12-18)
+## 1.8.0 plan and goals (confirmed 2026-12-18)
 
-1.8.0 commits only to the following two goals; other backlog items are not automatically in scope.
+1.8.0 commits to the following two goals; other feasible items are listed under "Other planned items" and are not automatically 1.8.0 deliveries.
 
 ### Goal 1: DEX flatten coverage model
 
@@ -68,7 +68,24 @@ Discussed directions and their status (including the 1.6.0 closure, 1.7.0 delive
 - Goal: complete full L2 substitution (including `2addr` arithmetic forms), using liveness analysis to find a scratch register and falling back conservatively when safety cannot be proven.
 - Acceptance: unit/negative tests, no `VerifyError`/FATAL on real devices, and the startup-performance threshold; fall back rather than force it on.
 
-**Non-goals**: KMP/dynamic features, PNG lossless compression, per-replica and 3SAT remain unscheduled candidates; VMP/native/RASP remain explicitly out of scope.
+### Other planned items
+
+These were checked against RESEARCH §7.1 / §9.2 and the current source (none implemented yet) and are now planned; priority orders risk vs value, and not all are promised for 1.8.0.
+
+| Priority | Item | Current state | Planned criterion |
+|---|---|---|---|
+| P1 | Class-layer CFF: try/catch | Class layer still skips; DEX layer supports it | Negative/regression test; no `VerifyError`/FATAL on devices |
+| P1 | Class-layer CFF: payload relocation (switch / fill-array-data) | Class layer still skips; DEX layer preserves and rebuilds references | Same |
+| P1 | L1 alias/trampoline equivalent paths instead of dead branches | L1 is still a dead branch or FLT | Decompilation/symbolic-execution cost measurable; off restores baseline |
+| P2 | Switch key randomization + payload padding | Not done | DEX determinism and device semantics unchanged |
+| P2 | Coverage / size CI gate | Not done | Thresholds in CI; failures are not silent |
+| P2 | R8 config-analyzer feedback loop | Not done | Over-broad keep rules warn/fail |
+| P3 | Multi-region dispatcher | Not done; benefit unverified | Define a falsifiable metric first |
+| Conditional | FLT on by default | Implemented, opt-in | Solve general 4–6 register allocation/spill first |
+| Low priority | per-replica (3–10 copies) | Data available, unscheduled | Size gain vs dedup loss |
+| Low priority | PNG lossless compression | Not done | Pure size gain, pixels unchanged |
+
+**Non-goals**: KMP/dynamic features and 3SAT opaque constants remain unscheduled candidates; VMP/native/RASP remain explicitly out of scope. Directions already rejected by research (hash/one-way predicates, white-box T-box, full per-site, `d0..dN` rotation, character statistics as a gate) are not reopened.
 
 ## Done (closed backlog items)
 
