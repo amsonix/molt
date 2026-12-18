@@ -62,6 +62,13 @@
 - 已完成第一步：`scripts/flatten_report.py` 聚合失败语料并校验 `成功 + 跳过 + 失败 == 尝试`（D18 快照 282,703 = 91,579 + 181,329 + 9,795）。
 - 目标：在语料上实现精确类型/常量模型，按桶提升可证明安全的覆盖；不重复无收益的寄存器启发式。
 - 验收：每个新增支持形态有反向/回归测试；full-feature 成功数提升且跳过分类可解释；全类 ART verify、冷启动退化 ≤5%；默认仍 opt-in。
+- 进展（未验收）：已实现“扩容插入点位于窄编码空间之上”（低位平移会推出 v15 时，从窄编码最高操作数 + 1
+  起向上搜索安全插入点，上限为参数区起点），用来回收 invalid-register 失败；已加反向测试
+  （窄编码落在参数区时仍失败回退），正向路径也由完整类型验证器覆盖。精确类型/常量模型尚未实现，覆盖数与全类 ART verify
+  仍待在 full-feature 语料与真机上复验。sample release（`-PflattenDsl`，AGP 8.0.2）
+  构建通过：46 次尝试 / 20 成功 / 分区 6。该 APK 已在 Pixel 4（API 33）上安装启动，
+  全部 acceptance/stress 探针输出正确，`cmd package compile -m verify -f` 返回 Success，
+  无 FATAL/VerifyError。
 
 ### 目标 2：完整 L2 控制流替换
 

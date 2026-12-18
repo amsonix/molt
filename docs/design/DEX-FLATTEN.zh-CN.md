@@ -87,7 +87,10 @@ DEX method
   空闲的寄存器，排除方法参数和 live 宽值的高半。没有空闲寄存器时尝试扩 2 个；switch-only 降级
   路径单独使用扩 5 个的形式。
 - 只有能重建所有受影响指令与异常/debug 记录时，`DexRegisterRemapper` 才平移寄存器。
-  做不到就跳过该方法（`invalid-register`），不做半扩容。
+  做不到就跳过该方法（`invalid-register`），不做半扩容。扩容点默认在最低位；若低位平移会把
+  4 位编码的操作数（12x/11n/22c/22t/35c/45cc）推出 v15，则从「全部窄编码操作数的最高寄存器 + 1」
+  起向上搜索第一个安全插入点（不超过参数区起点），使这些操作数的编号保持不变。插入点不得
+  切开 register range 或宽值的两半，否则继续向上找；直到参数区起点仍无安全点时按失败回退。
 - 地址与行号保留。line number、local 等 debug item 随寄存器平移一起复制；dispatcher 指令不会
   继承任意源码行。dexlib2 自动加宽会替换分支指令对象，因此分支位置用 `MethodLocation` 追踪。
 - D3I 在没有空闲寄存器时，可用活跃性已死的 `INTEGER` 寄存器作 switch dispatcher 的唯一 state：
@@ -108,6 +111,32 @@ DEX method
 `single-block` 等不适用形态记为 skip，不是方法失败；只有真正的改写错误才记为失败。
 给定 seed 与输入时，候选选择是确定性的。
 
+### 2.5 精确类型/常量模型（设计，未实现）
+
+当前的逐指令比较复用了 dexlib2 的推断，它在三处比 ART 粗：
+
+1. 32 位 float 字段/数组读取被推断为 INTEGER；
+2. 合并会丢失引用类型（`REFERENCE` 不带描述符）；
+3. 常量精度没有建模（ART 区分精确常量与普通 INTEGER）。
+
+拟议的分析（仍然只做 fail-closed 准入）：
+
+- 在方法 CFG 上做一次前向数据流，状态是每个寄存器的族位集
+  `{int, float, wide-lo, wide-hi, ref}`，引用另带可能的类型集合；
+- 传输函数用指令自身的引用信息修正推断：`iget`/`sget` 按字段描述符、`aget` 按数组元素类型、
+  `move-result` 按匹配 `invoke` 的返回类型；float 存储读取记为 float 而不是 int；
+- 合并取并集；任何读取处族位集大于 1、或引用公共父类无法解析时拒绝；
+- 只有该分析在所有读取处都给出单一族、并且全类 ART verify 通过时，才允许放宽现有保守守卫。
+
+未决问题：ART 精确常量对 float/wide 使用的影响；未初始化引用与异常边的交互；
+类层次缺失时的保守边界；以及如何用 sample 与 full-feature 语料证明收益。
+
+实现状态（2026-12-18）：`DexFamilyAnalysis` 已实现族位集传播、float 存储读取修正，以及
+引用描述符集合 + `invoke-*` 接收者的可赋值性检查（数组、接口、无法解析的类保守不报）。
+接收者检查**已接入**类型验证：候选方法里合并后的接收者若可证明不属于被调用类，整方法跳过
+（新原因 `reference-receiver`）；sample 覆盖计数不变，Pixel 4 全类 ART verify 通过。
+基于族位集的保守守卫**放宽**仍未接入：门禁仍需 full-feature 语料证据。
+
 ## 3. 改写与支持的形态
 
 ### 3.1 字节码形态
@@ -119,7 +148,7 @@ DEX method
 | try/catch、try/finally | 保留异常表；handler 是额外入口块，handler 内分支先设置 state 再进 dispatcher。R8 可能省略未使用的 `move-exception`，这类 handler 支持；handler 首指令为无条件 GOTO 时保守跳过 |
 | `monitor-enter` / `monitor-exit` | 按普通可抛错指令处理；保留的异常表维持正常退出与异常释放路径 |
 | packed/sparse `switch` | 保留指令与 payload；case 边仍是直接边（弱于 state 派发）。case 目标是 GOTO 时跳过，因为该块现在需要先设置 state。寄存器扩容会重建 selector、payload 目标与 switch→payload 引用 |
-| switch-only 方法 | 只有 switch、没有其他分支的方法降级为 `move/from16` + `const` + `if-eq` 链，扩 5 个寄存器后走正常 dispatcher/verifier；该路径块预算 64，普通方法为 24 |
+| switch-only 方法 | 只有 switch、没有其他分支的方法降级为 `move/from16` + `const` + `if-eq` 链，扩 5 个寄存器后走正常 dispatcher/verifier；该路径块预算 64，普通方法为 24。扩容同样优先低位；窄编码越界时在不超过 v14 的插入点扩容（`if-eq` 是 22t，selector/key 只能用 v0–v15） |
 | `fill-array-data` | 保留指令与 `ArrayPayload`，作为直线指令处理；多指令共享的 payload 在寄存器扩容时重新绑定 |
 | 构造器与 `<clinit>` | 不处理；未初始化的 `this`/静态状态不值得冒险 |
 
@@ -193,13 +222,25 @@ D3I 83,321 → D3M 91,579。D1/D2 历史见 §7；不支持或不安全的形态
 
 ## 5. 验证
 
-- **单测/TestKit：** 当前 **531 项，0 失败，16 skipped**（2026-12-18）。覆盖类型 verifier 的
+- **单测/TestKit：** 当前 **543 项，0 失败，16 skipped**（2026-12-18）。覆盖类型 verifier 的
   merge 测试、ART merge-table 安装、寄存器扩容格式、dispatcher 标签与行号、try/catch/monitor/
   switch/fill-array 形态、生成类排除、跳过原因计数、字节/指令/寄存器上限回归，以及 stress 夹具
   驱动。门禁见 [ACCEPTANCE](../ACCEPTANCE.zh-CN.md)。
 - **覆盖失败语料：** `scripts/flatten_report.py` 从构建日志聚合 `DEX flatten 尝试/成功/跳过/失败` 各桶，并校验 `成功 + 跳过 + 失败 == 尝试`。2026-12-18 对 D18 日志：282,703 尝试 / 91,579 成功；跳过 181,329（single-block 164,170、read-conflict 5,410、no-dispatch-target 4,698、constant-precision 2,283、family-mix 1,848…）；失败 9,795（invalid-register 5,774 = v16 4,307 + v17 1,467、too-many-blocks 4,021）。脚本自带 `--self-test`。
 - **语义 stress 夹具：** `StressProbe` 的 24 个标签必须在关闭/开启时一致；第二台设备与
   16KB 页模拟器也参与验证。它补充而不是替代真实工程。
+- **sample release 集成：** 2026-12-18 用 `-PflattenDsl`（AGP 8.0.2）构建
+  `assembleGoogleRelease`：46 次尝试 / 20 成功 / 分区 6；跳过 no-dispatch-target 2、
+  single-block 21、too-large 1、constant-precision 1；失败 too-many-blocks 1。APK 正常产出，
+  未上真机。
+- **Pixel 4 真机（2026-12-18，API 33）：** 上述 sample release（全部 opt-in 功能开启）安装并
+  启动正常；`molt-acceptance` 探针（`flatprobe=ok`、`flatsem=ok`、`cff*`、`lookup=ok`、
+  `const=ok` 等）与 `molt-stress` 压力夹具（try/catch、switch、wide、引用、循环、
+  fill-array）全部输出正确；`cmd package compile -m verify -f` 返回 Success，logcat 无
+  FATAL/VerifyError。`shape=false` 来自 sample 的代码形态探针，其 `@Marker` 运行时注解值
+  未出现在 dex 中（推断为 R8 优化移除），与 DEX flatten / CFF 无关。
+- **Pixel 4 语义差分（2026-12-18）：** `scripts/flatten-stress.sh` 对同一 sample 的
+  flatten 关/开 APK 各跑一次 StressProbe：24 条结果完全一致（排序后 SHA-256 相同）。
 - **真实工程与 ART：** 在 D2R/D3M 各检查点，full-feature APK/AAB 在可用时安装到 Pixel 4
   （Android 13/API 33）、OnePlus（Android 16/API 36）和 API 37.1/16KB 页模拟器上验证；
   D18 的最终验证在 Pixel 4，全类 ART 验证与冷启动通过，无 FATAL/VerifyError/ANR。

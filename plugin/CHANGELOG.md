@@ -4,6 +4,36 @@
 
 ### Added
 
+- **DEX flatten widening can insert above the 4-bit register space.** When the bottom
+  shift would push a `12x`/`11n`/`22c`/`22t`/`35c`/`45cc` operand past v15, the flattener
+  searches upward from the highest narrow operand for a safe insertion point (bounded by
+  the parameter start) and verifies the candidate against a per-register mapping instead
+  of one offset. Register ranges and wide halves may not be split. The switch-only
+  lowering uses the same search, capped at temp base v14 because its `if-eq` chain is
+  `22t`. Sample release on a Pixel 4 (API 33): every acceptance/stress probe passed,
+  `cmd package compile -m verify -f` succeeded, and logcat had no FATAL/VerifyError.
+- **L2 arithmetic replacement covers every `/2addr` arithmetic form** (each has an
+  equivalent 23x encoding) and splits `add-int`/`sub-int` whose destination is also the
+  first source by reusing a liveness-dead scratch register. The new
+  `DexRegisterLiveness` analysis is conservative: it marks a wide value's high half and
+  exception-handler reads live, so it can only miss a scratch opportunity, never reuse a
+  live register.
+- **CFF reference-conflict guard.** CFF tracks which concrete reference types can be
+  stored into each local slot through the ASM source graph and skips flattening when one
+  slot may hold different reference types; this is the shape behind the device
+  `VerifyError` that kept try/catch flattening disabled.
+- **`DexFamilyAnalysis` (foundation, not wired into admission).** A family-level forward
+  analysis that corrects dexlib2's INTEGER inference for float field/array reads and
+  propagates the correction through moves, `move-result` and merges. It also tracks the
+  concrete reference descriptors reaching each register and flags an `invoke-*` receiver
+  when a merged type is provably not assignable to the invoked class. Relaxing a
+  conservative guard with it still requires all-class ART verification.
+- **Reference-receiver admission check.** The type verifier analyzes the flattened
+  candidate with `DexFamilyAnalysis` and skips it (new `reference-receiver` reason) when a
+  merged reference receiver is provably not assignable to the invoked class. This is the
+  `Object`-passed-as-`HashMap` VerifyError class that dexlib2 cannot see once a merge drops
+  the descriptor. Sample flatten counts are unchanged; the rebuilt sample still passes
+  Pixel 4 all-class ART verification.
 - **Line-coverage gate**: `:plugin:jacocoTestCoverageVerification` enforces a 55% line floor
   (measured 57.63% on 2026-12-18) and runs in `regression.sh` next to the unit tests.
   `:plugin:jacocoTestReport` writes the XML/HTML report.

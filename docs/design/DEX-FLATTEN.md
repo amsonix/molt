@@ -104,7 +104,11 @@ the verifier is not allowed to guess for unresolvable classes.
   lowering uses its own five-register form.
 - `DexRegisterRemapper` shifts registers only when it can rebuild every affected instruction and
   exception/debug record. If it cannot, the method is skipped (`invalid-register`) rather than
-  partially widened.
+  partially widened. Widening inserts at the bottom by default; when that would push a 4-bit
+  operand (12x/11n/22c/22t/35c/45cc) above v15, it searches upward from one past the highest
+  narrow operand for the first safe insertion point (at most the parameter start), leaving those
+  operands unchanged. An insertion point may not split a register range or a wide value; the
+  search continues past such points and fails closed if none is safe.
 - Addresses and line numbers are preserved. Debug items (line numbers, locals) are copied with
   register shifts; dispatcher instructions do not inherit arbitrary source lines. GOTO/conditional
   branch locations are tracked by `MethodLocation` because dexlib2 may widen branch instructions
@@ -127,6 +131,39 @@ No exception path is allowed to leave a method half-rewritten. The main reason f
 `single-block` and similar non-applicable shapes are skips, not method failures. Only actual
 rewrite errors count as failures. Candidate selection is deterministic for a given seed/input.
 
+### 2.5 Precise type/constant model (design, not implemented)
+
+The per-instruction comparison reuses dexlib2's inference, which is coarser than ART in
+three places:
+
+1. 32-bit float field/array reads are inferred as INTEGER;
+2. merges lose reference types (`REFERENCE` carries no descriptor);
+3. constant precision is not modelled (ART distinguishes exact constants from INTEGER).
+
+Proposed analysis (admission stays fail-closed):
+
+- a forward dataflow over the method CFG whose state is a family bitset per register
+  (`{int, float, wide-lo, wide-hi, ref}`) plus a possible-type set for references;
+- transfer functions correct the inference from the instruction's own reference data:
+  `iget`/`sget` from the field descriptor, `aget` from the array element type,
+  `move-result` from the matching `invoke` return type; float-storage reads count as float;
+- merges union the state; any read whose family bitset has more than one bit, or whose
+  reference common superclass cannot be resolved, rejects the method;
+- the existing conservative guards may only be relaxed when this analysis yields a single
+  family at every read **and** all-class ART verification passes.
+
+Open questions: how ART's exact constants affect float/wide uses; uninitialized references
+and exception edges; the conservative boundary when the class hierarchy is incomplete; and
+how to prove the gain on the sample and full-feature corpora.
+
+Implementation status (2026-12-18): `DexFamilyAnalysis` implements family-bitset propagation,
+the float-storage read correction, and reference-descriptor sets with an assignability check
+for `invoke-*` receivers (arrays, interfaces and unresolvable classes stay conservative). The
+receiver check **is wired into verification**: a candidate whose merged receiver is provably
+not the invoked class is skipped (new `reference-receiver` reason); sample counts are unchanged
+and Pixel 4 all-class ART verification passes. Relaxing a conservative guard based on the
+family bitsets is **still not wired**: that needs full-feature corpus evidence.
+
 ## 3. Rewriting and supported shapes
 
 ### 3.1 Bytecode shapes
@@ -138,7 +175,7 @@ rewrite errors count as failures. Candidate selection is deterministic for a giv
 | try/catch, try/finally | Exception table preserved; handlers are extra entry blocks; handler branches set state before entering the dispatcher. R8 may omit an unused `move-exception`; those handlers are supported. A handler starting with an unconditional GOTO is conservatively skipped |
 | `monitor-enter` / `monitor-exit` | Treated as ordinary potentially-throwing instructions; the preserved exception table keeps normal exit and exceptional release paths |
 | packed/sparse `switch` | Instruction and payload are preserved; case edges stay direct (weaker than state dispatch). A case target that is a GOTO is skipped because that block now requires state assignment first. Register widening rebuilds selector, payload targets and switch-to-payload references |
-| switch-only methods | Methods with a switch and no other branch are lowered to `move/from16` + `const` + `if-eq` chain using five extra registers, then flattened through the normal dispatcher/verifier; this path has a 64-block budget while normal methods use 24 |
+| switch-only methods | Methods with a switch and no other branch are lowered to `move/from16` + `const` + `if-eq` chain using five extra registers, then flattened through the normal dispatcher/verifier; this path has a 64-block budget while normal methods use 24. Widening prefers the bottom as usual; when a narrow encoding would overflow, it inserts at a point no higher than v14 (the `if-eq` chain is 22t, so selector/key must stay in v0-v15) |
 | `fill-array-data` | Instruction and `ArrayPayload` are preserved as straight-line code; multi-use payloads are re-bound when registers widen |
 | Constructors and `<clinit>` | Not flattened; uninitialized `this`/static state is not worth the risk |
 
@@ -223,7 +260,7 @@ counted as delivered capability.
 
 ## 5. Validation
 
-- **Unit/TestKit:** the current suite is **531 tests, 0 failures, 16 skipped** (2026-12-18). It
+- **Unit/TestKit:** the current suite is **543 tests, 0 failures, 16 skipped** (2026-12-18). It
   includes type-verifier merge tests, ART merge-table installation, register-widening formats,
   dispatcher-label and line-number tests, try/catch/monitor/switch/fill-array cases, generated
   class exclusions, skip-reason counters, byte/instruction/register-limit regression checks, and
@@ -231,6 +268,19 @@ counted as delivered capability.
 - **Coverage failure corpus:** `scripts/flatten_report.py` aggregates the `DEX flatten attempted/success/skipped/failed` buckets from build logs and checks `success + skipped + failed == attempted`. The 2026-12-18 D18 snapshot: 282,703 attempted / 91,579 success; skipped 181,329 (single-block 164,170, read-conflict 5,410, no-dispatch-target 4,698, constant-precision 2,283, family-mix 1,848, ...); failed 9,795 (invalid-register 5,774 = v16 4,307 + v17 1,467, too-many-blocks 4,021). The script has a `--self-test`.
 - **Semantic stress fixture:** 24 labels in `StressProbe` must agree off/on; a second device and a
   16KB-page emulator were used. This complements, not replaces, the real project.
+- **Sample release integration:** on 2026-12-18 `assembleGoogleRelease` with `-PflattenDsl`
+  (AGP 8.0.2) reported 46 attempts / 20 success / 6 partitioned; skipped no-dispatch-target 2,
+  single-block 21, too-large 1, constant-precision 1; failed too-many-blocks 1. The APK was
+  produced normally; no device run.
+- **Pixel 4 device (2026-12-18, API 33):** that sample release (all opt-in features on)
+  installed and started normally; every `molt-acceptance` probe (`flatprobe=ok`, `flatsem=ok`,
+  `cff*`, `lookup=ok`, `const=ok`, ...) and `molt-stress` fixture (try/catch, switch, wide
+  values, references, loops, fill-array) produced the expected values; `cmd package compile
+  -m verify -f` returned Success and logcat had no FATAL/VerifyError. `shape=false` comes from
+  the sample's code-shape probe: its `@Marker` runtime annotation value is absent from the
+  dex (most likely removed by R8), unrelated to DEX flatten / CFF.
+- **Pixel 4 semantic diff (2026-12-18):** `scripts/flatten-stress.sh` ran StressProbe on the
+  same sample with flatten off and on: all 24 results matched (identical sorted SHA-256).
 - **Real project and ART:** across the D2R/D3M milestones, full-feature APK/AAB builds were
   installed on Pixel 4 (Android 13/API 33), OnePlus (Android 16/API 36) and an API 37.1/16KB-page
   emulator as available; D18's final verification was on Pixel 4, with all-class ART verification
