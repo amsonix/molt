@@ -8,8 +8,10 @@ import org.jf.dexlib2.builder.instruction.BuilderInstruction12x
 import org.jf.dexlib2.builder.instruction.BuilderInstruction11n
 import org.jf.dexlib2.builder.instruction.BuilderInstruction21t
 import org.jf.dexlib2.builder.instruction.BuilderInstruction21s
+import org.jf.dexlib2.builder.instruction.BuilderInstruction3rc
 import org.jf.dexlib2.builder.instruction.BuilderInstruction21c
 import org.jf.dexlib2.immutable.reference.ImmutableStringReference
+import org.jf.dexlib2.immutable.reference.ImmutableMethodReference
 import org.jf.dexlib2.builder.instruction.BuilderInstruction23x
 import org.jf.dexlib2.iface.ClassDef
 import org.jf.dexlib2.iface.Method
@@ -346,5 +348,62 @@ class DexControlFlowTest {
         assertTrue("应插入 FLT 站点", outcome.l1Sites > 0)
         assertEquals("死寄存器够用时不应扩容", 12, rewritten.implementation!!.registerCount)
         assertTrue("应出现 FLT 的 int-to-long", opcodes(rewritten).contains(Opcode.INT_TO_LONG))
+        val ops = opcodes(rewritten)
+        assertTrue(
+            "FLT 序列必须保持原顺序（int-to-long 在 if-eqz 之前）",
+            ops.indexOf(Opcode.INT_TO_LONG) < ops.indexOf(Opcode.IF_EQZ),
+        )
+    }
+
+    /** 临时寄存器不能超出方法的寄存器总数（格式只限 v15，方法可能更小）。 */
+    @Test
+    fun fltScratchStaysInsideTheRegisterFile() {
+        val builder = MethodImplementationBuilder(12)
+        builder.addInstruction(BuilderInstruction11n(Opcode.CONST_4, 0, 1))
+        builder.addInstruction(
+            BuilderInstruction3rc(
+                Opcode.INVOKE_STATIC_RANGE,
+                1,
+                9,
+                ImmutableMethodReference("Lfixture/Flow;", "use", List(9) { "I" }, "V"),
+            ),
+        )
+        builder.addInstruction(BuilderInstruction11n(Opcode.CONST_4, 10, 1))
+        builder.addInstruction(BuilderInstruction10x(Opcode.RETURN_VOID))
+        val method = ImmutableMethod(
+            "Lfixture/Flow;",
+            "run",
+            listOf(ImmutableMethodParameter("I", null, null)),
+            "V",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            builder.methodImplementation,
+        )
+        val flt = DexControlFlowConfig(seed = 7, intensity = "full", predicateTier = "flt")
+
+        val rewritten = DexControlFlow.rewriteClass(classOf(method), flt).classDef.directMethods.single()
+
+        val registerCount = rewritten.implementation!!.registerCount
+        val operands = rewritten.implementation!!.instructions.flatMap { instruction ->
+            when (instruction) {
+                is org.jf.dexlib2.iface.instruction.FiveRegisterInstruction -> intArrayOf(
+                    instruction.registerC, instruction.registerD, instruction.registerE,
+                    instruction.registerF, instruction.registerG,
+                ).take(instruction.registerCount).toList()
+                is org.jf.dexlib2.iface.instruction.RegisterRangeInstruction ->
+                    (instruction.startRegister until instruction.startRegister + instruction.registerCount).toList()
+                is org.jf.dexlib2.iface.instruction.ThreeRegisterInstruction ->
+                    listOf(instruction.registerA, instruction.registerB, instruction.registerC)
+                is org.jf.dexlib2.iface.instruction.TwoRegisterInstruction ->
+                    listOf(instruction.registerA, instruction.registerB)
+                is org.jf.dexlib2.iface.instruction.OneRegisterInstruction -> listOf(instruction.registerA)
+                else -> emptyList()
+            }
+        }
+        assertTrue(
+            "all register operands must be inside registers=$registerCount, got ${operands.filter { it >= registerCount }}",
+            operands.all { it < registerCount },
+        )
     }
 }

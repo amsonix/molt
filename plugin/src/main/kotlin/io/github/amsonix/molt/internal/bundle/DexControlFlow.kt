@@ -441,7 +441,9 @@ internal object DexControlFlow {
             val live = mmi.newLabelForIndex(index)
             val prime = FltPredicate.PRIMES[random.nextInt(FltPredicate.PRIMES.size)]
             val seq = FltPredicate.build(baseRegister, scratch, prime, live) ?: break
-            seq.forEach { mmi.addInstruction(index, it) }
+            // 顺序插入：每次都插在 index 会把后一条放到前面，整个 FLT 序列会反序，
+            // 真机上表现为 if-eqz 读到尚未定义的寄存器（Flze2.qr0）。
+            seq.forEachIndexed { offset, fltInstruction -> mmi.addInstruction(index + offset, fltInstruction) }
             shift += seq.size
             inserted++
             index += seq.size + 1
@@ -459,14 +461,17 @@ internal object DexControlFlow {
         baseRegister: Int,
         anchor: Instruction,
     ): IntArray? {
-        val live = liveness?.liveOut(index) ?: return null
+        val analysis = liveness ?: return null
+        val live = analysis.liveOut(index) ?: return null
+        val registerCount = analysis.registerCount
         val excluded = registerOperands(anchor).toMutableSet()
         excluded += baseRegister
         val scratch = IntArray(FltPredicate.REGISTERS_NEEDED)
         var next = 0
         repeat(4) {
             var pair = -1
-            for (candidate in 0..13) {
+            // 12x only addresses v0-v15, and a pair must fit inside the register file.
+            for (candidate in 0..minOf(13, registerCount - 2)) {
                 if (candidate in excluded || candidate + 1 in excluded) continue
                 if (live[candidate] || live[candidate + 1]) continue
                 pair = candidate
@@ -478,7 +483,7 @@ internal object DexControlFlow {
             excluded += pair
             excluded += pair + 1
         }
-        for (candidate in 0..15) {
+        for (candidate in 0..minOf(15, registerCount - 1)) {
             if (candidate in excluded || live[candidate]) continue
             scratch[next] = candidate
             return scratch
