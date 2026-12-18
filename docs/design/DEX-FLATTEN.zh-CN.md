@@ -93,7 +93,7 @@ DEX method
 - D3I 在没有空闲寄存器时，可用活跃性已死的 `INTEGER` 寄存器作 switch dispatcher 的唯一 state：
   它必须在参数范围外、读写类型都只有 INTEGER，并且在所有被改写分支点都非 live-out；之后仍需
   完整类型验证。if 链的第二个寄存器不会用这种方式取得。
-- state 编号是按配置 seed 与方法身份生成的块编号排列（Fisher-Yates）。switch selector 为 int；
+- state 编号是按配置 seed 与方法身份生成、互不相同的随机 15 位 key（可存入 `const/16`），不再是 0..n-1 的排列。switch selector 为 int；
   其他临时寄存器由 verifier 选择。
 
 ### 2.4 Fail-closed 规则与原因码
@@ -140,7 +140,7 @@ DEX method
 5. **本层之外**：保留原控制流的方法。
 
 D2L 引入了分区回退。D3F 按 payload code-unit 成本选择 packed 或 sparse switch；同一组内如果
-switch 候选被拒绝，则用 if 链重试。state 编号采用 method seed 排列，扩容后重新绑定标签。
+switch 候选被拒绝，则用 if 链重试。state 编号采用 method seed 生成的随机 key，扩容后重新绑定标签。
 
 当前安全口径在数量上由较弱的分区形态主导：D18 的 91,579 个成功方法中，45,907 个（50.1%）
 使用分区派发，45,672 个使用共享 dispatcher。报告覆盖时必须同时给出这两个数字，不能合并成

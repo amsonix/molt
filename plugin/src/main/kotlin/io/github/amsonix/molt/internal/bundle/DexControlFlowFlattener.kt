@@ -477,9 +477,10 @@ internal object DexControlFlowFlattener {
     }
 
     /**
-     * Deterministic, method-specific state encoding. It is a permutation of block ids, so no
-     * new values are introduced and packed/sparse payload size stays unchanged; a decompiler
-     * can no longer read the original block order directly from state constants.
+     * Deterministic, method-specific state encoding: distinct random 15-bit keys (they must fit
+     * `const/16`). Keys are no longer a permutation of `0 until blockCount`, so a decompiler
+     * cannot infer the block count from the largest state constant or map states back to the
+     * original block order. The dispatcher therefore usually becomes a sparse switch.
      */
     private fun stateEncodingSeedFor(method: Method, seed: Int): Int {
         var result = seed
@@ -493,21 +494,20 @@ internal object DexControlFlowFlattener {
         return result
     }
 
-    /**
-     * Seeded Fisher-Yates permutation of `0 until blockCount`. Kept internal so the unit tests
-     * can assert determinism/bijection without relying on a particular method layout.
-     */
+    /** Seeded distinct keys in `0 until 0x8000`. Internal so tests can assert determinism. */
     internal fun stateValuesFor(blockCount: Int, seed: Int): IntArray {
-        val values = IntArray(blockCount) { it }
         val random = java.util.Random(seed.toLong())
-        for (i in blockCount - 1 downTo 1) {
-            val j = random.nextInt(i + 1)
-            val tmp = values[i]
-            values[i] = values[j]
-            values[j] = tmp
+        val used = HashSet<Int>(blockCount * 2)
+        return IntArray(blockCount) {
+            var value = random.nextInt(STATE_KEY_SPACE)
+            // Linear probe keeps the result deterministic and collision-free.
+            while (!used.add(value)) value = (value + 1) and (STATE_KEY_SPACE - 1)
+            value
         }
-        return values
     }
+
+    /** Keys stay below 0x8000 so every state fits a `const/16` instruction. */
+    private const val STATE_KEY_SPACE = 0x8000
 
     /**
      * Switch is the primary dispatcher. If the type verifier rejects only the switch-shaped
@@ -781,12 +781,14 @@ internal object DexControlFlowFlattener {
                 }
             }
         } else {
-            groupTargets.forEach { targets ->
+            groupTargets.forEachIndexed { groupIndex, targets ->
                 // 先按插入 switch 后的最终布局计算 payload 对齐；switch 3 code units，
                 // 默认路径 1，随后是每个目标的临时 goto。
                 val startAddress = mmi.instructions.sumOf { it.codeUnits }
                 val groupStartIndex = mmi.instructions.size
-                val basePayloadAddress = startAddress + 3 + 1 + targets.size
+                // Padding 让每个 group 的 payload 偏移不固定；它不改变语义，只改变布局。
+                val padding = ((stateEncodingSeed ushr (8 + groupIndex * 2)) and 0x7FFFFFFF) % 3
+                val basePayloadAddress = startAddress + 3 + 1 + targets.size + padding
                 val defaultPlaceholder = BuilderInstruction10x(Opcode.NOP)
                 mmi.addInstruction(defaultPlaceholder)
                 val defaultLabel = mmi.newLabelForIndex(defaultPlaceholder.location.index)
@@ -798,6 +800,7 @@ internal object DexControlFlowFlattener {
                     targetGotos += id to goto.location
                     targetLabels += id to mmi.newLabelForIndex(goto.location.index)
                 }
+                repeat(padding) { mmi.addInstruction(BuilderInstruction10x(Opcode.NOP)) }
                 if (basePayloadAddress % 2 != 0) {
                     mmi.addInstruction(BuilderInstruction10x(Opcode.NOP))
                 }

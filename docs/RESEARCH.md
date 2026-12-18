@@ -807,7 +807,7 @@ declare `keep.xml`.
 - **alias/trampoline paths**: DexCfgObfuscator replaces dead branches with "reachable equivalent alias/trampoline paths";
   molt's L1 now uses an alias path in 1.8.0 development (both paths write the same value). Benefit still unverified.
 - **switch key randomization + padding**: DexCfgObfuscator encodes switch keys with 32-bit random values and adds padding;
-  molt now preserves switch instructions/payloads but does not yet randomize keys or pad payloads.
+  molt implements this in 1.8.0 development: state keys are distinct random 15-bit values (the `const/16` bound) with deterministic NOP padding before the payload.
 - **3SAT opaque constants** (Moser 2007): turn constants into a form where "solving requires solving 3SAT"; the judgment at the time was
   "we know the path exists, but will most likely not choose it" (runtime computation + size).
 - **R8 config analyzer**: the official tool provides a config analyzer to count overly broad keep rules; molt has not wired this feedback loop.

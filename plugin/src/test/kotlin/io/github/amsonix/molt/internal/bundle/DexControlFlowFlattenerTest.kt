@@ -607,13 +607,15 @@ class DexControlFlowFlattenerTest {
     }
 
     @Test
-    fun dispatcherStateIdsAreSeededPermutations() {
+    fun dispatcherStateIdsAreSeededDistinctKeys() {
         val first = DexControlFlowFlattener.stateValuesFor(12, 7)
         val again = DexControlFlowFlattener.stateValuesFor(12, 7)
         val other = DexControlFlowFlattener.stateValuesFor(12, 8)
 
         assertTrue("same seed must be deterministic", first.contentEquals(again))
-        assertEquals("state ids must be a bijection over block ids", (0 until 12).toList(), first.toList().sorted())
+        assertEquals("state keys must be distinct", 12, first.toSet().size)
+        assertTrue("state keys must fit const/16", first.all { it in 0 until 0x8000 })
+        assertTrue("keys must not be the trivial 0..n-1 permutation", first.toList() != (0 until 12).toList())
         assertTrue("different seeds should change the encoding", !first.contentEquals(other))
     }
 

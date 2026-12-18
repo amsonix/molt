@@ -113,8 +113,7 @@ the verifier is not allowed to guess for unresolvable classes.
   dispatcher when no free register exists: it must be outside parameters, read/write only as
   INTEGER, and not live-out at any rewritten branch. It is still fully verified afterward. The
   if-chain's second register is not obtained this way.
-- State IDs are a method-seeded permutation of block numbers (Fisher-Yates using the configured
-  seed). The switch selector is `int`; all other temporary registers are chosen by the verifier.
+- State IDs are method-seeded, distinct random 15-bit keys (they must fit `const/16`), not a permutation of block numbers. The switch selector is `int`; all other temporary registers are chosen by the verifier.
 
 ### 2.4 Fail-closed rules and reason codes
 
@@ -163,8 +162,8 @@ Forms are listed strongest to weakest for reverse-engineering cost:
 5. **out of this tier** — methods that keep their original control flow.
 
 D2L introduced the partitioned fallback. D3F selects packed or sparse switch by payload cost and
-falls back to an if-chain for the same group if the switch candidate is rejected. State IDs use a
-method-seeded permutation and the same labels are re-bound after widening.
+falls back to an if-chain for the same group if the switch candidate is rejected. State IDs use
+method-seeded random keys and the same labels are re-bound after widening.
 
 Current safe output is **dominated numerically by the weaker partitioned form**: in D18, 45,907 of
 91,579 successes (50.1%) use partitioned dispatch and 45,672 use a shared dispatcher. Coverage

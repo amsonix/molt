@@ -773,7 +773,7 @@ ConstantValue 通道与 1.7.0 的严格泄露门禁都建立在这套 class 层�
 - **alias/trampoline 路径**：DexCfgObfuscator 用"可达的等价 alias/trampoline 路径"替代死分支；
   molt 的 L1 在 1.8.0 开发中已改为 alias 路径（两条路径写入同一个值）。收益仍未验证。
 - **switch key 随机化 + padding**：DexCfgObfuscator 对 switch key 做 32 位随机编码并加 padding；
-  molt 已保留 switch 指令/payload，但尚未做 key 随机化或 payload padding。
+  molt 在 1.8.0 开发中已实现：state key 为互不相同的随机 15 位值（受 `const/16` 限制），payload 前加确定性 NOP padding。
 - **3SAT 不透明常量**（Moser 2007）：把常量变成"求解需要解 3SAT"的形式；当时判断是
   "知道有这条路，但大概率不选"（运行时计算 + 体积）。
 - **R8 配置分析器**：官方提供 config analyzer 统计过宽 keep 规则；molt 没接这个反馈回路。

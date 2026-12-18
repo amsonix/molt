@@ -4,11 +4,14 @@
 
 ### Added
 
+- **DEX flatten state keys are randomized.** Dispatcher keys are now seeded, distinct random
+  15-bit values instead of a permutation of `0..n-1` (15 bits keeps every key in a `const/16`),
+  and each switch payload is preceded by 0–2 deterministic NOPs. Semantics are unchanged; the
+  off/on benchmark and device runtime still pass.
 - **Flatten failure-corpus report**: `scripts/flatten_report.py` aggregates the DEX flatten
   attempted/success/skipped/failed buckets from build logs and asserts that success plus the
   buckets equals attempted. It has an embedded `--self-test`; the first D18 snapshot is recorded
   in `docs/design/DEX-FLATTEN*.md`.
-
 - **`cff` now flattens `switch` and `try/catch` methods.** Switch case/default exits are
   rewritten to trampolines that re-enter the dispatcher, so ASM relocates the payload with
   the switch instruction. Try/catch start, end and handler labels are block boundaries;

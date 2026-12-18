@@ -23,7 +23,7 @@
 
 | 规划项 | 结果 |
 |---|---|
-| DEX 层 flatten（P0 主轴） | opt-in DSL `dexControlFlow { enabled.set(true); flatten.set(true) }`；switch 优先 dispatcher 与 if 链回退、保留前驱的分区 dispatcher 回退、按方法种子的 state id、保留调试信息；支持 throw/try-catch/monitor/switch/fill-array-data/框架形态。当前 full-feature：91,579 个方法（45,672 shared + 45,907 partitioned）；D3M 恢复 8,258 个 constant-precision 方法。ART/启动/历史和边界见 [DEX-FLATTEN](design/DEX-FLATTEN.zh-CN.md)。 |
+| DEX 层 flatten（P0 主轴） | opt-in DSL `dexControlFlow { enabled.set(true); flatten.set(true) }`；switch 优先 dispatcher 与 if 链回退、保留前驱的分区 dispatcher 回退、按方法种子的随机 state key、保留调试信息；支持 throw/try-catch/monitor/switch/fill-array-data/框架形态。当前 full-feature：91,579 个方法（45,672 shared + 45,907 partitioned）；D3M 恢复 8,258 个 constant-precision 方法。ART/启动/历史和边界见 [DEX-FLATTEN](design/DEX-FLATTEN.zh-CN.md)。 |
 | P0-1 严格字符串门禁 | 拼接字符串 recipe/常量进入正常加密通道；清单记录 R8 前源残留（`resv:` / `res:`）；报告拆分 `inScopeLeaked` / `projectPackageLeaked` / `externalLeaked`；`leakGate=fail` 只对选择集生效。当前 full-feature AAB 通过，`inScopeLeaked=0`、`constantValueStillInStaticValues=0`。 |
 | P0-2 动态查找与 typed raw | `getIdentifier` 名字按应用资源表解析分类；应用自有但反查失败的名字给出 `keep.xml` 提示。`openRawResource(int, TypedValue)` 改写到等价的 `RawAssets` overload，保留 framework 填写 `TypedValue` 的契约。 |
 | P0-3 CFF 覆盖预算 | 确定性优先级（priority classes/packages → 含循环 → 顶层 → 嵌套 → 生成类），排除生成的 junk/fog/fogassets，统计未尝试候选，局部类型冲突预跳过并用 ASM `BasicVerifier` 回退。默认上限保持 500；500 方法 full-feature 构建通过；1000 方法试验达到 175 个含循环方法但更慢。 |
@@ -78,7 +78,7 @@
 | P1 | class 层 CFF：try/catch | ✅ 1.8.0 开发中已实现：handler 入口不进 dispatcher；531 单测 / 0 失败，sample 回归 74/0 | 真机无 `VerifyError`/FATAL |
 | P1 | class 层 CFF：payload 重定位 | ✅ switch 已实现（case/default 走 trampoline，payload 随指令重定位）；`fill-array-data` 不在 ASM tree 模型内，未覆盖 | 同上 |
 | P1 | L1 alias/trampoline 等价路径替代死分支 | ✅ 1.8.0 开发中已实现：fallthrough 经可达 alias 块汇合，不再写显式死分支；sample CFG 基本块增量 1,146→1,719（+79.0% on vs off）；DSE 收益仍未验证 | 关掉回到基线（已由 off/on 基准覆盖） |
-| P2 | switch key 随机化 + payload padding | 未做 | DEX 确定性与真机语义一致 |
+| P2 | switch key 随机化 + payload padding | ✅ 1.8.0 开发中已实现：state key 为互不相同的随机 15 位值（`const/16` 上限），switch payload 前有 0–2 条确定性 NOP padding；531 单测 / 0 失败，sample 回归 74/0 | DEX 确定性与真机语义一致（已有 off/on 基准与真机 runtime） |
 | P2 | 覆盖率 / 体积 CI gate | 未做 | 阈值进 CI；失败不静默 |
 | P2 | R8 config analyzer 反馈回路 | 未做 | keep 规则过宽时可告警/失败 |
 | P3 | 多 region dispatcher | 未做，收益未验证 | 先给出可证伪指标，再实现 |
