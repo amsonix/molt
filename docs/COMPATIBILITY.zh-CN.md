@@ -62,6 +62,11 @@ English: [COMPATIBILITY.md](COMPATIBILITY.md)
 | 4. Nightly（可选） | `./tools/molt-verify.sh` |
 | 5. 宿主验证 | `:app:moltPrintVariantPlan` + 检查 `molt-mapping.txt` |
 
+## R8 full mode
+
+AGP 8+ 默认开启 R8 full mode，Molt 支持该模式。**不要设置 `android.enableR8.fullMode=false`**：
+Molt 在 R8 之后运行，该开关只改变输入产物，而 full mode 才是当前 AGP 的默认与实测路径。
+
 ## Configuration Cache
 
 Molt 任务与 Provider 接线兼容 Gradle **Configuration Cache**。宿主工程可在 `gradle.properties` 开启：

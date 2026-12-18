@@ -501,7 +501,7 @@ key 由 `K` 经 SHA-256 派生（Fog 的 `<clinit>` 算一次）。每个解密�
 
 **工程化 / 可证明性**
 - **覆盖率 / 体积 CI gate**——首轮调研（§9.2）；未做。
-- **R8 配置分析器反馈回路 / full mode 开关自查**——首轮调研（§9.2）；未做。
+- **R8 配置分析器反馈回路 / full mode 开关自查**——full mode 文档自查已完成（COMPATIBILITY 两版）；分析器反馈回路仍未做（依赖 R8 内部报告格式）。
 
 **控制流（class 层 CFF / DEX 层）**
 - **多 region dispatcher**——D2 的 C 项；已实现（块数足够时拆两组 dispatch，单测覆盖）。
@@ -777,7 +777,7 @@ ConstantValue 通道与 1.7.0 的严格泄露门禁都建立在这套 class 层�
 - **3SAT 不透明常量**（Moser 2007）：把常量变成"求解需要解 3SAT"的形式；当时判断是
   "知道有这条路，但大概率不选"（运行时计算 + 体积）。
 - **R8 配置分析器**：官方提供 config analyzer 统计过宽 keep 规则；molt 没接这个反馈回路。
-- **R8 full mode**：确认文档未引导用户保留 `android.enableR8.fullMode=false`。
+- **R8 full mode**：已确认文档未引导用户保留 `android.enableR8.fullMode=false`，并在 COMPATIBILITY 两版写明不要关闭。
 - **增量证据 + checksum + 覆盖率/体积 CI gate**：其中自检/泄露门禁已有；覆盖率/体积 gate 还没有。
 - **攻击者 triage 的字符统计**：首轮建议把它当门禁维度；已被 R2 否定（对 molt 恒判"未加密"），
   只保留为取证分诊（见 §2.3 / §6.2）。

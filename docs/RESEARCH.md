@@ -500,7 +500,7 @@ gate three states + report + evidence reuse (`leakGate`), retrace task, per-site
 
 **Engineering / provability**
 - **Coverage / size CI gate** — first-round research (§9.2); not done.
-- **R8 config-analyzer feedback loop / full mode switch self-check** — first-round research (§9.2); not done.
+- **R8 config-analyzer feedback loop / full mode switch self-check** — the full-mode documentation check is done (both COMPATIBILITY files); the analyzer feedback loop is still not done (depends on R8 internal report formats).
 
 **Control flow (class-level CFF / DEX level)**
 - **Multi-region dispatcher** — option C of D2; now implemented (two dispatcher regions when there are enough blocks, unit-tested).
@@ -811,7 +811,7 @@ declare `keep.xml`.
 - **3SAT opaque constants** (Moser 2007): turn constants into a form where "solving requires solving 3SAT"; the judgment at the time was
   "we know the path exists, but will most likely not choose it" (runtime computation + size).
 - **R8 config analyzer**: the official tool provides a config analyzer to count overly broad keep rules; molt has not wired this feedback loop.
-- **R8 full mode**: confirm the documentation does not guide users to keep `android.enableR8.fullMode=false`.
+- **R8 full mode**: confirmed the documentation does not guide users to keep `android.enableR8.fullMode=false`; both COMPATIBILITY files now say not to disable it.
 - **Incremental evidence + checksum + coverage/size CI gate**: of these, self-check/leak gate already exist; the coverage/size gate does not yet.
 - **Attacker-triage character statistics**: the first round suggested using it as a gate dimension; rejected by R2 (it always judges "not encrypted" for molt),
   and kept only as forensic triage (see §2.3 / §6.2).

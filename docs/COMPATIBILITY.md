@@ -89,6 +89,7 @@ The 18-row matrix runs the six rows above. AGP 9.1+ additionally runs the R6 pro
 - **AGP 8.x** requires **Gradle 8.x**; **AGP 9.x** requires **Gradle 9.x**
 - Plugin pins `aapt2-proto` / `bundletool` to **8.13.2** (warn on drift)
 - Old AGP R8 mapping may live under `outputs/mapping/{variant}/` (handled by `ObfuscationMappingFileResolver`)
+- **R8 full mode** is the AGP 8+ default and is supported. Do not set `android.enableR8.fullMode=false`: Molt runs after R8, so the mode only changes the input artifact, but full mode is what current AGP tests and produces tighter output.
 
 ## CI
 
