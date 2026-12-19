@@ -406,4 +406,34 @@ class DexControlFlowTest {
             operands.all { it < registerCount },
         )
     }
+
+    /**
+     * int 参数可能在方法体内被复用成引用/宽值；这时它不再是 FLT 的符号 int base，
+     * `int-to-long` 会读到错误类型（真机 kotlin.text.b.n 的 VerifyError）。
+     */
+    @Test
+    fun fltSkipsWhenIntParameterIsReused() {
+        val builder = MethodImplementationBuilder(2)
+        builder.addInstruction(
+            BuilderInstruction21c(Opcode.CONST_STRING, 1, ImmutableStringReference("x")),
+        )
+        builder.addInstruction(BuilderInstruction11n(Opcode.CONST_4, 0, 1))
+        builder.addInstruction(BuilderInstruction10x(Opcode.RETURN_VOID))
+        val method = ImmutableMethod(
+            "Lfixture/Flow;",
+            "run",
+            listOf(ImmutableMethodParameter("I", null, null)),
+            "V",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            builder.methodImplementation,
+        )
+        val flt = DexControlFlowConfig(seed = 7, intensity = "full", predicateTier = "flt")
+
+        val rewritten = DexControlFlow.rewriteClass(classOf(method), flt).classDef.directMethods.single()
+
+        assertFalse("参数被复用后不能插入 FLT", opcodes(rewritten).contains(Opcode.INT_TO_LONG))
+        assertTrue("应回退到便宜谓词", opcodes(rewritten).contains(Opcode.IF_EQZ))
+    }
 }

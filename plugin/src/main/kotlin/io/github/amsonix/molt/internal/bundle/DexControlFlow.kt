@@ -417,6 +417,9 @@ internal object DexControlFlow {
         random: java.util.Random,
         baseRegister: Int,
     ): Int {
+        // FLT 用 int 参数作符号 base。参数寄存器在方法体内可能被复用成引用/宽值
+        // （真实工程 Flze2/kotlin.text.b 都出现过），此时 int-to-long 会读到错误类型。
+        if (!stablyHoldsInt(baseRegister, mmi)) return 0
         var inserted = 0
         var index = 0
         val used = usedRegisters(mmi)
@@ -446,6 +449,24 @@ internal object DexControlFlow {
             index += seq.size + 1
         }
         return inserted
+    }
+
+    /** True when [register] is never written (nor used as a wide high half) in [mmi]. */
+    private fun stablyHoldsInt(register: Int, mmi: MutableMethodImplementation): Boolean =
+        mmi.instructions.none { instruction ->
+            val destination = destinationOf(instruction)
+            destination == register ||
+                (destination != null && instruction.opcode.setsWideRegister() && destination + 1 == register)
+        }
+
+    private fun destinationOf(instruction: Instruction): Int? {
+        if (!instruction.opcode.setsRegister()) return null
+        return when (instruction) {
+            is OneRegisterInstruction -> instruction.registerA
+            is TwoRegisterInstruction -> instruction.registerA
+            is ThreeRegisterInstruction -> instruction.registerA
+            else -> null
+        }
     }
 
     /**
