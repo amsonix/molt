@@ -89,7 +89,9 @@ Conservative guards remain where dexlib2's inference does not match ART:
   fallback (see §3.2) may relax it because that path preserves each target's original predecessor
   set;
 - **family-mix**: a method touches float fields or float arrays. dexlib2's `IGET`/`SGET`/`AGET`
-  still infer a generic 32-bit INTEGER for such reads, while ART uses the field/array type;
+  still infer a generic 32-bit INTEGER for such reads, while ART uses the field/array type.
+  The precise family analysis of §2.5 now decides first: when every read of the candidate
+  is single-family, this blanket rejection is skipped;
 - **reference-mix**: a reference hierarchy cannot be completely resolved, or the source declares a
   reference type that cannot be closed from the available classpath.
 
@@ -257,6 +259,10 @@ dispatcher; the real project Google release, 9 dex):** 282,678 attempted / 91,66
 9,491 (too-many-blocks 5,736, no-free-register 2,928, invalid-register about 830). Against
 D18: +84 successes and about 85% fewer invalid-register failures, with the block budget and
 register exhaustion now the dominant failures.
+
+With the precise family guard enabled (2026-12-19, same project): 92,264 successes,
+42,279 partitioned, family-mix 1,109. The APK installs and runs on a Pixel 4 with no
+VerifyError or rejected class for 20 seconds and passes all-class ART verification.
 
 **Sample and stress fixture.** Current sample: 45 attempts, 17 flattened, 4 partitioned; it also
 contains a 16-case switch-only lowering fixture that runs correctly. The public

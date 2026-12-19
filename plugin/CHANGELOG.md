@@ -45,6 +45,12 @@
   concrete reference descriptors reaching each register and flags an `invoke-*` receiver
   when a merged type is provably not assignable to the invoked class. Relaxing a
   conservative guard with it still requires all-class ART verification.
+- **Precise family guard for DEX flatten.** When `DexFamilyAnalysis` proves that no read
+  of the flattened candidate can merge different register families, the coarse
+  base-level family guard is skipped (the constant-precision and reference guards stay).
+  On the real project this recovered 601 methods (91,663 → 92,264 flattened, family-mix
+  1,849 → 1,109); the APK installs and runs on a Pixel 4 with no VerifyError or
+  rejected class and passes all-class ART verification.
 - **Reference-receiver admission was measured and is disabled.** Using `DexFamilyAnalysis`
   to reject a flattened candidate whose merged `invoke-*` receiver is provably not
   assignable to the invoked class was tested on a the real project release build (9 dex files): it

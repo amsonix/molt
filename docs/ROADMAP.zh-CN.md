@@ -76,6 +76,10 @@
   5,774 降到约 830，但 too-many-blocks（5,736）与 no-free-register（2,928）成为主要失败。
   Pixel 4：全类 ART verify 返回 Success、启动后无 FATAL/VerifyError、冷启动中位数 790 ms
   （基线 824 ms，未退化）。flatten 与 FLT 仍默认关闭（`flatten=false`、`predicateTier=xorShare`）。
+- 2026-12-19 精确族守卫接入：候选方法经 `DexFamilyAnalysis` 证明所有读取处单族时，跳过
+  base 级 `family-mix` 粗守卫（constant-precision / reference 守卫保留）。the real project 复跑：
+  成功 91,663 → 92,264（+601），family-mix 1,849 → 1,109；Pixel 4 安装启动正常、20 秒内
+  无 VerifyError/Rejecting class，全类 ART verify 返回 Success。
 
 ### 目标 2：完整 L2 控制流替换
 

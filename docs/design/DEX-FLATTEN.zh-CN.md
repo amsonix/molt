@@ -76,7 +76,8 @@ DEX method
   共享 dispatcher 保留该守卫；D3M 的分区回退（见 §3.2）可放宽，因为该路径保留每个目标原有的
   前驱集合；
 - **family-mix**：方法触及 float 字段或 float 数组。dexlib2 的 `IGET`/`SGET`/`AGET` 对这类
-  32 位读取仍推断为 INTEGER，ART 则按字段/数组声明类型处理；
+  32 位读取仍推断为 INTEGER，ART 则按字段/数组声明类型处理。§2.5 的精确族分析现在先做判断：
+  候选方法所有读取处都是单族时，跳过这条一刀切拒绝；
 - **reference-mix**：引用层次无法完整解析，或源类型无法从可用 classpath 闭合。
 
 能完整解析的普通与未初始化引用混用交由逐指令比较裁决；verifier 不允许对无法解析的类做猜测。
@@ -219,6 +220,9 @@ family-mix（1,848）与 invalid-register（5,774）。
 read-conflict 5,374、no-dispatch-target 4,726、constant-precision 2,283、family-mix 1,849…）；
 失败 9,491（too-many-blocks 5,736、no-free-register 2,928、invalid-register 约 830）。
 相对 D18：成功 +84，invalid-register 下降约 85%，但块预算与寄存器耗尽成为新的主因。
+
+接入精确族守卫后（2026-12-19，同一工程）：成功 92,264、分区 42,279、family-mix 1,109；
+Pixel 4 安装启动正常，20 秒内无 VerifyError/Rejecting class，全类 ART verify 返回 Success。
 
 **sample 与 stress 夹具。** 当前 sample：45 次尝试、17 个成功、4 个分区派发；其中有一个
 16-case switch-only 降级夹具运行正确。公开的 `fixtures/dex-flatten-stress/` 中 `StressProbe`

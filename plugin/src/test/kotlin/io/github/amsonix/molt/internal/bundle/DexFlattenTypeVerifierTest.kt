@@ -211,7 +211,7 @@ class DexFlattenTypeVerifierTest {
     )
 
     @Test
-    fun floatArrayParameterKeepsFamilyGuard() {
+    fun floatArrayParameterUsesPreciseFamilyGuard() {
         val m = methodWithFloatArrayParam(
             registerCount = 3,
             instructions = listOf(
@@ -237,8 +237,12 @@ class DexFlattenTypeVerifierTest {
         val result = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
 
         assertTrue("unexpected result: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
-        assertEquals(0, (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
-        assertEquals("type-conflict:family-mix", result.skipReason)
+        // v0 在不同路径上分别是 int 和 String，但读取处从不合并两种族：
+        // 精确族分析证明安全后，粗守卫不再一刀切拒绝。
+        assertTrue(
+            "precise family analysis should allow flattening: $result",
+            (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks > 0,
+        )
     }
 
     /**

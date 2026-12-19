@@ -86,15 +86,23 @@ internal class DexFlattenTypeVerifier(
         }
 
         val baseAnalyzer = analyze(base) ?: return Result.Unsupported("base-analysis")
+        val candidateAnalyzer = analyze(candidate) ?: return Result.Unsupported("candidate-analysis")
+        // Precise family model: when no read in the flattened candidate can merge
+        // different register families, the coarse base-level family guard is redundant.
+        // It stays in force whenever the analysis is inconclusive.
+        val familyAnalysis = DexFamilyAnalysis.analyze(candidate, candidateAnalyzer, classPath)
+        val familyProven = familyAnalysis.conflicts.none {
+            it.startsWith("family-mix") || it.startsWith("wide-mix") || it.startsWith("unknown")
+        }
         conservativeRegisterGuard(
             base,
             baseAnalyzer,
             baseImpl,
             allowConstantPrecision = allowConstantPrecision,
+            skipFamilyMix = familyProven,
         )?.let {
             return Result.Conflict(it)
         }
-        val candidateAnalyzer = analyze(candidate) ?: return Result.Unsupported("candidate-analysis")
         val baseByIndex = baseAnalyzer.analyzedInstructions.associateBy { it.instructionIndex }
         val candidateByIndex = candidateAnalyzer.analyzedInstructions.associateBy { it.instructionIndex }
         if (baseByIndex.size != baseInstructions.size) {
@@ -301,6 +309,7 @@ internal class DexFlattenTypeVerifier(
         analyzer: MethodAnalyzer,
         impl: org.jf.dexlib2.iface.MethodImplementation,
         allowConstantPrecision: Boolean = false,
+        skipFamilyMix: Boolean = false,
     ): String? {
         val count = impl.registerCount
         val familyMask = IntArray(count)
@@ -435,7 +444,7 @@ internal class DexFlattenTypeVerifier(
         // everything else is left to the instruction-level comparison below.
         val needsFloatStorageGuard = hasFloatFieldOrArrayAccess(base, impl, analyzer)
         for (register in 0 until count) {
-            if (needsFloatStorageGuard && Integer.bitCount(familyMask[register]) > 1) {
+            if (!skipFamilyMix && needsFloatStorageGuard && Integer.bitCount(familyMask[register]) > 1) {
                 return "register-family-mix@v$register"
             }
             if (referenceTypes[register].size > 1 &&
