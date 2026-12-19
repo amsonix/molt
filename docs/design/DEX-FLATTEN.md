@@ -161,7 +161,12 @@ how to prove the gain on the sample and full-feature corpora.
 Implementation status (2026-12-18): `DexFamilyAnalysis` implements family-bitset propagation,
 the float-storage read correction, and reference-descriptor sets with an assignability check
 for `invoke-*` receivers (arrays, interfaces and unresolvable classes stay conservative). The
-receiver check was A/B tested as an admission rule: on a the real project release build (9 dex files)
+constant slice (2026-12-20) adds the lattice bottom < constant < non-constant. Relaxing the
+`constant-precision` guard with it gained only 42 methods on the real project and produced a device
+VerifyError (`ar4.p`: register v2 has type Integer but expected Float), so the relaxation is
+reverted: ART requires FLOAT at float uses, so the model must track int/float merges, not only
+constantness.
+The receiver check was A/B tested as an admission rule: on a the real project release build (9 dex files)
 it rejected 13,393 candidates; with it disabled 91,665 methods flattened versus 81,411 with it, and the
 check-off APK passed Pixel 4 all-class ART verification. ART accepts those merges, so the rule
 currently over-rejects and is **reverted, not wired into admission**. Relaxing a conservative

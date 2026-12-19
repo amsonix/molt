@@ -134,6 +134,11 @@ DEX method
 
 实现状态（2026-12-18）：`DexFamilyAnalysis` 已实现族位集传播、float 存储读取修正，以及
 引用描述符集合 + `invoke-*` 接收者的可赋值性检查（数组、接口、无法解析的类保守不报）。
+常量切片（2026-12-20）也实现了常量传播格 `bottom < constant < non-constant`。用它放宽
+`constant-precision` 守卫在 the real project 上只增加 42 个方法，且真机出现
+`ar4.p`: register v2 has type Integer but expected Float 的 VerifyError，因此该放宽已回退：
+ART 在 float 使用点要求 FLOAT，普通 INTEGER 并不可接受，模型必须同时建模 int/float 合并，
+而不只是常量性。
 接收者检查曾接入类型验证做 A/B：the real project release（9 个 dex 合计）上它拒绝 13,393 个候选；
 关闭后平坦化 91,665 个方法（开启时 81,411），且关闭检查的 APK 在 Pixel 4 上通过全类 ART verify。
 ART 接受这些合并，说明该规则目前过度拒绝，**已回退、未接入准入**。基于族位集的保守
