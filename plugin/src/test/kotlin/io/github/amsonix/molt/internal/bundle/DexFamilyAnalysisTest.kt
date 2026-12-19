@@ -17,6 +17,7 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11n
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11x
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction12x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21c
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction23x
@@ -26,6 +27,7 @@ import org.jf.dexlib2.immutable.reference.ImmutableTypeReference
 import org.jf.dexlib2.writer.io.MemoryDataStore
 import org.jf.dexlib2.writer.pool.DexPool
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.ByteArrayInputStream
 
@@ -126,6 +128,47 @@ class DexFamilyAnalysisTest {
         val result = analyze(method)
 
         assertTrue("expected no conflict, got ${result.conflicts}", result.safe)
+    }
+
+    @Test
+    fun constantIsCopiedByMove() {
+        val method = probe(
+            listOf(
+                ImmutableInstruction11n(Opcode.CONST_4, 0, 7),
+                ImmutableInstruction12x(Opcode.MOVE, 1, 0),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+        )
+
+        assertEquals(7L, analyze(method).constantAt(2, 1))
+    }
+
+    @Test
+    fun sameConstantOnBothPathsStaysConstant() {
+        val method = probe(
+            listOf(
+                ImmutableInstruction11n(Opcode.CONST_4, 0, 7),
+                ImmutableInstruction21t(Opcode.IF_EQZ, 3, 3),
+                ImmutableInstruction11n(Opcode.CONST_4, 0, 7),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+        )
+
+        assertEquals(7L, analyze(method).constantAt(3, 0))
+    }
+
+    @Test
+    fun differentConstantsMergeToNonConstant() {
+        val method = probe(
+            listOf(
+                ImmutableInstruction11n(Opcode.CONST_4, 0, 7),
+                ImmutableInstruction21t(Opcode.IF_EQZ, 3, 3),
+                ImmutableInstruction11n(Opcode.CONST_4, 0, 5),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+        )
+
+        assertEquals(DexFamilyAnalysis.CONST_NON, analyze(method).constantAt(3, 0))
     }
 
     /**

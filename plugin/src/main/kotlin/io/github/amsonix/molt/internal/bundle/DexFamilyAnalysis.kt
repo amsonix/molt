@@ -10,6 +10,7 @@ import org.jf.dexlib2.analysis.RegisterType
 import org.jf.dexlib2.iface.Method
 import org.jf.dexlib2.iface.instruction.FiveRegisterInstruction
 import org.jf.dexlib2.iface.instruction.Instruction
+import org.jf.dexlib2.iface.instruction.NarrowLiteralInstruction
 import org.jf.dexlib2.iface.instruction.OneRegisterInstruction
 import org.jf.dexlib2.iface.instruction.ReferenceInstruction
 import org.jf.dexlib2.iface.instruction.RegisterRangeInstruction
@@ -43,8 +44,21 @@ internal object DexFamilyAnalysis {
     const val WIDE_HI: Int = 8
     const val REF: Int = 16
 
-    data class Result(val conflicts: List<String>) {
+    /** Constant-propagation bottom: nothing known yet. */
+    const val CONST_UNKNOWN: Long = Long.MIN_VALUE
+
+    /** Not a precise constant (several values, or a non-constant definition). */
+    const val CONST_NON: Long = Long.MIN_VALUE + 1
+
+    data class Result(
+        val conflicts: List<String>,
+        private val constants: Array<LongArray> = emptyArray(),
+    ) {
         val safe: Boolean get() = conflicts.isEmpty()
+
+        /** ART-visible constant at [index] for [register], or [CONST_UNKNOWN]/[CONST_NON]. */
+        fun constantAt(index: Int, register: Int): Long =
+            constants.getOrNull(index)?.getOrNull(register) ?: CONST_UNKNOWN
     }
 
     fun analyze(method: Method, analyzer: MethodAnalyzer, classPath: ClassPath? = null): Result {
@@ -116,6 +130,34 @@ internal object DexFamilyAnalysis {
             }
         }
 
+        // Constant slice: ART tracks precise constants per register. Merging two different
+        // constants (or a constant with a non-constant) yields a plain integer, which is
+        // what a precise constant-precision guard needs to distinguish.
+        val constants = Array(instructions.size) { LongArray(registerCount) { CONST_UNKNOWN } }
+        val parameterStart = (registerCount - MethodUtil.getParameterRegisterCount(method)).coerceAtLeast(0)
+        for (register in parameterStart until registerCount) constants[0][register] = CONST_NON
+        val constantWorklist = ArrayDeque<Int>()
+        val constantQueued = BooleanArray(instructions.size)
+        val constantProcessed = BooleanArray(instructions.size)
+        constantWorklist.addLast(0)
+        constantQueued[0] = true
+        while (constantWorklist.isNotEmpty()) {
+            val index = constantWorklist.removeFirst()
+            constantQueued[index] = false
+            val analyzed = byIndex[index] ?: continue
+            val firstVisit = !constantProcessed[index]
+            constantProcessed[index] = true
+            val out = transferConstants(analyzed, constants[index], registerCount)
+            for (successor in analyzed.successors) {
+                val target = successor.instructionIndex
+                if (target !in instructions.indices) continue
+                if ((mergeConstants(constants[target], out) || firstVisit) && !constantQueued[target]) {
+                    constantQueued[target] = true
+                    constantWorklist.addLast(target)
+                }
+            }
+        }
+
         val conflicts = linkedSetOf<String>()
         for (index in instructions.indices) {
             val analyzed = byIndex[index] ?: continue
@@ -137,7 +179,7 @@ internal object DexFamilyAnalysis {
             }
             checkReceiver(classPath, analyzed.instruction, references[index], conflicts, index)
         }
-        return Result(conflicts.toList())
+        return Result(conflicts.toList(), constants)
     }
 
     private fun parameterFamilies(method: Method, registerCount: Int): IntArray {
@@ -458,5 +500,53 @@ internal object DexFamilyAnalysis {
         } catch (_: Throwable) {
             null
         }
+    }
+
+    private fun transferConstants(
+        analyzed: AnalyzedInstruction,
+        input: LongArray,
+        registerCount: Int,
+    ): LongArray {
+        val instruction = analyzed.instruction
+        val out = input.copyOf()
+        val destination = destinationOf(instruction) ?: return out
+        if (destination !in 0 until registerCount) return out
+        val opcode = instruction.opcode
+        val constant: Long = when {
+            opcode == Opcode.MOVE || opcode == Opcode.MOVE_FROM16 || opcode == Opcode.MOVE_16 -> {
+                val source = (instruction as TwoRegisterInstruction).registerB
+                if (source in 0 until registerCount) input[source] else CONST_NON
+            }
+            opcode == Opcode.CONST_4 || opcode == Opcode.CONST_16 || opcode == Opcode.CONST_HIGH16 ->
+                (instruction as NarrowLiteralInstruction).narrowLiteral.toLong()
+            opcode == Opcode.CONST ->
+                (instruction as org.jf.dexlib2.iface.instruction.formats.Instruction31i).wideLiteral
+            else -> CONST_NON
+        }
+        out[destination] = constant
+        if (opcode.setsWideRegister() && destination + 1 < registerCount) {
+            out[destination + 1] = CONST_NON
+        }
+        return out
+    }
+
+    private fun mergeConstants(target: LongArray, source: LongArray): Boolean {
+        var changed = false
+        for (register in target.indices) {
+            val merged = mergeConstant(target[register], source[register])
+            if (merged != target[register]) {
+                target[register] = merged
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    /** bottom < constant < non-constant; two different constants merge to non-constant. */
+    private fun mergeConstant(first: Long, second: Long): Long = when {
+        first == second -> first
+        first == CONST_UNKNOWN -> second
+        second == CONST_UNKNOWN -> first
+        else -> CONST_NON
     }
 }
