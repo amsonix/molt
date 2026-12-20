@@ -139,6 +139,11 @@ DEX method
 `ar4.p`: register v2 has type Integer but expected Float 的 VerifyError，因此该放宽已回退：
 ART 在 float 使用点要求 FLOAT，普通 INTEGER 并不可接受，模型必须同时建模 int/float 合并，
 而不只是常量性。
+随后尝试了更精确的 float 使用点检查（要求候选寄存器是 FLOAT，或可被 ART 接受的精确 int
+常量）。the real project 成功方法 92,264 → 92,047（-217，family-use 桶 171），真机启动正常且全类
+ART verify 通过。但该规则仍非 ART 的精确语义：ART 对 32 位 int/float 互换既有宽松场景
+（合法 Java 的 `cond ? 1.0f : 2.0f` 会合并成非恒定 INTEGER），也有严格拒绝的场景
+（`ar4.p`），因此它会误杀合法代码，已回退。
 接收者检查曾接入类型验证做 A/B：the real project release（9 个 dex 合计）上它拒绝 13,393 个候选；
 关闭后平坦化 91,665 个方法（开启时 81,411），且关闭检查的 APK 在 Pixel 4 上通过全类 ART verify。
 ART 接受这些合并，说明该规则目前过度拒绝，**已回退、未接入准入**。基于族位集的保守

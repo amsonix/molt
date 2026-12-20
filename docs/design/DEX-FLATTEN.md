@@ -166,6 +166,12 @@ constant slice (2026-12-20) adds the lattice bottom < constant < non-constant. R
 VerifyError (`ar4.p`: register v2 has type Integer but expected Float), so the relaxation is
 reverted: ART requires FLOAT at float uses, so the model must track int/float merges, not only
 constantness.
+A more precise float-use check (require FLOAT, or an exact int constant that ART accepts) was
+tried next: the real project flattened methods went 92,264 → 92,047 (-217, family-use bucket 171) and
+the build launched cleanly on the device with all-class ART verification succeeding. It is
+still not ART's exact rule, though: ART is lenient about 32-bit int/float interchange in some
+places (valid Java such as `cond ? 1.0f : 2.0f` merges to a non-constant INTEGER at a float
+use) and strict in others (`ar4.p`), so the check kills valid code and is reverted too.
 The receiver check was A/B tested as an admission rule: on a the real project release build (9 dex files)
 it rejected 13,393 candidates; with it disabled 91,665 methods flattened versus 81,411 with it, and the
 check-off APK passed Pixel 4 all-class ART verification. ART accepts those merges, so the rule
