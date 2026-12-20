@@ -139,11 +139,12 @@ DEX method
 `ar4.p`: register v2 has type Integer but expected Float 的 VerifyError，因此该放宽已回退：
 ART 在 float 使用点要求 FLOAT，普通 INTEGER 并不可接受，模型必须同时建模 int/float 合并，
 而不只是常量性。
-随后尝试了更精确的 float 使用点检查（要求候选寄存器是 FLOAT，或可被 ART 接受的精确 int
-常量）。the real project 成功方法 92,264 → 92,047（-217，family-use 桶 171），真机启动正常且全类
-ART verify 通过。但该规则仍非 ART 的精确语义：ART 对 32 位 int/float 互换既有宽松场景
-（合法 Java 的 `cond ? 1.0f : 2.0f` 会合并成非恒定 INTEGER），也有严格拒绝的场景
-（`ar4.p`），因此它会误杀合法代码，已回退。
+随后按 ART 源码实现精确的 float 使用点检查。`reg_type.h` 里
+`IsFloatTypes(kind) = kind == kFloat || IsConstant(kind)`，而
+`AssignabilityFrom(kFloat, rhs)` 要求 rhs 是 float 类型：因此 float 使用点接受 FLOAT
+或**任意常量种类**，非恒定 INTEGER 会被硬性拒绝。第一版把“两个不同常量的合并”当成非恒定，
+多拒了 217 个方法；改为 `CONST_ANY`（ART 合并不同常量后仍是常量种类）后，the real project 成功
+92,262（仅比基线少 2），真机启动正常、全类 ART verify 返回 Success，该检查保留。
 接收者检查曾接入类型验证做 A/B：the real project release（9 个 dex 合计）上它拒绝 13,393 个候选；
 关闭后平坦化 91,665 个方法（开启时 81,411），且关闭检查的 APK 在 Pixel 4 上通过全类 ART verify。
 ART 接受这些合并，说明该规则目前过度拒绝，**已回退、未接入准入**。基于族位集的保守

@@ -51,6 +51,13 @@
   On the real project this recovered 601 methods (91,663 → 92,264 flattened, family-mix
   1,849 → 1,109); the APK installs and runs on a Pixel 4 with no VerifyError or
   rejected class and passes all-class ART verification.
+- **Float-use admission matches ART's rule.** ART accepts FLOAT or any constant kind at a
+  float use (`IsFloatTypes = kFloat || IsConstant`) and rejects a non-constant INTEGER.
+  `DexFamilyAnalysis` keeps merged constants as `CONST_ANY` (ART's merge of different
+  constants stays a constant kind), and the verifier now skips a candidate whose float
+  uses can still see a non-constant integer. the real project flattens 92,262 methods (2 fewer
+  than the baseline); the build starts cleanly on a Pixel 4 and passes all-class ART
+  verification.
 - **Reference-receiver admission was measured and is disabled.** Using `DexFamilyAnalysis`
   to reject a flattened candidate whose merged `invoke-*` receiver is provably not
   assignable to the invoked class was tested on a the real project release build (9 dex files): it

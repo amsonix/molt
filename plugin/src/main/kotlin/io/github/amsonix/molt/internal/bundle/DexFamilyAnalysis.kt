@@ -50,6 +50,9 @@ internal object DexFamilyAnalysis {
     /** Not a precise constant (several values, or a non-constant definition). */
     const val CONST_NON: Long = Long.MIN_VALUE + 1
 
+    /** Some constant, but its value is no longer known (ART keeps a constant kind). */
+    const val CONST_ANY: Long = Long.MIN_VALUE + 2
+
     data class Result(
         val conflicts: List<String>,
         private val constants: Array<LongArray> = emptyArray(),
@@ -547,6 +550,9 @@ internal object DexFamilyAnalysis {
         first == second -> first
         first == CONST_UNKNOWN -> second
         second == CONST_UNKNOWN -> first
-        else -> CONST_NON
+        first == CONST_NON || second == CONST_NON -> CONST_NON
+        // ART's merge of two different constants is still a constant kind (widened range),
+        // which matters because any constant kind may be used as a float.
+        else -> CONST_ANY
     }
 }

@@ -158,12 +158,27 @@ class DexFamilyAnalysisTest {
     }
 
     @Test
-    fun differentConstantsMergeToNonConstant() {
+    fun differentConstantsMergeToConstantAny() {
         val method = probe(
             listOf(
                 ImmutableInstruction11n(Opcode.CONST_4, 0, 7),
                 ImmutableInstruction21t(Opcode.IF_EQZ, 3, 3),
                 ImmutableInstruction11n(Opcode.CONST_4, 0, 5),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+        )
+
+        // ART 合并两个不同常量后仍是常量种类（只是范围变宽），并非普通 INTEGER。
+        assertEquals(DexFamilyAnalysis.CONST_ANY, analyze(method).constantAt(3, 0))
+    }
+
+    @Test
+    fun constantMergedWithNonConstantBecomesNonConstant() {
+        val method = probe(
+            listOf(
+                ImmutableInstruction11n(Opcode.CONST_4, 0, 7),
+                ImmutableInstruction21t(Opcode.IF_EQZ, 3, 4),
+                ImmutableInstruction23x(Opcode.ADD_INT, 0, 3, 3),
                 ImmutableInstruction10x(Opcode.RETURN_VOID),
             ),
         )
