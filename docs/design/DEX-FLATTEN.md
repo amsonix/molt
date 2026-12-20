@@ -206,7 +206,9 @@ Forms are listed strongest to weakest for reverse-engineering cost:
 1. **shared switch dispatcher** — every branch routes through one packed/sparse switch;
    groups with at least four targets are split into two regions of at most `ceil(N/2)`
    targets each (the falsifiable metric), so one region entry has a smaller predecessor set
-   than the whole group;
+   than the whole group. If the candidate is still rejected by a register type conflict at a
+   read, it is retried with one region per target (at most eight targets), which restores
+   each target's exact predecessor set;
 2. **shared if-chain dispatcher** — same routing with an if-chain fallback when type verification
    rejects the switch candidate; also used when switch payload handling is not available;
 3. **partitioned dispatcher fallback** — if the shared candidate is rejected by type verification,

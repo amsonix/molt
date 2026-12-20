@@ -74,6 +74,9 @@ internal object DexControlFlowFlattener {
     /** Target count from which a dispatch group is split into two switch regions. */
     private const val MULTI_REGION_MIN_TARGETS = 4
 
+    /** Upper bound for the per-target retry: one switch region per target. */
+    private const val FINE_REGION_MAX_TARGETS = 8
+
     data class Config(
         val maxBlocks: Int = 24,
         val maxInstructions: Int = 400,
@@ -419,6 +422,7 @@ internal object DexControlFlowFlattener {
             forced: Pair<Int, Int>?,
             registerOffset: Int,
             registerMap: IntArray? = null,
+            fineRegions: Boolean = false,
         ): SafeFlattenResult? {
             var originalIndexMap: IntArray? = null
             val result = flattenCore(
@@ -429,6 +433,7 @@ internal object DexControlFlowFlattener {
                 partitioned = partitioned,
                 dispatcherKind = kind,
                 stateEncodingSeed = stateEncodingSeed,
+                fineRegions = fineRegions,
             ) { originalIndexMap = it } ?: return null
             return verifyCandidate(
                 method, impl, result, originalIndexMap, verifier, registerOffset,
@@ -443,6 +448,13 @@ internal object DexControlFlowFlattener {
             registerMap: IntArray? = null,
         ): SafeFlattenResult? {
             val switched = run(DispatcherKind.SWITCH, input, forced, registerOffset, registerMap) ?: return null
+            if (shouldRetryWithFineRegions(switched)) {
+                val fine = run(
+                    DispatcherKind.SWITCH, input, forced, registerOffset, registerMap,
+                    fineRegions = true,
+                )
+                if (fine is SafeFlattenResult.Ok && fine.blocks > 0) return fine
+            }
             if (!shouldRetryWithIfChain(switched)) return switched
             return run(DispatcherKind.IF_CHAIN, input, forced, registerOffset, registerMap) ?: switched
         }
@@ -546,6 +558,17 @@ internal object DexControlFlowFlattener {
     }
 
     /**
+     * A dispatcher whose only problem is a register type conflict at a read may be rescued
+     * by giving every target its own region: a region entry then has exactly that target's
+     * original predecessors instead of the whole group's.
+     */
+    private fun shouldRetryWithFineRegions(result: SafeFlattenResult): Boolean {
+        if (result !is SafeFlattenResult.Ok || result.blocks != 0) return false
+        val reason = result.skipReason ?: return false
+        return reason.startsWith("type-conflict:type-analysis:read-conflict")
+    }
+
+    /**
      * "不适用"不是失败：返回未改动的实现并记 0 块，调用方据此计数但不报错。
      *
      * 语义上要和 [SafeFlattenResult.Failed] 分开——后者表示"试过了但出错，必须回退"，
@@ -633,6 +656,7 @@ internal object DexControlFlowFlattener {
         partitioned: Boolean,
         dispatcherKind: DispatcherKind,
         stateEncodingSeed: Int,
+        fineRegions: Boolean = false,
         onCandidate: ((IntArray) -> Unit)? = null,
     ): SafeFlattenResult? {
         val instructions = impl.instructions.toList()
@@ -780,11 +804,17 @@ internal object DexControlFlowFlattener {
         // regions. Falsifiable metric: the largest target set per region is at most
         // ceil(N/2), so a single region no longer fans in from every block of the group.
         val groupRegions = groupTargets.map { targets ->
-            if (dispatcherKind == DispatcherKind.IF_CHAIN || targets.size < MULTI_REGION_MIN_TARGETS) {
-                listOf(targets)
-            } else {
-                val half = (targets.size + 1) / 2
-                listOf(targets.subList(0, half).toList(), targets.subList(half, targets.size).toList())
+            when {
+                dispatcherKind == DispatcherKind.IF_CHAIN -> listOf(targets)
+                // One region per target restores each target's original predecessor set
+                // exactly; used only as a bounded retry when the coarser dispatcher
+                // produces a register type conflict.
+                fineRegions && targets.size <= FINE_REGION_MAX_TARGETS -> targets.map { listOf(it) }
+                targets.size < MULTI_REGION_MIN_TARGETS -> listOf(targets)
+                else -> {
+                    val half = (targets.size + 1) / 2
+                    listOf(targets.subList(0, half).toList(), targets.subList(half, targets.size).toList())
+                }
             }
         }
         val regionIndexByGroupAndBlock: List<Map<Int, Int>> = groupRegions.map { regions ->

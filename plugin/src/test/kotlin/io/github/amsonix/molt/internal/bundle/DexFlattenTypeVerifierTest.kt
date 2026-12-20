@@ -193,6 +193,65 @@ class DexFlattenTypeVerifierTest {
         )
     }
 
+    /**
+     * v0 在两条互斥路径上分别是 int 和 String。共享 dispatcher 会把两种类型合到一个入口，
+     * 每个目标单独成 region 时，region 入口恰好只有该目标原来的前驱。
+     */
+    @Test
+    fun perTargetRegionsRecoverPathDisjointRegisterTypes() {
+        val m = ImmutableMethod(
+            "Lfixture/TypeProbe;",
+            "probe",
+            listOf(
+                ImmutableMethodParameter("I", null, null),
+                ImmutableMethodParameter("Ljava/lang/String;", null, null),
+            ),
+            "V",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            ImmutableMethodImplementation(
+                3,
+                listOf(
+                    ImmutableInstruction21t(Opcode.IF_EQZ, 1, 4),
+                    ImmutableInstruction11n(Opcode.CONST_4, 0, 1),
+                    ImmutableInstruction10t(Opcode.GOTO, 3),
+                    ImmutableInstruction12x(Opcode.MOVE_OBJECT, 0, 2),
+                    ImmutableInstruction10t(Opcode.GOTO, 4),
+                    ImmutableInstruction23x(Opcode.ADD_INT, 0, 0, 0),
+                    ImmutableInstruction11x(Opcode.RETURN, 0),
+                    ImmutableInstruction35c(
+                        Opcode.INVOKE_VIRTUAL,
+                        1,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        ImmutableMethodReference("Ljava/lang/String;", "length", emptyList(), "I"),
+                    ),
+                    ImmutableInstruction11x(Opcode.MOVE_RESULT, 0),
+                    ImmutableInstruction11x(Opcode.RETURN, 0),
+                ),
+                emptyList(),
+                emptyList(),
+            ),
+        )
+        val verifier = DexFlattenTypeVerifier(classPathFor(m))
+
+        val result = DexControlFlowFlattener.flatten(
+            m,
+            DexControlFlowFlattener.Config(partitionedFallback = false),
+            verifier = verifier,
+        )
+
+        assertTrue("unexpected result: $result", result is DexControlFlowFlattener.SafeFlattenResult.Ok)
+        assertTrue(
+            "per-target regions should recover the method: $result",
+            (result as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks > 0,
+        )
+    }
+
     private fun methodWithFloatArrayParam(
         registerCount: Int,
         instructions: List<Instruction>,
@@ -572,15 +631,17 @@ class DexFlattenTypeVerifierTest {
             DexControlFlowFlattener.Config(partitionedFallback = false),
             verifier = verifier,
         )
+        // 每个目标单独成 region 后，入口只保留该目标原来的前驱集合，冲突消失，
+        // 不再需要退回较弱的分区 dispatcher。
         assertTrue("unexpected result: $shared", shared is DexControlFlowFlattener.SafeFlattenResult.Ok)
-        assertEquals("unexpected result: $shared", 0, (shared as DexControlFlowFlattener.SafeFlattenResult.Ok).blocks)
-        assertTrue("unexpected result: $shared", shared.skipReason?.startsWith("type-conflict") == true)
+        val sharedOk = shared as DexControlFlowFlattener.SafeFlattenResult.Ok
+        assertTrue("fine regions should flatten: $shared", sharedOk.blocks > 0)
+        assertTrue("expected the shared (stronger) dispatcher", !sharedOk.partitioned)
 
         val partitioned = DexControlFlowFlattener.flatten(m, config, verifier = verifier)
         assertTrue("unexpected result: $partitioned", partitioned is DexControlFlowFlattener.SafeFlattenResult.Ok)
         val ok = partitioned as DexControlFlowFlattener.SafeFlattenResult.Ok
-        assertTrue("partitioned dispatcher should flatten: $partitioned", ok.blocks > 0)
-        assertTrue("expected partitioned dispatcher", ok.partitioned)
+        assertTrue("fallback path should flatten: $partitioned", ok.blocks > 0)
     }
 
     /**

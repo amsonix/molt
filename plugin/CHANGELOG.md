@@ -21,6 +21,12 @@
   sample, flatten successes are unchanged (20), DEX grows by 208 B (+0.17%, inside the +3%
   budget), the APK size is unchanged, and the rebuilt sample passes Pixel 4 all-class ART
   verification.
+- **Per-target dispatch regions recover type conflicts.** When a dispatcher candidate is
+  rejected only because a read merges register types, the flattener retries with one switch
+  region per target (bounded to eight targets); each region entry then keeps exactly that
+  target's original predecessor set. On the real project this gives 92,343 flattened methods (+81)
+  and moves 16,421 methods from the weaker partitioned fallback to the shared dispatcher;
+  the APK grows by 49 KB and the build passes Pixel 4 all-class ART verification.
 - **DEX flatten widening can insert above the 4-bit register space.** When the bottom
   shift would push a `12x`/`11n`/`22c`/`22t`/`35c`/`45cc` operand past v15, the flattener
   searches upward from the highest narrow operand for a safe insertion point (bounded by

@@ -174,7 +174,8 @@ ART 接受这些合并，说明该规则目前过度拒绝，**已回退、未�
 
 1. **共享 switch dispatcher**：所有分支经同一个 packed/sparse switch；目标数 ≥4 时拆成两个
    region，每个 region 只含目标集的一半（可证伪指标：单 region 最大目标数 ≤ `ceil(N/2)`），
-   因此单个 region 入口的前驱集合比整组更小；
+   因此单个 region 入口的前驱集合比整组更小；若仍因读取处类型冲突被拒，会在目标数 ≤8 时
+   重试“每个目标一个 region”，此时每个入口恰好只有该目标原来的前驱；
 2. **共享 if 链 dispatcher**：语义相同，当类型验证拒绝 switch 候选或 switch payload 处理不可用时
    回退到 if 链；
 3. **分区 dispatcher 回退**：共享候选被类型验证拒绝时，按源块的精确后继集合分组。每组的 dispatcher
