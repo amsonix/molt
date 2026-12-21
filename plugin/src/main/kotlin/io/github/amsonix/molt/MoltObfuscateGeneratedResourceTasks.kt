@@ -172,6 +172,13 @@ abstract class MoltObfuscateGenerateJunkKeepTask : DefaultTask() {
                         appendLine("-keep class $appId.shell.fogassets.* { *; }")
                     }
                 }
+                // R8 may inline a caller into another class and then drop the private
+                // synthetic concat helper, leaving the inlined copy with a dangling
+                // reference (NoSuchMethodError at runtime). Keep the helpers.
+                appendLine("# molt: generated string-concat helper keep rules")
+                appendLine("-keepclassmembers class ** {")
+                appendLine("    static synthetic java.lang.String \$\$molt_concat_*(...);")
+                appendLine("}")
             },
         )
     }

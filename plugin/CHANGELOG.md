@@ -4,6 +4,14 @@
 
 ### Added
 
+- **String-concat helpers are kept and uniquely named.** R8 could inline a caller into
+  another class and then drop the private synthetic `$$molt_concat_N` helper, leaving the
+  inlined copy with a dangling reference: entering the member-points page crashed with
+  `NoSuchMethodError: No static method $$molt_concat_0(...) in class L...;`. Helper names now
+  include a class-derived salt, and the generated keep rules pin
+  `static synthetic java.lang.String $$molt_concat_*(...)`. A static scan of the rebuilt
+  artifact finds 2,626 helpers, 2,576 call sites and zero dangling references (the old
+  artifact shows the three dangling `q3b.$$molt_concat_0` references).
 - **XOR-shared DEX dispatcher state.** The switch dispatcher keeps the block id split across
   two registers and selects on `state ^ share`, so no single register holds the id. Each
   branch edge writes both shares, every region entry starts with the xor, and the default

@@ -359,7 +359,10 @@ internal class StringEncryptVisitor(
 
     private fun nextConcatHelperName(): String {
         while (true) {
-            val name = "\$\$molt_concat_${concatHelperSerial++}"
+            // 带类名盐：R8 垂直合并类时，不同类的同名 helper 会互相混淆/覆盖，
+            // 调用点最终可能引用一个不存在的方法（NoSuchMethodError）。
+            val salt = (ownerInternalName ?: "").hashCode().toUInt().toString(16)
+            val name = "\$\$molt_concat_${salt}_${concatHelperSerial++}"
             if (name !in methodNames) {
                 methodNames += name
                 return name
