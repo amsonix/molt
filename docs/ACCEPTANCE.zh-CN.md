@@ -27,7 +27,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 
 | 编号 | 验收点 | 判定标准 | 方式 | 执行入口 |
 |---|---|---|---|---|
-| **G1** | 单元测试 | 531 条全绿、0 失败（16 skipped） | **自动** | `./gradlew :plugin:test :resource-keep:test` |
+| **G1** | 单元测试 | 570 条全绿、0 失败（16 skipped） | **自动** | `./gradlew :plugin:test :resource-keep:test` |
 | **G2** | AGP E2E 探针 | APK / AAB 变换 + AAR 合并 8 条全过 | **自动** | `regression.sh`（`--fast` 会跳过） |
 | **G3** | app 通道产物 | APK 与 AAB 都能构建出来 | **自动** | `regression.sh` |
 | **G4** | APK 资源名混淆 | 原资源名 `color_2E79B8` 在 arsc 里消失 | **自动** | `regression.sh` |
@@ -212,7 +212,7 @@ cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity
 ### 1.3.1 1.6.0 专项验收（G34–G42 / R13–R15）
 
 ```bash
-# 0. 单测（G36–G40 的自动断言；当前 531 条）
+# 0. 单测（G36–G40 的自动断言；当前 570 条）
 ./gradlew :plugin:test
 
 # 1. 发布产物敏感扫描（G35）：正常通过；注入一个 jar 里存在的词应 FAILED
@@ -315,7 +315,7 @@ cp sample/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app
 ./tools/agp-compat.sh
 ```
 
-期望：单测 531 / 0；F22/F23 通过且报告 DEX flatten 尝试数与成功数 > 0；R6 在 AGP 9 两行通过；
+期望：单测 570 / 0；F22/F23 通过且报告 DEX flatten 尝试数与成功数 > 0；R6 在 AGP 9 两行通过；
 24 个 StressProbe 结果 off/on 一致；运行时日志有 `flatprobe=ok` / `flatsem=ok`；18 行矩阵
 及其 R6 列通过。严格门禁的 fail/warn/off 场景仍是 §1.3.1 的 G43。真实工程 D18 数字与
 Compose/JNI-heavy 形态核查（KMP 未覆盖）是 [releases/1.7.0.zh-CN.md](releases/1.7.0.zh-CN.md)

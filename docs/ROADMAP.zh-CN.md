@@ -64,7 +64,7 @@
 - 验收：每个新增支持形态有反向/回归测试；full-feature 成功数提升且跳过分类可解释；全类 ART verify、冷启动退化 ≤5%；默认仍 opt-in。
 - 进展（未验收）：已实现“扩容插入点位于窄编码空间之上”（低位平移会推出 v15 时，从窄编码最高操作数 + 1
   起向上搜索安全插入点，上限为参数区起点），用来回收 invalid-register 失败；已加反向测试
-  （窄编码落在参数区时仍失败回退），正向路径也由完整类型验证器覆盖。精确类型/常量模型尚未实现，覆盖数与全类 ART verify
+  （窄编码落在参数区时仍失败回退），正向路径也由完整类型验证器覆盖。精确类型/常量模型已实现族/常量/引用切片（接收者准入经 A/B 回退），尚未覆盖 ART 全部语义；覆盖数与全类 ART verify
   仍待在 full-feature 语料与真机上复验。sample release（`-PflattenDsl`，AGP 8.0.2）
   构建通过：46 次尝试 / 20 成功 / 分区 6。该 APK 已在 Pixel 4（API 33）上安装启动，
   全部 acceptance/stress 探针输出正确，`cmd package compile -m verify -f` 返回 Success，
@@ -75,7 +75,7 @@
   分区派发 45,856（D18 基线为 282,703 / 91,579 / 分区 45,907）。invalid-register 失败从
   5,774 降到约 830，但 too-many-blocks（5,736）与 no-free-register（2,928）成为主要失败。
   Pixel 4：全类 ART verify 返回 Success、启动后无 FATAL/VerifyError、冷启动中位数 790 ms
-  （基线 824 ms，未退化）。flatten 与 FLT 仍默认关闭（`flatten=false`、`predicateTier=xorShare`）。
+  （基线 824 ms，未退化）。flatten 仍默认关闭（`flatten=false`）；FLT 已成为默认谓词档（`predicateTier=flt`，真机 A/B 通过）。
 - 2026-12-19 精确族守卫接入：候选方法经 `DexFamilyAnalysis` 证明所有读取处单族时，跳过
   base 级 `family-mix` 粗守卫（constant-precision / reference 守卫保留）。真实工程 复跑：
   成功 91,663 → 92,264（+601），family-mix 1,849 → 1,109；Pixel 4 安装启动正常、20 秒内

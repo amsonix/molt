@@ -112,7 +112,7 @@ DEX method
 `single-block` 等不适用形态记为 skip，不是方法失败；只有真正的改写错误才记为失败。
 给定 seed 与输入时，候选选择是确定性的。
 
-### 2.5 精确类型/常量模型（设计，未实现）
+### 2.5 精确类型/常量模型（部分实现）
 
 当前的逐指令比较复用了 dexlib2 的推断，它在三处比 ART 粗：
 
@@ -353,7 +353,7 @@ dispatcher 入口标签错误在启动时 ANR。这些数字从未计入交付�
 
 ## 8. 已知限制与后续工作
 
-- **类型覆盖：** ART 精确常量模型仍未实现。read-conflict、family-mix、invalid-register 与块预算
+- **类型覆盖：** ART 精确常量模型仍不完整（族/常量/引用切片已实现）。read-conflict、family-mix、invalid-register 与块预算
   跳过仍在；D3M 的分区 constant-precision 恢复不是通用模型。
 - **Dispatcher 强度：** state 已改为 XOR share；分区 dispatcher 仍占相当比例，部分方法保留
   直接 switch 边。更强的动态 state 编码仍未实现。

@@ -27,7 +27,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 
 | ID | Item | Pass condition | How | Entry point |
 |---|---|---|---|---|
-| **G1** | Unit tests | 531 tests, 0 failures (16 skipped) | **auto** | `./gradlew :plugin:test :resource-keep:test` |
+| **G1** | Unit tests | 570 tests, 0 failures (16 skipped) | **auto** | `./gradlew :plugin:test :resource-keep:test` |
 | **G2** | AGP E2E probes | 8 probes (APK/AAB transform + AAR merge) pass | **auto** | `regression.sh` (skipped by `--fast`) |
 | **G3** | app-channel artifacts | APK and AAB both build | **auto** | `regression.sh` |
 | **G4** | APK resource obfuscation | original name `color_2E79B8` gone from arsc | **auto** | `regression.sh` |
@@ -199,7 +199,7 @@ cat app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/integrity
 ### 1.3.1 1.6.0-specific checks (G34–G42 / R13–R15)
 
 ```bash
-# 0. Unit tests (automatic assertions for G36–G40; currently 531)
+# 0. Unit tests (automatic assertions for G36–G40; currently 570)
 ./gradlew :plugin:test
 
 # 1. Publish-artifact sensitive scan (G35): pass normally; injecting a word found in the jar must FAIL
@@ -305,7 +305,7 @@ cp sample/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app
 ./tools/agp-compat.sh
 ```
 
-Expected: the unit suite is 531 / 0; F22/F23 pass and report DEX flatten attempted and flattened
+Expected: the unit suite is 570 / 0; F22/F23 pass and report DEX flatten attempted and flattened
 methods > 0; R6 passes on the AGP 9 rows; the 24 StressProbe results match off/on; the runtime log
 has `flatprobe=ok` / `flatsem=ok`; the 18-row matrix and its R6 column pass. The strict-gate
 fail/warn/off scenarios remain G43 in §1.3.1. Real-project D18 numbers and the Compose/JNI-heavy

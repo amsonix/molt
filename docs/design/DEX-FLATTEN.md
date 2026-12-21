@@ -133,7 +133,7 @@ No exception path is allowed to leave a method half-rewritten. The main reason f
 `single-block` and similar non-applicable shapes are skips, not method failures. Only actual
 rewrite errors count as failures. Candidate selection is deterministic for a given seed/input.
 
-### 2.5 Precise type/constant model (design, not implemented)
+### 2.5 Precise type/constant model (partially implemented)
 
 The per-instruction comparison reuses dexlib2's inference, which is coarser than ART in
 three places:
@@ -410,7 +410,7 @@ direct switch) and device evidence.
 
 ## 8. Known limits and next work
 
-- **Type coverage:** the exact ART constant model is still not implemented. Read-conflict, family
+- **Type coverage:** the exact ART constant model is still incomplete (family/constant/reference slices exist). Read-conflict, family
   mix, invalid register and block-budget skips remain; D3M's partitioned constant-precision
   recovery is not a general model.
 - **Dispatcher strength:** the state is now XOR shared (two registers, `state ^ share` selects the
