@@ -106,6 +106,17 @@ case "$install_out" in
   *) printf '%s\n' "$install_out" | sed 's/^/    /'; fail "安装失败（已重试 3 次）" ;;
 esac
 
+# 全类 ART verify：Success 是硬性门槛。注意它可能容忍 soft failure
+# （实测出现过返回 Success 但运行期 VerifyError），所以启动后还要扫验证器日志。
+verify_out=$(adb_retry 3 "$ADB" shell cmd package compile -m verify -f "$PKG") || true
+case "$verify_out" in
+  *Success*) ok "ART 全类 verify 通过" ;;
+  *)
+    printf '%s\n' "$verify_out" | sed 's/^/    /'
+    fail "ART 全类 verify 失败（见上方输出）"
+    ;;
+esac
+
 # 清掉旧进程，确保这次看到的是新启动
 adb_retry 2 "$ADB" shell am force-stop "$PKG" >/dev/null 2>&1 || true
 
@@ -250,6 +261,16 @@ ok "无 FATAL 崩溃"
 
 [ -n "$pid" ] || { diagnostic; fail "进程已退出"; }
 ok "进程存活（pid=${pid}）"
+
+# 运行期验证器日志：compile -m verify 会漏掉 soft failure，这里补最后一道。
+verifier_errors=$(adb_retry 2 "$ADB" logcat -d 2>/dev/null \
+  | grep -E "Rejecting class|VerifyError|failed to verify|Imprecise Constant|not instance of|unexpected as arg" \
+  | head -5)
+if [ -n "$verifier_errors" ]; then
+  printf '%s\n' "$verifier_errors" | sed 's/^/    /'
+  fail "运行期出现 ART 验证失败（compile -m verify 未捕获）"
+fi
+ok "运行期无 ART 验证失败日志"
 
 if [ "$KEEP" = "1" ]; then
   printf '  （--keep：保留已安装的包）\n'

@@ -101,6 +101,7 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **R8** | AAR 改名组件 | 宿主能 `startActivity` 到 AAR 里改名后的组件（`sdk-start=ok`） | **自动**（需设备） | `runtime-acceptance.sh` |
 | **R9** | provider 初始化 | AAR 的 `ContentProvider`（解密入口）随进程启动初始化，无 `ClassNotFoundException` | **自动**（需设备） | `runtime-acceptance.sh`（崩溃即失败） |
 | **R10** | 宿主 release 运行时 | 装宿主 **release**（开 R8）包，R7–R9 与 debug 一致 | **自动**（需设备） | `regression.sh --runtime`（含 debug + release 两段） |
+| **R16** | 全类 ART verify + 运行期验证日志 | `cmd package compile -m verify -f <pkg>` 返回 `Success`，**且** logcat 无 `Rejecting class` / `VerifyError` / `failed to verify`（该命令会容忍 soft failure） | **自动**（需设备） | `runtime-acceptance.sh`（每次真机验收与 CI `runtime-smoke` 都会跑） |
 | **R11** | 控制流真机 | 装包启动无 `VerifyError`/FATAL，R4/R5 仍 ok | **A 类·自动**（需设备；CI `runtime-smoke` 模拟器） | `runtime-acceptance.sh --app` + `adb logcat` |
 | **R12** | res/raw 运行时 | 日志 `raw=ok:molt-raw-plain:raw-probe-ok` 与 `rawtyped=ok:...:molt-raw-plain:raw-probe-ok`；TypedValue 由 framework 填充 | **A 类·自动**（需设备；CI `runtime-smoke` 模拟器） | 同 R11 |
 | **R13** | 运行时按名查找（1.6 真机） | 日志 `lookup=ok` | **A 类·自动**（设备） | `runtime-acceptance.sh --app` |

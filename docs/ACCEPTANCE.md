@@ -98,6 +98,7 @@ runner prints `（…skipped）` instead of ✅. **A skipped A-class item counts
 | **R8** | AAR renamed component | host starts the renamed component (`sdk-start=ok`) | **auto** (device) | `runtime-acceptance.sh` |
 | **R9** | Provider initialization | the AAR's `ContentProvider` initializes on process start | **auto** (device) | `runtime-acceptance.sh` |
 | **R10** | Host **release** runtime | release (R8 on) host behaves like debug for R7–R9 | **auto** (device) | `regression.sh --runtime` (debug + release passes) |
+| **R16** | All-class ART verify + runtime verifier log | `cmd package compile -m verify -f <pkg>` returns `Success` **and** logcat has no `Rejecting class` / `VerifyError` / `failed to verify` (the compile command tolerates soft failures) | **auto** (device) | `runtime-acceptance.sh` (runs on every device acceptance and in CI `runtime-smoke`) |
 | **R11** | Control flow on device | no `VerifyError`/`FATAL`, R4/R5 still pass | **A · auto** (device; CI `runtime-smoke` emulator) | `runtime-acceptance.sh --app` + logcat |
 | **R12** | res/raw at runtime | log shows `raw=ok:molt-raw-plain:raw-probe-ok` and `rawtyped=ok:...:molt-raw-plain:raw-probe-ok`; TypedValue is filled by framework | **A · auto** (device; CI `runtime-smoke` emulator) | same as R11 |
 | **R13** | Runtime name lookup (1.6, device) | log shows `lookup=ok` | **A · auto** (device) | `runtime-acceptance.sh --app` |
