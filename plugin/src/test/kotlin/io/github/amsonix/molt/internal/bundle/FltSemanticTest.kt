@@ -21,6 +21,8 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction12x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21s
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21t
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction22b
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction22t
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction22x
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction23x
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -71,12 +73,18 @@ class FltSemanticTest {
         ),
     )
 
-    private fun run(method: Method, input: Int): Int? {
+    private fun run(method: Method, input: Int, arrayInput: IntArray? = null): Int? {
         val implementation = method.implementation!!
         val instructions = implementation.instructions.toList()
         val registers = IntArray(implementation.registerCount)
-        var parameter = implementation.registerCount - 1
-        registers[parameter] = input
+        val arrays = mutableListOf<IntArray>()
+        if (arrayInput == null) {
+            registers[implementation.registerCount - 1] = input
+        } else {
+            registers[implementation.registerCount - 2] = input
+            registers[implementation.registerCount - 1] = 0
+            arrays += arrayInput
+        }
         val addressOf = IntArray(instructions.size)
         val indexOfAddress = HashMap<Int, Int>()
         var address = 0
@@ -129,6 +137,25 @@ class FltSemanticTest {
                     registers[pair.registerA] = registers[pair.registerB]
                     index + 1
                 }
+                Opcode.ARRAY_LENGTH -> {
+                    val pair = instruction as TwoRegisterInstruction
+                    registers[pair.registerA] = arrays[registers[pair.registerB]].size
+                    index + 1
+                }
+                Opcode.AGET -> {
+                    val triple = instruction as ThreeRegisterInstruction
+                    registers[triple.registerA] = arrays[registers[triple.registerB]][registers[triple.registerC]]
+                    index + 1
+                }
+                Opcode.IF_GE -> {
+                    val pair = instruction as TwoRegisterInstruction
+                    val offset = (instruction as OffsetInstruction).codeOffset
+                    if (registers[pair.registerA] >= registers[pair.registerB]) {
+                        indexOfAddress.getValue(addressOf[index] + offset)
+                    } else {
+                        index + 1
+                    }
+                }
                 Opcode.NOT_INT -> {
                     val pair = instruction as TwoRegisterInstruction
                     registers[pair.registerA] = registers[pair.registerB].inv()
@@ -167,6 +194,16 @@ class FltSemanticTest {
                         left == right -> 0
                         else -> -1
                     }
+                    index + 1
+                }
+                Opcode.MUL_LONG, Opcode.REM_LONG -> {
+                    val triple = instruction as ThreeRegisterInstruction
+                    val left = long(triple.registerB)
+                    val right = long(triple.registerC)
+                    setLong(
+                        triple.registerA,
+                        if (instruction.opcode == Opcode.MUL_LONG) left * right else left % right,
+                    )
                     index + 1
                 }
                 Opcode.ADD_INT, Opcode.SUB_INT, Opcode.XOR_INT, Opcode.MUL_INT -> {
@@ -236,6 +273,73 @@ class FltSemanticTest {
                     run(original, input).toString(),
                     run(rewritten, input).toString(),
                 )
+            }
+        }
+    }
+
+    /** 更接近真实解密器：循环 + 数组读 + 宽值，寄存器区留出 FLT 需要的空隙。 */
+    private fun loopProbe(): Method = ImmutableMethod(
+        "Lfixture/FltProbe;",
+        "loopProbe",
+        listOf(
+            ImmutableMethodParameter("I", null, null),
+            ImmutableMethodParameter("[I", null, null),
+        ),
+        "I",
+        AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+        null,
+        null,
+        ImmutableMethodImplementation(
+            20,
+            listOf(
+                ImmutableInstruction11n(Opcode.CONST_4, 0, 3),
+                ImmutableInstruction22x(Opcode.MOVE_FROM16, 6, 19),
+                ImmutableInstruction12x(Opcode.ARRAY_LENGTH, 1, 6),
+                ImmutableInstruction21s(Opcode.CONST_16, 2, 0),
+                ImmutableInstruction22t(Opcode.IF_GE, 2, 1, 13),
+                ImmutableInstruction23x(Opcode.AGET, 3, 6, 2),
+                ImmutableInstruction23x(Opcode.ADD_INT, 0, 0, 3),
+                ImmutableInstruction21s(Opcode.CONST_16, 4, 9),
+                ImmutableInstruction23x(Opcode.XOR_INT, 0, 0, 4),
+                ImmutableInstruction22b(Opcode.ADD_INT_LIT8, 2, 2, 1),
+                ImmutableInstruction10t(Opcode.GOTO, -12),
+                ImmutableInstruction22x(Opcode.MOVE_FROM16, 7, 18),
+                ImmutableInstruction12x(Opcode.INT_TO_LONG, 4, 7),
+                ImmutableInstruction22x(Opcode.MOVE_WIDE_FROM16, 2, 4),
+                ImmutableInstruction12x(Opcode.MUL_LONG_2ADDR, 2, 4),
+                ImmutableInstruction11x(Opcode.RETURN, 0),
+            ),
+            emptyList(),
+            emptyList(),
+        ),
+    )
+
+    @Test
+    fun fltPredicatePreservesLoopAndArraySemantics() {
+        val original = loopProbe()
+        val arrays = listOf(
+            intArrayOf(),
+            intArrayOf(1),
+            intArrayOf(1, -2, 3, 4),
+            intArrayOf(0, 0, 0, 0, 7),
+        )
+        for (seed in 0 until 20) {
+            val flt = DexControlFlowConfig(seed = seed, intensity = "full", predicateTier = "flt")
+            val outcome = DexControlFlow.rewriteClass(classOf(original), flt)
+            val rewritten = outcome.classDef.directMethods.single()
+            org.junit.Assert.assertTrue("no L1 site inserted (seed=$seed)", outcome.l1Sites > 0)
+            org.junit.Assert.assertTrue(
+                "FLT sequence not inserted (seed=$seed)",
+                rewritten.implementation!!.instructions.any { it.opcode == Opcode.INT_TO_LONG },
+            )
+            for (array in arrays) {
+                for (input in -20..20) {
+                    assertEquals(
+                        "seed=$seed input=$input array=${array.contentToString()}",
+                        run(original, input, array).toString(),
+                        run(rewritten, input, array).toString(),
+                    )
+                }
             }
         }
     }
