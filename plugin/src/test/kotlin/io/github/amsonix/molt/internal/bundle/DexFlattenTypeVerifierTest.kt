@@ -1062,6 +1062,11 @@ class DexFlattenTypeVerifierTest {
                     val offset = (instruction as OffsetInstruction).codeOffset
                     indexOfAddress.getValue(addressOf[index] + offset)
                 }
+                Opcode.XOR_INT -> {
+                    val triple = instruction as org.jf.dexlib2.iface.instruction.ThreeRegisterInstruction
+                    registers[triple.registerA] = registers[triple.registerB] xor registers[triple.registerC]
+                    index + 1
+                }
                 Opcode.PACKED_SWITCH, Opcode.SPARSE_SWITCH -> {
                     val register = (instruction as OneRegisterInstruction).registerA
                     val payload = instructions[indexOfAddress.getValue(addressOf[index] + (instruction as OffsetInstruction).codeOffset)] as SwitchPayload
