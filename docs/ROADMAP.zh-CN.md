@@ -68,16 +68,16 @@
   仍待在 full-feature 语料与真机上复验。sample release（`-PflattenDsl`，AGP 8.0.2）
   构建通过：46 次尝试 / 20 成功 / 分区 6。该 APK 已在 Pixel 4（API 33）上安装启动，
   全部 acceptance/stress 探针输出正确，`cmd package compile -m verify -f` 返回 Success，
-  无 FATAL/VerifyError。the real project release 上的 A/B（9 个 dex 合计）：接收者类型准入开启时
+  无 FATAL/VerifyError。真实工程 release 上的 A/B（9 个 dex 合计）：接收者类型准入开启时
   81,411 个成功方法，关闭时 91,665；关闭检查的 APK 在 Pixel 4 上通过全类 ART verify，
   因此该准入已回退（`DexFamilyAnalysis` 与单测保留）。
-- 2026-12-19 最终代码复跑（the real project Google release，9 dex）：尝试 282,678 / 成功 91,663 /
+- 2026-12-19 最终代码复跑（真实工程 Google release，9 dex）：尝试 282,678 / 成功 91,663 /
   分区派发 45,856（D18 基线为 282,703 / 91,579 / 分区 45,907）。invalid-register 失败从
   5,774 降到约 830，但 too-many-blocks（5,736）与 no-free-register（2,928）成为主要失败。
   Pixel 4：全类 ART verify 返回 Success、启动后无 FATAL/VerifyError、冷启动中位数 790 ms
   （基线 824 ms，未退化）。flatten 与 FLT 仍默认关闭（`flatten=false`、`predicateTier=xorShare`）。
 - 2026-12-19 精确族守卫接入：候选方法经 `DexFamilyAnalysis` 证明所有读取处单族时，跳过
-  base 级 `family-mix` 粗守卫（constant-precision / reference 守卫保留）。the real project 复跑：
+  base 级 `family-mix` 粗守卫（constant-precision / reference 守卫保留）。真实工程 复跑：
   成功 91,663 → 92,264（+601），family-mix 1,849 → 1,109；Pixel 4 安装启动正常、20 秒内
   无 VerifyError/Rejecting class，全类 ART verify 返回 Success。
 
@@ -103,7 +103,7 @@
 | P2 | switch key 随机化 + payload padding | ✅ 1.8.0 开发中已实现：state key 为互不相同的随机 15 位值（`const/16` 上限），switch payload 前有 0–2 条确定性 NOP padding；531 单测 / 0 失败，sample 回归 74/0 | DEX 确定性与真机语义一致（已有 off/on 基准与真机 runtime） |
 | P2 | 覆盖率 / 体积 CI gate | ✅ 体积半已实现（1.8.0 开发中）：`regression.sh` 断言 APK/DEX ≤ 基线 +3%，`scripts/artifact_budget.py` 含 `--self-test` / `--update`；测试覆盖率 gate 已实现：`jacocoTestCoverageVerification` 行覆盖率下限 55%（2026-12-18 实测 57.63%），进入 `regression.sh` | 阈值进 CI；失败不静默 |
 | P2 | R8 config analyzer 反馈回路 | ✅ 已实现：读取 R8 的 `configuration.txt`，按来源统计过宽 keep 规则并写入构建日志；`-Pmolt.r8ConfigAnalysis.fail=true` 时高危规则让构建失败 | keep 规则过宽时可告警/失败 |
-| P3 | 多 region dispatcher | ✅ 已实现：目标数 ≥4 的 dispatch group 拆成两个 switch region。可证伪指标：单 region 最大目标数 ≤ `ceil(N/2)`。read-conflict 时还会按“每个目标一个 region”重试（≤8 目标）：the real project 成功 92,262→92,343，分区回退 42,278→25,857，APK +49 KB，Pixel 4 全类 ART verify 通过 | 指标可测且不劣化覆盖/体积 |
+| P3 | 多 region dispatcher | ✅ 已实现：目标数 ≥4 的 dispatch group 拆成两个 switch region。可证伪指标：单 region 最大目标数 ≤ `ceil(N/2)`。read-conflict 时还会按“每个目标一个 region”重试（≤8 目标）：真实工程 成功 92,262→92,343，分区回退 42,278→25,857，APK +49 KB，Pixel 4 全类 ART verify 通过 | 指标可测且不劣化覆盖/体积 |
 | 条件 | FLT 默认启用 | 仍为 opt-in；活跃性临时寄存器分配已实现。2026-12-21 同条件 A/B（同一设备、同一等待时间）：FLT 版出现 41 个 FATAL、43 个 `NoClassDefFoundError` 且进程死亡；默认版 0 崩溃、进程存活 → 运行期问题**确由 FLT 引起**（没有 VerifyError/Rejecting class）。`cmd package compile -m verify -f` 对两者都返回 Success，说明它不能作为门禁。APK +131 KB（+0.14%）；xorShare 冷启动中位数 824 ms | 先定位 FLT 造成的运行期语义/初始化错误，并改用能捕获运行时崩溃的门禁 |
 | 低优先 | per-replica（3–10 副本） | 数据已有、未排期 | 体积收益 vs 去重损失 |
 | 低优先 | PNG 无损压缩 | 未做 | 纯体积收益，不改变像素 |

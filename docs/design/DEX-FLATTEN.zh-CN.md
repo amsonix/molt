@@ -135,7 +135,7 @@ DEX method
 实现状态（2026-12-18）：`DexFamilyAnalysis` 已实现族位集传播、float 存储读取修正，以及
 引用描述符集合 + `invoke-*` 接收者的可赋值性检查（数组、接口、无法解析的类保守不报）。
 常量切片（2026-12-20）也实现了常量传播格 `bottom < constant < non-constant`。用它放宽
-`constant-precision` 守卫在 the real project 上只增加 42 个方法，且真机出现
+`constant-precision` 守卫在 真实工程 上只增加 42 个方法，且真机出现
 `ar4.p`: register v2 has type Integer but expected Float 的 VerifyError，因此该放宽已回退：
 ART 在 float 使用点要求 FLOAT，普通 INTEGER 并不可接受，模型必须同时建模 int/float 合并，
 而不只是常量性。
@@ -143,9 +143,9 @@ ART 在 float 使用点要求 FLOAT，普通 INTEGER 并不可接受，模型必
 `IsFloatTypes(kind) = kind == kFloat || IsConstant(kind)`，而
 `AssignabilityFrom(kFloat, rhs)` 要求 rhs 是 float 类型：因此 float 使用点接受 FLOAT
 或**任意常量种类**，非恒定 INTEGER 会被硬性拒绝。第一版把“两个不同常量的合并”当成非恒定，
-多拒了 217 个方法；改为 `CONST_ANY`（ART 合并不同常量后仍是常量种类）后，the real project 成功
+多拒了 217 个方法；改为 `CONST_ANY`（ART 合并不同常量后仍是常量种类）后，真实工程 成功
 92,262（仅比基线少 2），真机启动正常、全类 ART verify 返回 Success，该检查保留。
-接收者检查曾接入类型验证做 A/B：the real project release（9 个 dex 合计）上它拒绝 13,393 个候选；
+接收者检查曾接入类型验证做 A/B：真实工程 release（9 个 dex 合计）上它拒绝 13,393 个候选；
 关闭后平坦化 91,665 个方法（开启时 81,411），且关闭检查的 APK 在 Pixel 4 上通过全类 ART verify。
 ART 接受这些合并，说明该规则目前过度拒绝，**已回退、未接入准入**。基于族位集的保守
 守卫放宽同样未接入：需要能更贴近 ART 合并语义的模型。
@@ -228,7 +228,7 @@ constant-precision 从 10,540 降到 2,283。新增的 8,258 个成功全部使�
 集合保持的准入放宽，不是完整的 ART 常量模型。剩余跳过集中在 read-conflict（5,410）、
 family-mix（1,848）与 invalid-register（5,774）。
 
-**2026-12-19 复跑（最终代码，含扩容插入点与多 region dispatcher；the real project Google release，9 dex）：**
+**2026-12-19 复跑（最终代码，含扩容插入点与多 region dispatcher；真实工程 Google release，9 dex）：**
 282,678 尝试 / 91,663 成功（共享 45,807 + 分区 45,856）；跳过 181,524（single-block 164,375、
 read-conflict 5,374、no-dispatch-target 4,726、constant-precision 2,283、family-mix 1,849…）；
 失败 9,491（too-many-blocks 5,736、no-free-register 2,928、invalid-register 约 830）。
