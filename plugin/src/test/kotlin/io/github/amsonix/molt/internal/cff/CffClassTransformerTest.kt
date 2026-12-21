@@ -635,6 +635,54 @@ class CffClassTransformerTest {
     }
 
     /**
+     * javac 的真实形状：try 体以 ireturn 结束，handler 紧跟其后。
+     * 用来复现“平坦化后 COMPUTE_FRAMES 在 Frame.merge 越界”的问题。
+     */
+    @Test
+    fun javacShapedTryCatchStaysWritable() {
+        val node = ClassNode()
+        node.version = Opcodes.V17
+        node.access = Opcodes.ACC_PUBLIC
+        node.name = "fixture/JavacTryCatch"
+        node.superName = "java/lang/Object"
+        val method = MethodNode(
+            Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC,
+            "guardedDiv",
+            "(I)I",
+            null,
+            null,
+        )
+        val start = LabelNode()
+        val end = LabelNode()
+        val handler = LabelNode()
+        method.instructions.add(start)
+        method.instructions.add(IntInsnNode(Opcodes.BIPUSH, 10))
+        method.instructions.add(VarInsnNode(Opcodes.ILOAD, 0))
+        method.instructions.add(InsnNode(Opcodes.IDIV))
+        method.instructions.add(end)
+        method.instructions.add(InsnNode(Opcodes.IRETURN))
+        method.instructions.add(handler)
+        method.instructions.add(VarInsnNode(Opcodes.ASTORE, 1))
+        method.instructions.add(InsnNode(Opcodes.ICONST_M1))
+        method.instructions.add(InsnNode(Opcodes.IRETURN))
+        method.tryCatchBlocks = mutableListOf(
+            TryCatchBlockNode(start, end, handler, "java/lang/ArithmeticException"),
+        )
+        method.maxLocals = 2
+        method.maxStack = 2
+        node.methods.add(method)
+
+        // 输入必须是带帧的合法类，否则加载阶段就会失败，掩盖我们要测的改写问题。
+        val inputWriter = org.objectweb.asm.ClassWriter(org.objectweb.asm.ClassWriter.COMPUTE_FRAMES)
+        node.accept(inputWriter)
+        val result = CffClassTransformer.transform(inputWriter.toByteArray(), setOf("fixture/JavacTryCatch"))
+
+        // 无论是否平坦化，输出必须是可写、可执行的合法类。
+        assertEquals(5, invokeMethod(result.bytes, "fixture.JavacTryCatch", "guardedDiv", 2))
+        assertEquals(-1, invokeMethod(result.bytes, "fixture.JavacTryCatch", "guardedDiv", 0))
+    }
+
+    /**
      * try/catch 的 start/end/handler 都是块边界；handler 入口允许栈深 1，
      * 但块尾的状态赋值仍必须在空栈上执行。
      */
