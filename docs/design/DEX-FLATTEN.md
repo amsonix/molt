@@ -293,7 +293,7 @@ counted as delivered capability.
 
 ## 5. Validation
 
-- **Unit/TestKit:** the current suite is **556 tests, 0 failures, 16 skipped** (2026-12-19). It
+- **Unit/TestKit:** the current suite is **563 tests, 0 failures, 16 skipped** (2026-12-21). It
   includes type-verifier merge tests, ART merge-table installation, register-widening formats,
   dispatcher-label and line-number tests, try/catch/monitor/switch/fill-array cases, generated
   class exclusions, skip-reason counters, byte/instruction/register-limit regression checks, and
@@ -381,7 +381,7 @@ are why 1.7.0 keeps flatten opt-in by default.
 | D3K/D3L: liveness for if-chain pair / low-register preference | no coverage gain (83,321 / 83,320) | reverted |
 | D3N: low free-register pair fallback | 91,580 (+1, considered noise) | reverted |
 | typed spill / aggressive block reordering | high cost and risk, no validated benefit | not pursued |
-| XOR share / stronger state encoding | not needed for basic correctness; changes strength/cost | deferred |
+| XOR share | implemented: two-register state, `state ^ share` selects the block; verified on a Pixel 4 | stronger dynamic state encoding still deferred |
 
 **Selected implementation checkpoints**
 
@@ -413,9 +413,9 @@ direct switch) and device evidence.
 - **Type coverage:** the exact ART constant model is still not implemented. Read-conflict, family
   mix, invalid register and block-budget skips remain; D3M's partitioned constant-precision
   recovery is not a general model.
-- **Dispatcher strength:** more than half of current successful methods use the weaker partitioned
-  dispatcher, and some retain direct switch edges. Stronger state encoding/XOR shares and a more
-  general bounded multi-region design are not implemented.
+- **Dispatcher strength:** the state is now XOR shared (two registers, `state ^ share` selects the
+  block); partitioned dispatch still covers a large share and some methods retain direct switch
+  edges. Stronger dynamic state encoding is still not implemented.
 - **Register pressure:** no register spilling; the if-chain liveness/second-register paths and
   low-register pair experiments did not yield useful coverage.
 - **Environments:** low API levels (24–28) and second-device stress coverage were not part of the

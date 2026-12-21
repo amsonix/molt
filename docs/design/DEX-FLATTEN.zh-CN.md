@@ -193,7 +193,8 @@ switch 候选被拒绝，则用 if 链重试。state 编号采用 method seed �
 
 ### 3.3 State 编码与输出校验
 
-- state 赋值/加载使用整数寄存器；尚未实现 XOR share 或更强的动态 state 编码。
+- state 赋值/加载使用整数寄存器；switch dispatcher 使用 XOR share（两个寄存器，`state ^ share`
+  才等于块号），默认自环回到 switch 而不是 XOR。更强的动态 state 编码仍未实现。
 - 所有扩容与分支改写完成后，label 会重新绑定到最终块入口。只有原始分支确实指向的入口块
   才会被派发，避免人造的 dispatcher 入口回边。GOTO 起始块必须指向插入的 state 赋值。
 - 每个改写方法通过 `MutableMethodImplementation` 写回，并再次校验。每个候选在改写前后都由
@@ -247,7 +248,7 @@ D3I 83,321 → D3M 91,579。D1/D2 历史见 §7；不支持或不安全的形态
 
 ## 5. 验证
 
-- **单测/TestKit：** 当前 **556 项，0 失败，16 skipped**（2026-12-19）。覆盖类型 verifier 的
+- **单测/TestKit：** 当前 **563 项，0 失败，16 skipped**（2026-12-21）。覆盖类型 verifier 的
   merge 测试、ART merge-table 安装、寄存器扩容格式、dispatcher 标签与行号、try/catch/monitor/
   switch/fill-array 形态、生成类排除、跳过原因计数、字节/指令/寄存器上限回归，以及 stress 夹具
   驱动。门禁见 [ACCEPTANCE](../ACCEPTANCE.zh-CN.md)。
@@ -325,7 +326,7 @@ sample 上 class CFF 与 DEX flatten 的强度对照还会改变 jadx 输出，�
 | D3K/D3L：if 链 pair 的活跃性 / 低寄存器优先 | 没有覆盖收益（83,321 / 83,320） | 已回退 |
 | D3N：低空闲寄存器 pair 回退 | 91,580（+1，视为噪声） | 已回退 |
 | typed spill / 激进块重排 | 成本与风险高，收益未验证 | 不采用 |
-| XOR share / 更强 state 编码 | 不影响基本正确性；改变强度/成本 | 延后 |
+| XOR share | 已实现：双寄存器 state，`state ^ share` 选择块；sample 真机验证通过 | 更强动态 state 编码仍延后 |
 
 **选定实现检查点**
 
@@ -354,8 +355,8 @@ dispatcher 入口标签错误在启动时 ANR。这些数字从未计入交付�
 
 - **类型覆盖：** ART 精确常量模型仍未实现。read-conflict、family-mix、invalid-register 与块预算
   跳过仍在；D3M 的分区 constant-precision 恢复不是通用模型。
-- **Dispatcher 强度：** 当前成功方法中超过一半使用较弱的分区 dispatcher，部分保留直接 switch
-  边。更强的 state 编码/XOR share 与更一般的有界多 region 设计尚未实现。
+- **Dispatcher 强度：** state 已改为 XOR share；分区 dispatcher 仍占相当比例，部分方法保留
+  直接 switch 边。更强的动态 state 编码仍未实现。
 - **寄存器压力：** 没有寄存器溢出；if 链活跃性/第二寄存器路径与低寄存器 pair 实验没有带来
   有用的覆盖。
 - **环境：** 最近受控矩阵没有覆盖低 API（24–28）与第二台设备的 stress 复测。真实工程的全类 ART

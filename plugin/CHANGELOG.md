@@ -4,6 +4,14 @@
 
 ### Added
 
+- **XOR-shared DEX dispatcher state.** The switch dispatcher keeps the block id split across
+  two registers and selects on `state ^ share`, so no single register holds the id. Each
+  branch edge writes both shares, every region entry starts with the xor, and the default
+  self-loop re-enters at the switch. It needs the second register, so the single-register
+  path is unchanged. Sample: successes unchanged (20), partitioned 6 → 4, DEX +776 B,
+  APK unchanged, size budget passes, and the Pixel 4 runs it with `flatprobe=ok`,
+  `flatsem=ok`, stress `run=ok` and a successful all-class ART verification.
+
 - **FLT opaque predicates allocate their scratch registers from liveness.** The nine
   registers FLT needs (four wide pairs plus the compare result, all within v0-v15 because
   its operations are `12x`) are now taken from registers dead after the anchor, so the
