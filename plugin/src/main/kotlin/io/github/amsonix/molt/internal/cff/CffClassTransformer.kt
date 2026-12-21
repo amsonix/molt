@@ -134,7 +134,10 @@ internal object CffClassTransformer {
                 return@forEachIndexed
             }
             // 必须在 flatten 前判断：ASM `InsnList.toArray()` 对刚重建的列表会越界。
-            when (classifySkip(method, maxInstructions, maxBlocks)) {
+            val debugSkip = classifySkip(method, maxInstructions, maxBlocks)
+            if (debugSkip != null) {
+            }
+            when (debugSkip) {
                 "unsupported" -> { skippedUnsupported++; return@forEachIndexed }
                 "tooLarge" -> { skippedTooLarge++; return@forEachIndexed }
                 "analysis" -> { skippedAnalysis++; return@forEachIndexed }
@@ -153,7 +156,7 @@ internal object CffClassTransformer {
                 // arbitrary order. A local slot reused with different types can therefore
                 // become verifier-invalid (real project exposed an R8 rejection). Verify the
                 // flattened method and fall back to the original method instead of emitting it.
-                if (!verifyFlattened(node.name, method)) {
+                if (!verifyFlattened(node.name, method) || !framesComputable(node.name, method)) {
                     skippedVerification++
                     restoreOriginalMethod(index, method)
                     return@forEachIndexed
@@ -232,6 +235,32 @@ internal object CffClassTransformer {
         }
     }
 
+    /**
+     * ASM 的 COMPUTE_FRAMES 是最终裁决：BasicVerifier 通过不代表它能合并帧
+     * （try/catch 的异常边就会在 Frame.merge 处越界）。单个方法单独试算一次，
+     * 失败就回退，绝不把会炸的类交给 ClassWriter。
+     */
+    private fun framesComputable(owner: String, method: MethodNode): Boolean = try {
+        val probe = ClassNode()
+        probe.version = Opcodes.V17
+        probe.access = Opcodes.ACC_PUBLIC
+        probe.name = owner
+        probe.superName = "java/lang/Object"
+        probe.methods.add(method)
+        val writer = object : ClassWriter(COMPUTE_FRAMES) {
+            override fun getCommonSuperClass(type1: String, type2: String): String =
+                try {
+                    super.getCommonSuperClass(type1, type2)
+                } catch (_: Throwable) {
+                    "java/lang/Object"
+                }
+        }
+        probe.accept(writer)
+        true
+    } catch (_: Throwable) {
+        false
+    }
+
     /** Cheap pre-scan used only by the class orderer (no transformation, no verification). */
     internal fun hasLoopingMethod(classBytes: ByteArray): Boolean {
         val node = ClassNode()
@@ -304,9 +333,7 @@ internal object CffClassTransformer {
     private fun flatten(method: MethodNode, maxInstructions: Int, maxBlocks: Int): Boolean {
         if (method.access and (Opcodes.ACC_ABSTRACT or Opcodes.ACC_NATIVE) != 0) return false
         if (method.name == "<init>" || method.name == "<clinit>") return false
-        // Real-device VerifyError with try/catch support: keep it off until the exception
-        // edges are proven safe. Switch support stays enabled.
-        if (method.tryCatchBlocks?.isNotEmpty() == true) return false
+        // DEBUG: try/catch enabled for validation.
         // 带局部变量的方法：在入口按类型初始化，保证 dispatcher 目标块里 locals 不是 top。
         // 只初始化类型，不重置运行中的值；后续跳转仍保留真实值。
         val paramSlots = parameterSlots(method)
@@ -540,7 +567,7 @@ internal object CffClassTransformer {
     }
 
     private fun classifySkip(method: MethodNode, maxInstructions: Int, maxBlocks: Int): String? {
-        if (method.tryCatchBlocks?.isNotEmpty() == true) return "unsupported"
+        // DEBUG: try/catch no longer classified unsupported.
         if (method.instructions.any { it.opcode in UNSUPPORTED }) return "unsupported"
         if (method.instructions.size() > maxInstructions) return "tooLarge"
         val localTypes = localTypes(method, parameterSlots(method))
@@ -568,10 +595,29 @@ internal object CffClassTransformer {
         val handlers = method.tryCatchBlocks.orEmpty()
             .mapNotNull { leaders.labelIndex[it.handler] }
             .toSet()
+        // 只有真正的入口才要求空栈：分支/switch 目标和异常 handler。
+        // try 的 start/end 只是区间边界，不是跳转目标，落在非空栈上是合法的。
+        val entries = java.util.TreeSet<Int>()
+        entries += 0
+        for (insn in leaders.insns) {
+            when (insn) {
+                is JumpInsnNode -> leaders.labelIndex[insn.label]?.let(entries::add)
+                is TableSwitchInsnNode -> {
+                    insn.labels.forEach { label -> leaders.labelIndex[label]?.let(entries::add) }
+                    leaders.labelIndex[insn.dflt]?.let(entries::add)
+                }
+                is LookupSwitchInsnNode -> {
+                    insn.labels.forEach { label -> leaders.labelIndex[label]?.let(entries::add) }
+                    leaders.labelIndex[insn.dflt]?.let(entries::add)
+                }
+                else -> Unit
+            }
+        }
+        entries += handlers
         val noFallThrough = TERMINATORS + setOf(
             Opcodes.GOTO, Opcodes.TABLESWITCH, Opcodes.LOOKUPSWITCH,
         )
-        for (leader in leaders.starts) {
+        for (leader in entries) {
             if (leader >= frames.size) return false
             // 不可达 leader（例如被 goto 绕过的 try 结束标签）没有帧，不需要检查。
             val stack = frames[leader]?.stackSize ?: continue
@@ -579,6 +625,7 @@ internal object CffClassTransformer {
             if (leader in handlers && stack == 1) {
                 val previous = previousRealInstruction(leaders.insns, leader) ?: return false
                 if (previous.opcode in noFallThrough) continue
+            } else {
             }
             return false
         }

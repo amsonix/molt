@@ -55,4 +55,28 @@ public final class CffProbe {
      */
     public static final String ORPHAN_CONSTANT = "orphan static value 98765";
 
+    /** try/catch 探针：handler 入口栈深 1，必须仍可平坦化并能正确捕获异常。 */
+    public static int guardedDiv(int x) {
+        try {
+            return 10 / x;
+        } catch (ArithmeticException e) {
+            return -1;
+        }
+    }
+
+    /** try/catch 探针：异常边 + 引用合流，验证 CFF 在异常表存在时仍能安全平坦化。 */
+    public static String guarded(int x, String a, Object b) {
+        Object value;
+        try {
+            if (x == 0) {
+                value = a;
+            } else {
+                value = b;
+            }
+            return value.toString();
+        } catch (RuntimeException e) {
+            return e.getMessage();
+        }
+    }
+
 }

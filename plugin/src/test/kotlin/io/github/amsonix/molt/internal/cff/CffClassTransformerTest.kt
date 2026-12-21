@@ -680,9 +680,12 @@ class CffClassTransformerTest {
 
         val result = CffClassTransformer.transform(bytes, setOf("fixture/TryCatchFixture"))
 
-        // 真机 VerifyError 后 try/catch 重新退回保守跳过；switch 支持保留。
-        assertEquals("try/catch 暂不参与平坦化", 0, result.methods)
-        assertEquals(1, result.skippedUnsupported)
+        // try/catch 现在可以平坦化：handler 入口栈深 1 由入口检查放行，且每个方法
+        // 写回前都会单独试算 COMPUTE_FRAMES，失败则回退。
+        assertEquals("try/catch 应参与平坦化", 1, result.methods)
+        assertEquals(0, result.skippedUnsupported)
+        assertEquals(5, invokeMethod(result.bytes, "fixture.TryCatchFixture", "run", 2))
+        assertEquals(-1, invokeMethod(result.bytes, "fixture.TryCatchFixture", "run", 0))
     }
 
 }
