@@ -4,6 +4,16 @@
 
 ### Added
 
+- **class CFF now flattens try/catch methods.** Three defects were fixed: frames were
+  computed before line numbers were stripped (shifted indices), blocks ending on a
+  non-empty operand stack were routed through the dispatcher, and try-range boundaries
+  were dispatch targets although they are not real entries. Dispatch is now limited to
+  empty-stack entries, direct fallthrough is kept when the successor carries operands,
+  and a method whose frames still cannot be computed is reverted (the whole class is
+  re-framed as a last resort). The sample flattens 8 methods (was 6) with zero frame
+  failures, its try/catch probes return the expected values on a Pixel 4 and all-class
+  ART verification passes.
+
 - **String-concat helpers are kept and uniquely named.** R8 could inline a caller into
   another class and then drop the private synthetic `$$molt_concat_N` helper, leaving the
   inlined copy with a dangling reference: entering the member-points page crashed with

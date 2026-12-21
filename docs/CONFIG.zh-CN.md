@@ -265,8 +265,9 @@ class 条目摘要为 evidence（AAR 会跨 outputDir 清理保留上一轮报�
 
 ## `cff { }`（opt-in，默认关闭）
 
-class 文件阶段（R8/D8 之前）的基本块控制流平坦化。跳过构造器、try/catch、switch、
-monitor、JSR/RET 与超限方法。局部变量在入口按 ASM Analyzer 推断的类型
+class 文件阶段（R8/D8 之前）的基本块控制流平坦化。支持 try/catch 与 switch（异常
+handler 入口按栈深与帧可计算性单独把关，失败即逐方法回退）；跳过构造器、monitor、
+JSR/RET 与超限方法。局部变量在入口按 ASM Analyzer 推断的类型
 （int/float/long/double/null）初始化，保证 dispatcher 目标块的栈图合法。默认关闭。
 
 > **行号已保留**：平坦化会把每条原指令的源码行跟着它走，并在行号变化处重新插入

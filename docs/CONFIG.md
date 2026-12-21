@@ -282,8 +282,10 @@ The key is `stringEncrypt.key` (one per class). Within a class identical plainte
 
 ## `cff { }` (opt-in, off by default)
 
-Class-file-stage (before R8/D8) basic-block control-flow flattening. Constructors, try/catch,
-switches, monitors, JSR/RET and oversized methods are skipped. Locals are initialized at entry using
+Class-file-stage (before R8/D8) basic-block control-flow flattening. try/catch and switch
+are supported (handler entries are gated separately on stack depth and frame computability,
+with a per-method fallback); constructors, monitors, JSR/RET and oversized methods are
+skipped. Locals are initialized at entry using
 types from the ASM Analyzer (int/float/long/double/null) so dispatcher targets have valid stack maps.
 Off by default.
 
