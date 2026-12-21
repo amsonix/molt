@@ -112,6 +112,17 @@
   value before joining, instead of `const/16 v,1; goto`. Constant propagation can still see
   through it; the DSE benefit is unverified. The sample CFG block delta grows from +1,146 to
   +1,719 (+79.0% versus control flow off).
+### Fixed
+
+- **FLT builds crashed because widening dropped the exception table.**
+  `DexRegisterRemapper.widen` shifts registers without rebuilding try/catch
+  entries, so an FLT build lost protobuf `UnsafeUtil`'s catch-all; the expected
+  `NoSuchMethodException` for a missing hidden platform method then escaped into
+  `<clinit>` and killed the app (no `VerifyError`). The FLT path no longer widens
+  methods that have try blocks. After the fix the FLT build starts on a Pixel 4
+  (process alive, 0 FATAL, 0 VerifyError, launch about 1.0 s).
+
+
 
 ## 1.7.0
 
