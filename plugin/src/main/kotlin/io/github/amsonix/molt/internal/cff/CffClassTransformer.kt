@@ -193,10 +193,31 @@ internal object CffClassTransformer {
                     "java/lang/Object"
                 }
         }
-        node.accept(writer)
-        flattenedClasses?.add(node.name)
+        // COMPUTE_FRAMES 是最终裁决：逐方法试算与真实类上下文仍可能不同，
+        // 任何失败都整类回退到原始字节码，绝不输出半成品。
+        val output = try {
+            node.accept(writer)
+            writer.toByteArray()
+        } catch (_: Throwable) {
+            skippedVerification++
+            count = 0
+            // 回退也要输出带帧的合法类：重新读入原始字节码并用 COMPUTE_FRAMES 写出。
+            val fallbackNode = ClassNode()
+            ClassReader(classBytes).accept(fallbackNode, 0)
+            val fallbackWriter = object : ClassWriter(COMPUTE_FRAMES) {
+                override fun getCommonSuperClass(type1: String, type2: String): String =
+                    try {
+                        super.getCommonSuperClass(type1, type2)
+                    } catch (_: Throwable) {
+                        "java/lang/Object"
+                    }
+            }
+            fallbackNode.accept(fallbackWriter)
+            fallbackWriter.toByteArray()
+        }
+        if (output !== classBytes) flattenedClasses?.add(node.name)
         return Result(
-            bytes = writer.toByteArray(),
+            bytes = output,
             methods = count,
             loopMethods = loopMethods,
             candidates = candidates,
@@ -362,6 +383,12 @@ internal object CffClassTransformer {
         if (insns.any { it.opcode == Opcodes.MONITORENTER || it.opcode == Opcodes.MONITOREXIT }) return false
         if (insns.any { it.opcode == Opcodes.JSR || it.opcode == Opcodes.RET }) return false
 
+        // 块尾状态赋值只能在空栈上插入；需要每个后继入口的栈深来判断。
+        val stackFrames = try {
+            Analyzer(BasicInterpreter()).analyze("java/lang/Object", method)
+        } catch (_: Throwable) {
+            return false
+        }
         val leaderInfo = computeLeaders(method) ?: return false
         val labelIndex = leaderInfo.labelIndex
         val starts = leaderInfo.starts.toList()
@@ -378,7 +405,12 @@ internal object CffClassTransformer {
         val handlerStarts = method.tryCatchBlocks.orEmpty()
             .mapNotNull { labelIndex[it.handler] }
             .toSet()
-        val dispatchable = starts.indices.filter { starts[it] !in handlerStarts }
+        // 只派发“入口栈为空”的块：try 结束标签处可能还有未消费的操作数
+        // （例如 ireturn 前的返回值），派发进去会破坏栈深。
+        val dispatchable = starts.indices.filter {
+            starts[it] !in handlerStarts &&
+                (stackFrames.getOrNull(starts[it])?.stackSize ?: 0) == 0
+        }
         if (dispatchable.isEmpty()) return false
         val stateOf = HashMap<Int, Int>()
         dispatchable.forEachIndexed { state, blockId -> stateOf[blockId] = state }
@@ -548,6 +580,13 @@ internal object CffClassTransformer {
                     }
                     insn.opcode in TERMINATORS -> out.add(insn)
                     else -> {
+                        // 落空边带着未消费的操作数（例如 try 区间在 ireturn 前结束，
+                        // 栈上还有 idiv 的结果）：保持直接落空，插 dispatcher 跳转会让
+                        // 栈深不一致，ASM 合并帧时越界。
+                        if ((stackFrames.getOrNull(end + 1)?.stackSize ?: 0) != 0) {
+                            out.add(insn)
+                            continue
+                        }
                         if (id + 1 >= starts.size) {
                             return false
                         }
