@@ -4,6 +4,7 @@ import org.jf.dexlib2.AccessFlags
 import org.jf.dexlib2.Opcode
 import org.jf.dexlib2.builder.MethodImplementationBuilder
 import org.jf.dexlib2.builder.instruction.BuilderInstruction10x
+import org.jf.dexlib2.builder.instruction.BuilderInstruction11x
 import org.jf.dexlib2.builder.instruction.BuilderInstruction12x
 import org.jf.dexlib2.builder.instruction.BuilderInstruction11n
 import org.jf.dexlib2.builder.instruction.BuilderInstruction21t
@@ -435,5 +436,89 @@ class DexControlFlowTest {
 
         assertFalse("参数被复用后不能插入 FLT", opcodes(rewritten).contains(Opcode.INT_TO_LONG))
         assertTrue("应回退到便宜谓词", opcodes(rewritten).contains(Opcode.IF_EQZ))
+    }
+
+    /**
+     * L1 谓词插入不能丢异常表：真实工程里 protobuf 的 UnsafeUtil 探测方法靠 catch 兜住
+     * NoSuchMethodException，异常表丢失会让 <clinit> 直接失败。
+     */
+    @Test
+    fun opaquePredicateKeepsExceptionTable() {
+        for (tier in listOf("xorShare", "flt")) {
+            val builder = MethodImplementationBuilder(12)
+            builder.addLabel("start")
+            builder.addInstruction(BuilderInstruction21s(Opcode.CONST_16, 0, 1))
+            builder.addLabel("end")
+            // 锚点正好在 try 区间结束处：真实工程里的 UnsafeUtil 探测方法就是这个形状。
+            builder.addInstruction(BuilderInstruction21s(Opcode.CONST_16, 0, 2))
+            builder.addInstruction(BuilderInstruction10x(Opcode.RETURN_VOID))
+            builder.addLabel("handler")
+            builder.addInstruction(BuilderInstruction11x(Opcode.MOVE_EXCEPTION, 0))
+            builder.addInstruction(BuilderInstruction10x(Opcode.RETURN_VOID))
+            builder.addCatch(
+                builder.getLabel("start"),
+                builder.getLabel("end"),
+                builder.getLabel("handler"),
+            )
+            val method = ImmutableMethod(
+                "Lfixture/Flow;",
+                "guarded",
+                listOf(ImmutableMethodParameter("I", null, null)),
+                "V",
+                AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+                null,
+                null,
+                builder.methodImplementation,
+            )
+
+            val rewritten = DexControlFlow.rewriteClass(
+                classOf(method),
+                DexControlFlowConfig(seed = 7, intensity = "full", predicateTier = tier),
+            ).classDef.directMethods.single()
+
+            assertEquals(
+                "$tier: exception table must survive predicate insertion",
+                1,
+                rewritten.implementation!!.tryBlocks.size,
+            )
+        }
+    }
+
+    /**
+     * 扩容会丢异常表（DexRegisterRemapper 只平移寄存器），所以带 try/catch 的方法
+     * 即使寄存器够用也不能走扩容路径。真实工程里 protobuf 的 UnsafeUtil 探测方法
+     * 就是因此失去 catch-all、把 NoSuchMethodException 抛进 <clinit>。
+     */
+    @Test
+    fun fltDoesNotWidenMethodsWithExceptionTables() {
+        val builder = MethodImplementationBuilder(8)
+        builder.addLabel("start")
+        builder.addInstruction(BuilderInstruction21s(Opcode.CONST_16, 0, 1))
+        builder.addLabel("end")
+        builder.addInstruction(BuilderInstruction10x(Opcode.RETURN_VOID))
+        builder.addLabel("handler")
+        builder.addInstruction(BuilderInstruction11x(Opcode.MOVE_EXCEPTION, 0))
+        builder.addInstruction(BuilderInstruction10x(Opcode.RETURN_VOID))
+        builder.addCatch(
+            builder.getLabel("start"),
+            builder.getLabel("end"),
+            builder.getLabel("handler"),
+        )
+        val method = ImmutableMethod(
+            "Lfixture/Flow;",
+            "guarded",
+            listOf(ImmutableMethodParameter("I", null, null)),
+            "V",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            builder.methodImplementation,
+        )
+        val flt = DexControlFlowConfig(seed = 7, intensity = "full", predicateTier = "flt")
+
+        val rewritten = DexControlFlow.rewriteClass(classOf(method), flt).classDef.directMethods.single()
+
+        assertEquals("不扩容才能保留异常表", 8, rewritten.implementation!!.registerCount)
+        assertEquals(1, rewritten.implementation!!.tryBlocks.size)
     }
 }

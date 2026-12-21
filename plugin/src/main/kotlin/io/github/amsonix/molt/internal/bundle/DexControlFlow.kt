@@ -278,7 +278,12 @@ internal object DexControlFlow {
             }
         }
         if (l1Sites == 0) {
-            val widened = if (!useFlt || hasNarrowRegisterOverflow(mmi, FltPredicate.REGISTERS_NEEDED)) {
+            // DexRegisterRemapper 只平移寄存器、不复制异常表；带 try/catch 的方法不扩容，
+            // 否则 handler 会消失（真实工程里 protobuf 的 UnsafeUtil 探测方法因此崩溃）。
+            val widened = if (!useFlt ||
+                mmi.tryBlocks.isNotEmpty() ||
+                hasNarrowRegisterOverflow(mmi, FltPredicate.REGISTERS_NEEDED)
+            ) {
                 null
             } else {
                 DexRegisterRemapper.widen(mmi, FltPredicate.REGISTERS_NEEDED)
