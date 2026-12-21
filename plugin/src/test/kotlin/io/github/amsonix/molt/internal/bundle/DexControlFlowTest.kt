@@ -521,4 +521,56 @@ class DexControlFlowTest {
         assertEquals("不扩容才能保留异常表", 8, rewritten.implementation!!.registerCount)
         assertEquals(1, rewritten.implementation!!.tryBlocks.size)
     }
+    /**
+     * L2 完整性的形态 gate：每个有 23x 等价形式的 /2addr 算术指令都必须被转换。
+     * 少一条就是一条可被指纹识别的原样指令。
+     */
+    @Test
+    fun everyTwoAddressArithmeticFormIsConverted() {
+        val forms = listOf(
+            Opcode.ADD_INT_2ADDR to Opcode.ADD_INT,
+            Opcode.SUB_INT_2ADDR to Opcode.SUB_INT,
+            Opcode.MUL_INT_2ADDR to Opcode.MUL_INT,
+            Opcode.DIV_INT_2ADDR to Opcode.DIV_INT,
+            Opcode.REM_INT_2ADDR to Opcode.REM_INT,
+            Opcode.AND_INT_2ADDR to Opcode.AND_INT,
+            Opcode.OR_INT_2ADDR to Opcode.OR_INT,
+            Opcode.XOR_INT_2ADDR to Opcode.XOR_INT,
+            Opcode.SHL_INT_2ADDR to Opcode.SHL_INT,
+            Opcode.SHR_INT_2ADDR to Opcode.SHR_INT,
+            Opcode.USHR_INT_2ADDR to Opcode.USHR_INT,
+            Opcode.ADD_FLOAT_2ADDR to Opcode.ADD_FLOAT,
+            Opcode.SUB_FLOAT_2ADDR to Opcode.SUB_FLOAT,
+            Opcode.MUL_FLOAT_2ADDR to Opcode.MUL_FLOAT,
+            Opcode.DIV_FLOAT_2ADDR to Opcode.DIV_FLOAT,
+            Opcode.REM_FLOAT_2ADDR to Opcode.REM_FLOAT,
+            Opcode.ADD_LONG_2ADDR to Opcode.ADD_LONG,
+            Opcode.SUB_LONG_2ADDR to Opcode.SUB_LONG,
+            Opcode.MUL_LONG_2ADDR to Opcode.MUL_LONG,
+            Opcode.DIV_LONG_2ADDR to Opcode.DIV_LONG,
+            Opcode.REM_LONG_2ADDR to Opcode.REM_LONG,
+            Opcode.AND_LONG_2ADDR to Opcode.AND_LONG,
+            Opcode.OR_LONG_2ADDR to Opcode.OR_LONG,
+            Opcode.XOR_LONG_2ADDR to Opcode.XOR_LONG,
+            Opcode.SHL_LONG_2ADDR to Opcode.SHL_LONG,
+            Opcode.SHR_LONG_2ADDR to Opcode.SHR_LONG,
+            Opcode.USHR_LONG_2ADDR to Opcode.USHR_LONG,
+            Opcode.ADD_DOUBLE_2ADDR to Opcode.ADD_DOUBLE,
+            Opcode.SUB_DOUBLE_2ADDR to Opcode.SUB_DOUBLE,
+            Opcode.MUL_DOUBLE_2ADDR to Opcode.MUL_DOUBLE,
+            Opcode.DIV_DOUBLE_2ADDR to Opcode.DIV_DOUBLE,
+            Opcode.REM_DOUBLE_2ADDR to Opcode.REM_DOUBLE,
+        )
+        for ((twoAddress, threeAddress) in forms) {
+            val method = methodWith {
+                addInstruction(BuilderInstruction12x(twoAddress, 0, 2))
+            }
+
+            val ops = opcodes(DexControlFlow.rewriteClass(classOf(method), config).classDef.directMethods.single())
+
+            assertFalse("$twoAddress 应被转换", ops.contains(twoAddress))
+            assertTrue("$twoAddress -> $threeAddress", ops.contains(threeAddress))
+        }
+    }
+
 }

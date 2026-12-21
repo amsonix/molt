@@ -76,7 +76,8 @@ English: [ACCEPTANCE.md](ACCEPTANCE.md)
 | **G47** | 多 region dispatcher（1.8.0） | 目标数 ≥4 的 dispatch group 拆成两个 region（可证伪指标：单 region 最大目标数 ≤ `ceil(N/2)`）；read-conflict 时按“每目标一个 region”重试（≤8 目标）。单测覆盖；真实工程：成功 92,262→92,343、分区回退 42,278→25,857、APK +49 KB，真机启动无 VerifyError | **A 类·自动**（单测）+ 真机 | `DexControlFlowFlattenerTest`；真实工程构建日志 |
 | **G48** | XOR share state（1.8.0） | switch dispatcher 的块号由两个寄存器 `state ^ share` 表示，默认自环回到 switch 而不是 xor。sample：成功数不变、DEX +776 B、APK 不变、体积预算通过；Pixel 4 `flatprobe=ok`/`flatsem=ok`/stress `run=ok`、全类 ART verify Success | **A 类·自动** + 真机 | `DexControlFlowTest`；sample 构建 + `runtime-acceptance.sh` |
 | **G49** | FLT 默认启用（1.8.0） | `predicateTier` 默认 `flt`；临时寄存器取方法内从未被引用的寄存器，含 try/catch 的方法不扩容。A/B（同源、固定字符串 key）：APK 94,474,801→94,589,489 B（+0.12%）、冷启动中位 779→786 ms（+0.9%，门槛 5%）、真机 0 FATAL/0 VerifyError | **S 类·半自动**（`am start -W` 采样） | `scripts/startup_gate.py`；`DexControlFlowTest` |
-| **G50** | concat helper 不得悬空（1.8.0） | helper 名带类名盐，keep 规则保留 `$$molt_concat_*`；成品 APK 静态扫描：2,626 个定义、2,576 个调用点、0 悬空引用（修复前 `q3b.$$molt_concat_0` 有 3 处悬空，会员积分页必崩） | **A 类·自动**（静态扫描） | 构建产物 dex 扫描 |
+| **G50** | concat helper 不得悬空（1.8.0） | helper 名带类名盐，keep 规则保留 `$$molt_concat_*`；成品 APK 静态扫描：2,626 个定义、2,576 个调用点、0 悬空引用（修复前 `q3b.$$molt_concat_0` 有 3 处悬空，会员积分页必崩） | **A 类·自动** | `scripts/concat_ref_check.py`（含 `--self-test`，已接入 `regression.sh`） |
+| **G51** | L2 替换完整性（1.8.0） | `everyTwoAddressArithmeticFormIsConverted`：每一种有 23x 等价形式的 `/2addr` 算术指令都必须被转换（32 种），少一条就是可指纹识别的原样指令；目标兼源时的死寄存器拆分另有 `splitsReusedDestinationWithDeadScratch` 等用例 | **A 类·自动**（单测） | `DexControlFlowTest` |
 
 **运行入口（本地一条命令）**：
 

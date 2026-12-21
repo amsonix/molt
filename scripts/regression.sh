@@ -121,6 +121,15 @@ if "$GRADLEW" -p "$SAMPLE" :app:assembleGoogleRelease :app:bundleGoogleRelease \
     else
       bad "体积预算超限 → /tmp/molt-artifact-budget.log"
     fi
+    if python3 "$ROOT/scripts/concat_ref_check.py" --apk "$APK" \
+        > /tmp/molt-concat-ref.log 2>&1; then
+      ok "concat helper 无悬空引用"
+    else
+      case $? in
+        3) printf '  （无 dexdump，跳过 concat 引用扫描）\n' ;;
+        *) bad "concat helper 存在悬空引用 → /tmp/molt-concat-ref.log" ;;
+      esac
+    fi
   else
     bad "找不到 APK（${APK}）"
   fi
