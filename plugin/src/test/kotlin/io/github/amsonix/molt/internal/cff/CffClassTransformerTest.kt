@@ -736,4 +736,83 @@ class CffClassTransformerTest {
         assertEquals(-1, invokeMethod(result.bytes, "fixture.TryCatchFixture", "run", 0))
     }
 
+    /**
+     * 复刻 sample 的真实流水线：字符串加密先改写类，再做 CFF。
+     * 单独做 CFF 能通过，但加密后的字节码曾让 COMPUTE_FRAMES 在合并帧时越界。
+     */
+    @Test
+    fun stringEncryptedTryCatchStaysWritable() {
+        val source = """
+            package fixture;
+            public class EncryptedTryCatch {
+                public static int guardedDiv(int x) {
+                    try { return 10 / x; } catch (ArithmeticException e) { return -1; }
+                }
+                public static String guarded(int x, String a, Object b) {
+                    Object value;
+                    try {
+                        if (x == 0) { value = a; } else { value = b; }
+                        return value.toString();
+                    } catch (RuntimeException e) {
+                        return e.getMessage();
+                    }
+                }
+            }
+        """.trimIndent()
+        val compiled = compileJava("fixture/EncryptedTryCatch.java", source)
+        val config = io.github.amsonix.molt.internal.transform.StringEncryptionConfig(
+            fogDescriptor = "Lfog/F;",
+            key = intArrayOf(0x1111, 0x2222, 0x3333, 0x4444),
+            encryptableR8Types = emptySet(),
+            projectPackagePrefixes = listOf("fixture."),
+            excludeClassPatterns = emptyList(),
+            keepStrings = emptyList(),
+        )
+        val writer = ClassWriter(ClassWriter.COMPUTE_MAXS)
+        val visitor = io.github.amsonix.molt.internal.transform.StringEncryptVisitor(
+            writer,
+            config,
+            config.fogDescriptor,
+            true,
+        )
+        ClassReader(compiled).accept(visitor, 0)
+        val encrypted = writer.toByteArray()
+
+        val result = CffClassTransformer.transform(encrypted, setOf("fixture/EncryptedTryCatch"))
+
+        val classes = mapOf("fixture/EncryptedTryCatch" to result.bytes, "fog/F" to fogFixture())
+        val cls = loadFixture(classes, "fixture.EncryptedTryCatch")
+        assertEquals(5, cls.getMethod("guardedDiv", Int::class.javaPrimitiveType).invoke(null, 2))
+        assertEquals(-1, cls.getMethod("guardedDiv", Int::class.javaPrimitiveType).invoke(null, 0))
+    }
+
+    private fun compileJava(relPath: String, source: String): ByteArray {
+        val dir = java.nio.file.Files.createTempDirectory("molt-cff-").toFile()
+        val src = java.io.File(dir, relPath)
+        src.parentFile.mkdirs()
+        src.writeText(source)
+        val errors = java.io.ByteArrayOutputStream()
+        val compiler = javax.tools.ToolProvider.getSystemJavaCompiler() ?: error("需要 JDK")
+        val rc = compiler.run(null, null, java.io.PrintStream(errors), "-d", dir.absolutePath, src.absolutePath)
+        check(rc == 0) { "javac failed:\n$errors" }
+        return java.io.File(dir, relPath.removeSuffix(".java") + ".class").readBytes()
+    }
+
+    private fun fogFixture(): ByteArray {
+        val source = "package fog;\npublic final class F {\n" +
+            io.github.amsonix.molt.internal.transform.StringEncryptor.fogDecryptMethodSource(1) +
+            "\n}\n"
+        return compileJava("fog/F.java", source)
+    }
+
+    private fun loadFixture(classes: Map<String, ByteArray>, className: String): Class<*> {
+        val loader = object : ClassLoader(CffClassTransformerTest::class.java.classLoader) {
+            override fun findClass(name: String): Class<*> {
+                val bytes = classes[name.replace('.', '/')] ?: throw ClassNotFoundException(name)
+                return defineClass(name, bytes, 0, bytes.size)
+            }
+        }
+        return Class.forName(className, true, loader)
+    }
+
 }
