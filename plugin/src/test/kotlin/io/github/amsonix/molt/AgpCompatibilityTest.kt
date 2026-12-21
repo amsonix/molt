@@ -525,6 +525,21 @@ class AgpCompatibilityTest {
         }
     }
 
+    /**
+     * 每个 AGP 行至少要证明 post-R8 的 DEX 后处理真的跑过：控制流改写与 flatten 的计数
+     * 都只在真正处理过 DEX 时才打印（INFO 级）。
+     */
+    private fun assertDexPostProcessingRan(
+        result: org.gradle.testkit.runner.BuildResult,
+        config: AgpTestFixture.Config,
+    ) {
+        val output = result.output
+        assertTrue(
+            "expected DEX post-processing counters in the build log (AGP ${config.agpVersion})",
+            output.contains("控制流混淆 L1=") || output.contains("DEX flatten 尝试="),
+        )
+    }
+
     private fun runApkTransformProbe(enableRename: Boolean) {
         val config = AgpTestFixture.configFromEnvironment()
         val sdk = AgpTestFixture.androidSdk()
@@ -540,6 +555,8 @@ class AgpCompatibilityTest {
                     *AgpTestFixture.defaultProbeBuildArgs(
                         ":app:assembleGoogleRelease",
                         *(if (enableRename) arrayOf(AgpTestFixture.CRASHLYTICS_ASSERT_AFTER_MERGE) else emptyArray()),
+                        // 需要 INFO 级日志来断言 DEX 后处理确实跑过。
+                        "--info",
                     ),
                 ),
                 config,
@@ -559,6 +576,7 @@ class AgpCompatibilityTest {
                 TaskOutcome.SUCCESS,
                 result.task(":app:moltObfuscateTransformApkGoogleRelease")?.outcome,
             )
+            assertDexPostProcessingRan(result, config)
             if (enableRename) {
                 assertEquals(
                     TaskOutcome.SUCCESS,
@@ -594,6 +612,8 @@ class AgpCompatibilityTest {
                     *AgpTestFixture.defaultProbeBuildArgs(
                         ":app:bundleGoogleRelease",
                         *(if (enableRename) arrayOf(AgpTestFixture.CRASHLYTICS_ASSERT_AFTER_MERGE) else emptyArray()),
+                        // 需要 INFO 级日志来断言 DEX 后处理确实跑过。
+                        "--info",
                     ),
                 ),
                 config,
@@ -609,6 +629,7 @@ class AgpCompatibilityTest {
                 TaskOutcome.SUCCESS,
                 result.task(":app:moltObfuscateTransformBundleGoogleRelease")?.outcome,
             )
+            assertDexPostProcessingRan(result, config)
             if (enableRename) {
                 assertEquals(
                     TaskOutcome.SUCCESS,

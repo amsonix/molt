@@ -849,6 +849,7 @@ object AgpTestFixture {
         val renameBlock = if (enableRename) {
             """
             molt {
+                dexControlFlow.enabled.set(true)
                 allowUnsignedOutput.set(true)
                 syncBaselineProfile.set(${syncBaselineProfile})
             }
@@ -858,6 +859,7 @@ object AgpTestFixture {
             molt {
                 componentRename.enabled.set(false)
                 viewRename.enabled.set(false)
+                dexControlFlow.enabled.set(true)
                 allowUnsignedOutput.set(true)
                 syncBaselineProfile.set(false)
             }
@@ -895,6 +897,7 @@ object AgpTestFixture {
             molt {
                 componentRename.enabled.set(false)
                 viewRename.enabled.set(false)
+                dexControlFlow.enabled.set(true)
                 allowUnsignedOutput.set(true)
                 syncBaselineProfile.set(false)
             }
