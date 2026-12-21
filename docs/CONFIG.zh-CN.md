@@ -317,7 +317,7 @@ R8 完成后对 DEX 做控制流混淆（`dexPerturb` 的实现已在 1.7.0 移�
 |------|------|--------|------|
 | `enabled` | `Boolean` | `false` | 控制流混淆开关 |
 | `intensity` | `String` | `light` | `light`：每方法 1 个谓词点 + 约一半可替换指令；`full`：最多 3 个谓词点 + 全部可替换指令 |
-| `predicateTier` | `String` | `xorShare` | L1 谓词形态：`xorShare`（默认，双 XOR share）或 `flt`（费马小定理；需要额外寄存器，可能跳过方法） |
+| `predicateTier` | `String` | `flt` | L1 谓词形态：`flt`（默认，费马小定理；真机已验证）或 `xorShare`（更便宜的旧谓词） |
 | `excludeMethods` | `List<String>` | 空 | 正则列表，匹配完整签名（如 `Lcom/x/Hot;->run()V`）；用于排除热点/校验/签名相关方法 |
 | `flatten` | `Boolean` | `false` | opt-in 的 post-R8 DEX 基本块平坦化；需同时开启 `enabled`，候选经 ART 类型验证，失败逐方法回退 |
 

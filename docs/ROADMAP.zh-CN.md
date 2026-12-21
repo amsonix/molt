@@ -104,7 +104,7 @@
 | P2 | 覆盖率 / 体积 CI gate | ✅ 体积半已实现（1.8.0 开发中）：`regression.sh` 断言 APK/DEX ≤ 基线 +3%，`scripts/artifact_budget.py` 含 `--self-test` / `--update`；测试覆盖率 gate 已实现：`jacocoTestCoverageVerification` 行覆盖率下限 55%（2026-12-18 实测 57.63%），进入 `regression.sh` | 阈值进 CI；失败不静默 |
 | P2 | R8 config analyzer 反馈回路 | ✅ 已实现：读取 R8 的 `configuration.txt`，按来源统计过宽 keep 规则并写入构建日志；`-Pmolt.r8ConfigAnalysis.fail=true` 时高危规则让构建失败 | keep 规则过宽时可告警/失败 |
 | P3 | 多 region dispatcher | ✅ 已实现：目标数 ≥4 的 dispatch group 拆成两个 switch region。可证伪指标：单 region 最大目标数 ≤ `ceil(N/2)`。read-conflict 时还会按“每个目标一个 region”重试（≤8 目标）：真实工程 成功 92,262→92,343，分区回退 42,278→25,857，APK +49 KB，Pixel 4 全类 ART verify 通过 | 指标可测且不劣化覆盖/体积 |
-| 条件 | FLT 默认启用 | 仍为 opt-in。2026-12-22 根因已修复：`DexRegisterRemapper.widen` 不复制异常表，FLT 扩容会让 protobuf `UnsafeUtil` 的 catch-all 消失；现在含 try/catch 的方法不再扩容。修复后 FLT 版在 Pixel 4 上正常启动（pid 存活、0 FATAL、0 VerifyError，启动约 1.0 s）。是否默认启用仍需体积/启动性能的最终 A/B | 通过体积/启动门槛后再改默认值 |
+| 条件 | FLT 默认启用 | ✅ 已默认启用（2026-12-22）：真机验证通过（启动约 1.0 s、0 FATAL、0 VerifyError）。A/B：APK +0.12%（94,474,801→94,589,489 B），冷启动中位数 779→786 ms（+0.9%，门槛 5%）。临时寄存器取“从未被引用”的寄存器；含 try/catch 的方法不扩容 | 已通过体积/启动门槛 |
 | 低优先 | per-replica（3–10 副本） | 数据已有、未排期 | 体积收益 vs 去重损失 |
 | 低优先 | PNG 无损压缩 | 未做 | 纯体积收益，不改变像素 |
 

@@ -74,7 +74,7 @@ internal data class DexControlFlowConfig(
      *
      * 非法值按 `xorShare` 处理——默认必须是便宜的、已验证的那个。
      */
-    val predicateTier: String = "xorShare",
+    val predicateTier: String = "flt",
     val excludeMethods: List<Regex> = emptyList(),
     /**
      * dex 层基本块平坦化开关。

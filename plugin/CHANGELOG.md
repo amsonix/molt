@@ -123,6 +123,11 @@
   (process alive, 0 FATAL, 0 VerifyError, launch about 1.0 s).
 
 
+- **FLT is now the default L1 predicate.** Device A/B (same source, fixed string key):
+  APK 94,474,801 → 94,589,489 B (+0.12%) and cold-start median 779 → 786 ms (+0.9%, gate is
+  5%). The FLT build starts on a Pixel 4 with no FATAL and no VerifyError. Set
+  `predicateTier = "xorShare"` for the cheaper legacy predicate.
+
 
 ## 1.7.0
 

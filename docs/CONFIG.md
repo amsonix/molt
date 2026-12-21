@@ -353,7 +353,7 @@ Post-R8 control-flow obfuscation (the `dexPerturb` implementation was removed in
 |--------|------|---------|-------------|
 | `enabled` | `Boolean` | `false` | Control-flow obfuscation switch |
 | `intensity` | `String` | `light` | `light`: one predicate site per method + roughly half of eligible instructions; `full`: up to three sites + all eligible instructions |
-| `predicateTier` | `String` | `xorShare` | L1 predicate form: `xorShare` (default; dual-XOR shares) or `flt` (Fermat test; needs extra registers and may skip methods) |
+| `predicateTier` | `String` | `flt` | L1 predicate form: `flt` (default; Fermat test, device-verified) or `xorShare` (cheaper legacy predicate) |
 | `excludeMethods` | `List<String>` | empty | Regex list matched against full signatures (e.g. `Lcom/x/Hot;->run()V`) |
 | `flatten` | `Boolean` | `false` | Opt-in post-R8 DEX basic-block flattening. Requires `enabled`; candidates pass the ART type verifier and fall back per method on failure. |
 
