@@ -18,7 +18,7 @@ Use cases: raise the cost of reverse engineering / repackaging, protect resource
 |---|---|
 | Plugin ID | `io.github.amsonix.molt` |
 | Extension | `molt { }` |
-| Version | `1.7.0` |
+| Version | `1.8.0` |
 | Requirements | AGP **8.0.0 – 9.3.x** (probed) · [probe report](docs/COMPATIBILITY.md) |
 | Build cost | measured on a real multi-module app: **no measurable overhead for the pre-1.7 feature set**; the opt-in DEX flatten is measured separately · [benchmark](docs/PERFORMANCE.md) |
 
@@ -88,7 +88,7 @@ pluginManagement {
 }
 
 plugins {
-    id("io.github.amsonix.molt") version "1.7.0" apply false
+    id("io.github.amsonix.molt") version "1.8.0" apply false
 }
 ```
 
@@ -185,7 +185,7 @@ Use the **same** `io.github.amsonix.molt` id — the plugin auto-dispatches by p
 // build.gradle.kts
 plugins {
     `java-library`
-    id("io.github.amsonix.molt") version "1.7.0"
+    id("io.github.amsonix.molt") version "1.8.0"
 }
 
 molt {
@@ -398,7 +398,7 @@ One-off research, verification or plan snapshots are folded into their owning to
 |----------------------|--------|
 | [ACCEPTANCE](docs/ACCEPTANCE.md) · [中文](docs/ACCEPTANCE.zh-CN.md) | Acceptance criteria, verification coverage and device evidence |
 | [CONFIG](docs/CONFIG.md) · [中文](docs/CONFIG.zh-CN.md) | Full configuration reference |
-| [ROADMAP](docs/ROADMAP.md) · [中文](docs/ROADMAP.zh-CN.md) | Roadmap, backlog and the 1.7.0 plan/delivery record |
+| [ROADMAP](docs/ROADMAP.md) · [中文](docs/ROADMAP.zh-CN.md) | Roadmap, backlog and the 1.8.0 plan/delivery record |
 | [RESEARCH](docs/RESEARCH.md) · [中文](docs/RESEARCH.zh-CN.md) | Research notes, competitive positioning and engineering records |
 | [PERFORMANCE](docs/PERFORMANCE.md) · [中文](docs/PERFORMANCE.zh-CN.md) | Build overhead and performance measurements |
 | [COMPATIBILITY](docs/COMPATIBILITY.md) · [中文](docs/COMPATIBILITY.zh-CN.md) | AGP/Gradle compatibility |
@@ -408,6 +408,6 @@ One-off research, verification or plan snapshots are folded into their owning to
 | [DEX-FLATTEN design](docs/design/DEX-FLATTEN.md) · [中文](docs/design/DEX-FLATTEN.zh-CN.md) | DEX-level flatten design, safety and measurements |
 | [JAR design](docs/design/JAR-DESIGN.md) · [中文](docs/design/JAR-DESIGN.zh-CN.md) | JAR channel design |
 | [LIBRARY design](docs/design/LIBRARY-DESIGN.md) · [中文](docs/design/LIBRARY-DESIGN.zh-CN.md) | AAR package-mode design |
-| [1.7.0 release notes](docs/releases/1.7.0.md) · [中文](docs/releases/1.7.0.zh-CN.md) | 1.7.0 notes; 1.3.0–1.7.0 use the same versioned pairing in `docs/releases/` |
+| [1.8.0 release notes](docs/releases/1.8.0.md) · [中文](docs/releases/1.7.0.zh-CN.md) | 1.8.0 notes; 1.3.0–1.8.0 use the same versioned pairing in `docs/releases/` |
 
 Integration sample and plugin-development docs: [sample/README.md](sample/README.md), [plugin/README.md](plugin/README.md); release history: [plugin/CHANGELOG.md](plugin/CHANGELOG.md).

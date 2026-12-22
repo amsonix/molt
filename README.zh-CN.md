@@ -18,7 +18,7 @@
 |----|-----|
 | Plugin ID | `io.github.amsonix.molt` |
 | 扩展块 | `molt { }` |
-| 当前版本 | `1.7.0` |
+| 当前版本 | `1.8.0` |
 | 要求 | AGP **8.0.0 – 9.3.x**（探测矩阵）· [探测报告](docs/COMPATIBILITY.zh-CN.md) |
 | 构建开销 | 真实多模块工程实测：**1.7 前能力集无显著开销**；opt-in 的 DEX flatten 单独测量 · [基准与复跑方法](docs/PERFORMANCE.zh-CN.md) |
 
@@ -97,7 +97,7 @@ pluginManagement {
 }
 
 plugins {
-    id("io.github.amsonix.molt") version "1.7.0" apply false
+    id("io.github.amsonix.molt") version "1.8.0" apply false
 }
 ```
 
@@ -188,7 +188,7 @@ molt {
 // build.gradle.kts
 plugins {
     `java-library`
-    id("io.github.amsonix.molt") version "1.7.0"
+    id("io.github.amsonix.molt") version "1.8.0"
 }
 
 molt {
@@ -411,7 +411,7 @@ library 的输出根目录：`<library>/build/molt/<variant>/`（避免与 app �
 |------------------------|------|
 | [验收标准](docs/ACCEPTANCE.zh-CN.md) · [English](docs/ACCEPTANCE.md) | 验收标准、验证覆盖与真机证据 |
 | [配置参考](docs/CONFIG.zh-CN.md) · [English](docs/CONFIG.md) | 全部配置项 |
-| [路线图](docs/ROADMAP.zh-CN.md) · [English](docs/ROADMAP.md) | 路线图、backlog 与 1.7.0 计划/交付记录 |
+| [路线图](docs/ROADMAP.zh-CN.md) · [English](docs/ROADMAP.md) | 路线图、backlog 与 1.8.0 计划/交付记录 |
 | [调研汇总](docs/RESEARCH.zh-CN.md) · [English](docs/RESEARCH.md) | 调研、竞品定位与工程记录 |
 | [性能](docs/PERFORMANCE.zh-CN.md) · [English](docs/PERFORMANCE.md) | 构建开销与性能实测 |
 | [兼容性](docs/COMPATIBILITY.zh-CN.md) · [English](docs/COMPATIBILITY.md) | AGP/Gradle 兼容性 |
@@ -421,6 +421,6 @@ library 的输出根目录：`<library>/build/molt/<variant>/`（避免与 app �
 | [DEX-FLATTEN 设计](docs/design/DEX-FLATTEN.zh-CN.md) · [English](docs/design/DEX-FLATTEN.md) | DEX 层平坦化设计、安全与实测 |
 | [JAR 设计](docs/design/JAR-DESIGN.zh-CN.md) · [English](docs/design/JAR-DESIGN.md) | JAR 通道设计 |
 | [Library 设计](docs/design/LIBRARY-DESIGN.zh-CN.md) · [English](docs/design/LIBRARY-DESIGN.md) | AAR 整包模式设计 |
-| [1.7.0 发布说明](docs/releases/1.7.0.zh-CN.md) · [English](docs/releases/1.7.0.md) | 1.7.0 说明；1.3.0–1.7.0 在 `docs/releases/` 中使用同样的版本配对 |
+| [1.8.0 发布说明](docs/releases/1.8.0.zh-CN.md) · [English](docs/releases/1.7.0.md) | 1.8.0 说明；1.3.0–1.8.0 在 `docs/releases/` 中使用同样的版本配对 |
 
 接入示例与插件开发文档：[sample/README.md](sample/README.md)、[plugin/README.md](plugin/README.md)；版本历史：[plugin/CHANGELOG.md](plugin/CHANGELOG.md)。

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.8.0 (unreleased)
+## 1.8.0
 
 ### Added
 
@@ -34,8 +34,8 @@
   registers FLT needs (four wide pairs plus the compare result, all within v0-v15 because
   its operations are `12x`) are now taken from registers dead after the anchor, so the
   method no longer has to be widened when enough dead registers exist. Widening remains
-  the fallback. FLT is still opt-in (`predicateTier = "flt"`): making it the default needs
-  size/startup measurements and device verification.
+  the fallback and methods with try/catch are never widened (that dropped the exception
+  table). FLT is the default predicate since 2026-12-22.
 - **R8 keep-rule feedback loop.** The APK/AAB transforms read R8's merged
   `configuration.txt` next to the mapping file and report overly broad keep rules
   (wildcard class specs, `-dont*` globals, `-keepattributes *`) with their source
@@ -71,7 +71,7 @@
   stored into each local slot through the ASM source graph and skips flattening when one
   slot may hold different reference types; this is the shape behind the device
   `VerifyError` that kept try/catch flattening disabled.
-- **`DexFamilyAnalysis` (foundation, not wired into admission).** A family-level forward
+- **`DexFamilyAnalysis`.** A family-level forward
   analysis that corrects dexlib2's INTEGER inference for float field/array reads and
   propagates the correction through moves, `move-result` and merges. It also tracks the
   concrete reference descriptors reaching each register and flags an `invoke-*` receiver
@@ -114,9 +114,8 @@
   in `docs/design/DEX-FLATTEN*.md`.
 - **`cff` now flattens `switch` methods.** Case/default exits are rewritten to trampolines
   that re-enter the dispatcher, so ASM relocates the payload with the switch instruction.
-  Try/catch flattening was implemented but a real-device `VerifyError` appeared in a
-  full-feature build, so it stays conservatively skipped (`unsupported`) until the exception
-  edges are proven safe. `fill-array-data` is not representable in the ASM tree API.
+  try/catch is supported too (see the try/catch entry above). `fill-array-data` is not
+  representable in the ASM tree API.
 - **L1 opaque predicates now use an equivalent alias path instead of a dead branch.**
   After `if-eqz`, the fall-through goes through a reachable alias block that writes the same
   value before joining, instead of `const/16 v,1; goto`. Constant propagation can still see
