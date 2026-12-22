@@ -48,7 +48,7 @@ Discussed directions and their status (including the 1.6.0 closure, 1.7.0 delive
 **Open items**
 
 - KMP shape is not separately verified (not a committed 1.8.0 goal).
-- The exact ART constant model is still unfinished; DEX flatten keeps conservative skips (read-conflict, family-mix, invalid-register, too-many-blocks). This is 1.8.0 goal 1; recent liveness/register experiments produced no meaningful coverage gain and were reverted.
+- The exact ART constant model is still incomplete: family/constant/reference slices exist, and DEX flatten keeps conservative skips (read-conflict, constant-precision, family-mix, too-many-blocks). This is 1.8.0 goal 1.
 - The remote CI mirror fix passed the tag workflows.
 - Plan exit criterion 6 (version/docs/release-record sync) closed with the 1.7.0 tag on 2026-12-18; items 1–5 have evidence in the release notes, ACCEPTANCE, DEX-FLATTEN and RESEARCH.
 
@@ -62,27 +62,31 @@ Discussed directions and their status (including the 1.6.0 closure, 1.7.0 delive
 - First step done: `scripts/flatten_report.py` aggregates the failure corpus and checks `success + skipped + failed == attempted` (D18 snapshot 282,703 = 91,579 + 181,329 + 9,795).
 - Goal: use that corpus to implement an exact type/constant model and improve provably safe coverage bucket by bucket; do not repeat the unproductive register heuristics.
 - Acceptance: every newly supported shape has a negative/regression test; full-feature successes increase with explainable skip classes; all-class ART verify and cold-start regression ≤5%; still opt-in by default.
+- Progress (not yet accepted): the widening insertion point is implemented (when a bottom shift would push a 4-bit operand past v15, search upward from the highest narrow operand, bounded by the parameter start), with negative and positive tests. The precise model has family/constant/reference slices (the receiver admission was reverted after an A/B) but does not cover all of ART's semantics yet; coverage and all-class verification still need a full-feature rerun. Sample release (`-PflattenDsl`, AGP 8.0.2): 46 attempts / 20 successes / 6 partitioned; the APK starts on a Pixel 4 (API 33), all acceptance/stress probes are correct, `cmd package compile -m verify -f` returns Success and there is no FATAL/VerifyError. Receiver-admission A/B on the real project (9 dex files): 81,411 flattened with it, 91,665 without; the check-off APK passed all-class ART verification, so the admission was reverted (DexFamilyAnalysis and its tests stay).
+- 2026-12-19 final-code rerun (real project Google release, 9 dex): 282,678 attempts / 91,663 successes / 45,856 partitioned (D18: 282,703 / 91,579 / 45,907). invalid-register failures dropped from 5,774 to about 830, but too-many-blocks (5,736) and no-free-register (2,928) now dominate. Pixel 4: all-class ART verify Success, no FATAL/VerifyError after launch, cold-start median 790 ms (baseline 824 ms). flatten stays off by default (`flatten=false`); FLT is now the default predicate (`predicateTier=flt`, device A/B passed).
+- 2026-12-19 precise family guard: when DexFamilyAnalysis proves every read of the candidate is single-family, the coarse base-level family-mix guard is skipped (the constant-precision and reference guards stay). Real-project rerun: 91,663 → 92,264 successes (+601), family-mix 1,849 → 1,109; the Pixel 4 starts cleanly, logs no VerifyError/Rejecting class in 20 s, and all-class ART verify returns Success.
 
 ### Goal 2: full L2 control-flow substitution
 
 - Current state: 1.4.0 only does register-free equivalent rewrites; `2addr` arithmetic splitting needs liveness analysis to find a scratch register and is unscheduled.
 - Goal: complete full L2 substitution (including `2addr` arithmetic forms), using liveness analysis to find a scratch register and falling back conservatively when safety cannot be proven.
 - Acceptance: unit/negative tests, no `VerifyError`/FATAL on real devices, and the startup-performance threshold; fall back rather than force it on.
+- Progress (2026-12-19): "complete" means every `/2addr` arithmetic form with a 23x equivalent is converted; `add-int`/`sub-int` with a reused destination are split into three equivalent instructions using a liveness-dead scratch register; the other 23x arithmetic forms have no three-instruction identity with one scratch register and are explicitly left alone (documented in CONFIG). The startup threshold is provided by `scripts/startup_gate.py` (`am start -W` cold-start median against a baseline, 5% tolerance, `--self-test`); a real device baseline still has to be recorded.
 
 ### Other planned items
 
-These were checked against RESEARCH §7.1 / §9.2 and the current source (none implemented yet) and are now planned; priority orders risk vs value, and not all are promised for 1.8.0.
+These were checked against RESEARCH §7.1 / §9.2 and the current source (none implemented at the time) and are now planned; priority orders risk vs value, and not all are promised for 1.8.0.
 
 | Priority | Item | Current state | Planned criterion |
 |---|---|---|---|
-| P1 | Class-layer CFF: try/catch | ⏸ implemented, but a full-feature external project hit a real-device `VerifyError`; it is conservatively skipped (`unsupported`) again until the exception edges are proven safe | No `VerifyError`/FATAL on devices |
+| P1 | Class-layer CFF: try/catch | ✅ supported and device-verified: dispatch is limited to empty-stack entries, try-range boundaries are not dispatch targets, and every method is frame-checked with a per-method fallback. Sample: 8 methods flattened, `cffguarddiv=5:-1` (catch path included), all-class ART verify Success | No `VerifyError`/FATAL on devices |
 | P1 | Class-layer CFF: payload relocation | ✅ switch implemented (case/default trampolines; payload relocates with the instruction); `fill-array-data` is not representable in the ASM tree API and is not covered | Same |
 | P1 | L1 alias/trampoline equivalent paths instead of dead branches | ✅ implemented in 1.8.0 development: fallthrough joins through a reachable alias block instead of an explicit dead branch; sample CFG block delta 1,146→1,719 (+79.0% on vs off); DSE benefit still unverified | Off restores baseline (covered by the off/on benchmark) |
-| P2 | Switch key randomization + payload padding | ✅ implemented in 1.8.0 development: state keys are distinct random 15-bit values (the `const/16` bound) and the switch payload is preceded by 0–2 deterministic NOPs; 531 unit tests / 0 failures, sample regression 74/0 | DEX determinism and device semantics unchanged (covered by the off/on benchmark and device runtime) |
-| P2 | Coverage / size CI gate | ✅ size half implemented in 1.8.0 development: `regression.sh` asserts APK/DEX ≤ baseline +3%; `scripts/artifact_budget.py` has `--self-test` / `--update`. Test-coverage gate not done | Thresholds in CI; failures are not silent |
-| P2 | R8 config-analyzer feedback loop | Not done | Over-broad keep rules warn/fail |
-| P3 | Multi-region dispatcher | Not done; benefit unverified | Define a falsifiable metric first |
-| Conditional | FLT on by default | Implemented, opt-in | Solve general 4–6 register allocation/spill first |
+| P2 | Switch key randomization + payload padding | ✅ implemented in 1.8.0 development: state keys are distinct random 15-bit values (the `const/16` bound) and the switch payload is preceded by 0–2 deterministic NOPs; 570 unit tests / 0 failures, sample regression 74/0 | DEX determinism and device semantics unchanged (covered by the off/on benchmark and device runtime) |
+| P2 | Coverage / size CI gate | ✅ both halves implemented: `regression.sh` asserts APK/DEX ≤ baseline +3% (`scripts/artifact_budget.py` has `--self-test` / `--update`) and `jacocoTestCoverageVerification` enforces a 55% line floor | Thresholds in CI; failures are not silent |
+| P2 | R8 config-analyzer feedback loop | ✅ implemented: reads R8's merged `configuration.txt` next to the mapping and reports over-broad keep rules with their source; `-Pmolt.r8ConfigAnalysis.fail=true` fails the build on high-severity findings | Over-broad keep rules warn/fail |
+| P3 | Multi-region dispatcher | ✅ implemented: groups with ≥4 targets split into two switch regions (falsifiable metric: at most `ceil(N/2)` targets per region); a read conflict retries with one region per target (≤8). Real project: 92,262→92,343 successes, partitioned fallback 42,278→25,857, APK +49 KB, Pixel 4 ART verify passes | Falsifiable metric, no coverage/size regression |
+| Conditional | FLT on by default | ✅ default since 2026-12-22: device A/B APK +0.12%, cold start +0.9% (5-run medians, 5% gate), no FATAL/VerifyError | Passed the size/startup gate |
 | Low priority | per-replica (3–10 copies) | Data available, unscheduled | Size gain vs dedup loss |
 | Low priority | PNG lossless compression | Not done | Pure size gain, pixels unchanged |
 
