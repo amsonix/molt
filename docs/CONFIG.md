@@ -348,7 +348,7 @@ R8 may inline part of the state machine (known limitation; see releases/1.6.0.md
 Post-R8 control-flow obfuscation (the `dexPerturb` implementation was removed in 1.7.0; this actually changes the instruction stream):
 
 - **L2 instruction substitution**: `add-int` / `sub-int` (23x) become the equivalent `not-int` + `sub/add-int` + `add-int/lit8` triple; when the destination is also the first source, a liveness-selected dead register is used as scratch, and the instruction is left unchanged when none is dead. Every `/2addr` arithmetic form with a 23x equivalent is converted; other 23x arithmetic opcodes have no three-instruction identity with one scratch register and stay unchanged.
-- **L1 opaque predicates**: before constants that only write a register, insert an always-true `const/16 v,0; if-eqz v,:live; <dead block>; goto :live`.
+- **L1 opaque predicates**: before constants that only write a register, insert an always-true predicate. The default `flt` is the Fermat-test expansion; `xorShare` is the cheaper legacy form (two shares with an equivalent alias path).
 - `<init>` / `<clinit>`, `move-result` adjacency, and labelled merge points are skipped by default (avoids ART register-type merge conflicts).
 
 | Option | Type | Default | Description |
@@ -367,9 +367,10 @@ Post-R8 control-flow obfuscation (the `dexPerturb` implementation was removed in
 > verifier type check, keep the supported shapes (throw, try/catch, monitor, packed/sparse switch
 > with direct case edges and switch-only lowering, fill-array-data, Android framework/basic-class
 > headers, predecessor-preserving partitioned dispatch), and fall back per method. Current
-> full-feature: 282,703 attempted / 91,579 flattened (45,672 shared + 45,907 partitioned); Pixel 4
-> all-class ART verification and cold start pass. Conservative admission still limits coverage
-> (type-conflict 10,557; invalid-register 5,774). See
+> full-feature rerun in 1.8.0: 282,678 attempted / 92,343 flattened (25,857 partitioned); Pixel 4
+> all-class ART verification and cold start pass. Remaining failures are dominated by
+> too-many-blocks 5,736, no-free-register 2,928 and about 830 invalid-register; type conflicts
+> still limit coverage. See
 > [design/DEX-FLATTEN.md](design/DEX-FLATTEN.md) §4.
 
 ## `dexPerturb { }` (removed in 1.7.0)

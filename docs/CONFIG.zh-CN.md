@@ -311,7 +311,7 @@ JSR/RET 与超限方法。局部变量在入口按 ASM Analyzer 推断的类型
 R8 完成后对 DEX 做控制流混淆（`dexPerturb` 的实现已在 1.7.0 移除，这里真正改变指令序列）：
 
 - **L2 指令替换**：`add-int` / `sub-int`（23x）→ `not-int` + `sub/add-int` + `add-int/lit8` 三条等价指令；目标兼作第一个源时用活跃性选出的死寄存器作临时寄存器，没有死寄存器则保留原指令。所有有 23x 等价形态的 `/2addr` 算术指令都转换为 23x；其他 23x 算术指令没有单临时寄存器的三指令恒等式，保持不变。
-- **L1 不透明谓词**：在「只写不读」的常量指令前插入恒真的 `const/16 v,0; if-eqz v,:live; <死分支>; goto :live`，不改变任何结果。
+- **L1 不透明谓词**：在「只写不读」的常量指令前插入恒真的谓词，不改变任何结果。默认 `flt`（费马小定理的 long 展开）；`xorShare` 是更便宜的旧形态（双 share 恒真分支 + 等价别名路径）。
 - 默认跳过 `<init>` / `<clinit>`、`move-result` 邻接点、带标签的汇合点（避免 ART 寄存器类型 merge 冲突）。
 
 | 选项 | 类型 | 默认值 | 说明 |
@@ -329,9 +329,9 @@ R8 完成后对 DEX 做控制流混淆（`dexPerturb` 的实现已在 1.7.0 移�
 > `-Pmolt.dexControlFlow.flatten=true` 仍作为 CI 覆盖保留。候选先经过 ART verifier 类型检查，
 > 支持普通 throw、try/catch、monitor、保留直接 case 边与 switch-only 降级的 packed/sparse
 > switch、fill-array-data、Android 框架/基础类头与保留前驱的分区派发，并在失败时逐方法回退。
-> 当前 full-feature：282,703 次尝试 / 91,579 个成功（共享 45,672 + 分区 45,907）；Pixel 4
-> 全类 ART verify 与冷启动通过。保守准入仍限制覆盖（type-conflict 10,557；invalid-register
-> 5,774）。见 [design/DEX-FLATTEN.zh-CN.md](design/DEX-FLATTEN.zh-CN.md) §4。
+> 1.8.0 复跑：282,678 次尝试 / 92,343 个成功（分区 25,857）；Pixel 4 全类 ART verify 与冷启动
+> 通过。主要剩余失败：too-many-blocks 5,736、no-free-register 2,928、invalid-register 约 830；
+> type-conflict 仍限制覆盖。见 [design/DEX-FLATTEN.zh-CN.md](design/DEX-FLATTEN.zh-CN.md) §4。
 
 ## `dexPerturb { }`（1.7.0 已移除实现）
 
