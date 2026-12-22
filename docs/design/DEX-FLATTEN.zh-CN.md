@@ -248,7 +248,7 @@ D3I 83,321 → D3M 91,579。D1/D2 历史见 §7；不支持或不安全的形态
 
 ## 5. 验证
 
-- **单测/TestKit：** 当前 **563 项，0 失败，16 skipped**（2026-12-21）。覆盖类型 verifier 的
+- **单测/TestKit：** 当前 **570 项，0 失败，16 skipped**（2026-12-22）。覆盖类型 verifier 的
   merge 测试、ART merge-table 安装、寄存器扩容格式、dispatcher 标签与行号、try/catch/monitor/
   switch/fill-array 形态、生成类排除、跳过原因计数、字节/指令/寄存器上限回归，以及 stress 夹具
   驱动。门禁见 [ACCEPTANCE](../ACCEPTANCE.zh-CN.md)。

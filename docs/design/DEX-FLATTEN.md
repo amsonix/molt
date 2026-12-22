@@ -293,7 +293,7 @@ counted as delivered capability.
 
 ## 5. Validation
 
-- **Unit/TestKit:** the current suite is **563 tests, 0 failures, 16 skipped** (2026-12-21). It
+- **Unit/TestKit:** the current suite is **570 tests, 0 failures, 16 skipped** (2026-12-22). It
   includes type-verifier merge tests, ART merge-table installation, register-widening formats,
   dispatcher-label and line-number tests, try/catch/monitor/switch/fill-array cases, generated
   class exclusions, skip-reason counters, byte/instruction/register-limit regression checks, and
