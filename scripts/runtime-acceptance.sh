@@ -263,7 +263,8 @@ ok "无 FATAL 崩溃"
 ok "进程存活（pid=${pid}）"
 
 # 运行期验证器日志：compile -m verify 会漏掉 soft failure，这里补最后一道。
-verifier_errors=$(adb_retry 2 "$ADB" logcat -d 2>/dev/null \
+# 只看本进程：模拟器上系统组件也会打 Rejecting class/VerifyError，全局扫描会误报。
+verifier_errors=$(adb_retry 2 "$ADB" logcat -d --pid="$pid" 2>/dev/null \
   | grep -E "Rejecting class|VerifyError|failed to verify|Imprecise Constant|not instance of|unexpected as arg" \
   | head -5)
 if [ -n "$verifier_errors" ]; then
