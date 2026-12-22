@@ -332,7 +332,8 @@ Publish Maven Central & Gradle Plugin Portal；1.6.0/1.7.0 的 Central 与 Plugi
 
 ### 1.5 外部工程与真机专项（B 类）
 
-> 最近一次复验：**2026-12-18**（M1–M8 全部通过；M6 由 tag 触发的 CI 发布）。本轮把 Molt 1.7.0 接入一份外部真实 Android 工程，用 `scripts/m-acceptance.sh` 在本地自动复跑；项目根、变体、APK/AAB、设备序列号都由调用方通过环境变量传入，仓库不记录项目名、包名、设备标识或凭据。该入口依赖外部工程和真机，默认 CI 不覆盖。
+> 2026-12-22 本地复验（设备 A = Pixel 4 / API 33，设备 B = OnePlus / API 36）：M1 PASS（`verify 681 ms → speed-profile 593.5 ms`，−12.85%）、M2 上传任务成功（需绕过当时未运行的系统代理 `127.0.0.1:7897`）、M3 PASS（APK 94.5 MB + AAB 97.9 MB）、M4/M5 PASS（两台设备冷启动均无 FATAL/VerifyError）、M7 PASS、M8 PASS（两台设备 `flatprobe/flatsem/raw=ok`）。M6 由 tag 触发的 CI 发布，不在本地复验范围。
+> 最近一次复验（本地）：**2026-12-18**（M1–M8 全部通过；M6 由 tag 触发的 CI 发布）。本轮把 Molt 1.7.0 接入一份外部真实 Android 工程，用 `scripts/m-acceptance.sh` 在本地自动复跑；项目根、变体、APK/AAB、设备序列号都由调用方通过环境变量传入，仓库不记录项目名、包名、设备标识或凭据。该入口依赖外部工程和真机，默认 CI 不覆盖。
 
 | 编号 | 验收点 | 最近复验（2026-12-18） | 复跑入口 |
 |---|---|---|---|
