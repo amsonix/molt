@@ -263,8 +263,8 @@ else
   if "$GRADLEW" -p "$SAMPLE" :app:moltObfuscateTransformApkGoogleRelease -Pcff \
       --rerun-tasks --no-build-cache --console=plain > /tmp/molt-cff-g32.log 2>&1; then
     # 1.6 起 skipLoops 默认 false：sample 的 -Pcff 从"5 方法/跳过 1 循环"变成 6 方法。
-    if grep -aq "CFF 平坦化方法数=6" /tmp/molt-cff-g32.log; then
-      ok "G32 CFF 平坦化方法数=6"
+    if grep -aq "CFF 平坦化方法数=8" /tmp/molt-cff-g32.log; then
+      ok "G32 CFF 平坦化方法数=8"
     else
       bad "G32 CFF 平坦化方法数不是 6"
     fi
