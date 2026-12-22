@@ -266,7 +266,7 @@ else
     if grep -aq "CFF 平坦化方法数=8" /tmp/molt-cff-g32.log; then
       ok "G32 CFF 平坦化方法数=8"
     else
-      bad "G32 CFF 平坦化方法数不是 6"
+      bad "G32 CFF 平坦化方法数不是 8"
     fi
     CFF_APK="$SAMPLE/app/build/intermediates/apk/moltObfuscateTransformApkGoogleRelease/app-google-release.apk"
     DEXDUMP="$(android_tool dexdump || true)"
